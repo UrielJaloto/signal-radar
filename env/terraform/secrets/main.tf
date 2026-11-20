@@ -8,7 +8,7 @@ locals {
   dependency_names = {
     for name in local.dependencies : name => concat(
       [name, "${name}.radar-data.svc", "${name}.radar-data.svc.cluster.local", "localhost"],
-      name == "keycloak" ? ["keycloak.radar.localhost"] : [],
+      name == "keycloak" ? ["kubernetes.docker.internal"] : [],
     )
   }
   executable_names = {
@@ -142,10 +142,10 @@ resource "tls_cert_request" "service" {
   for_each        = local.certificate_names
   private_key_pem = tls_private_key.service[each.key].private_key_pem
   dns_names       = each.value
+  ip_addresses    = ["127.0.0.1"]
 
   subject {
-    common_name  = each.key
-    organization = "signal-radar"
+    common_name = each.key
   }
 }
 
@@ -188,7 +188,7 @@ resource "local_sensitive_file" "certificate" {
 resource "local_sensitive_file" "private_key" {
   for_each             = local.certificate_names
   filename             = "${local.secrets_directory}/tls/${each.key}/tls.key"
-  content              = tls_private_key.service[each.key].private_key_pem
+  content              = tls_private_key.service[each.key].private_key_pem_pkcs8
   file_permission      = "0600"
   directory_permission = "0700"
 }

@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: radar
+    scheme: https
+    tls_config:
+      ca_file: /etc/radar/ca.crt
+    static_configs:
+      - targets:
+          - radar-api:9090
+          - radar-ingest:9090
+          - radar-match:9090
+          - radar-enrich:9090
+          - radar-index:9090
+          - radar-alert:9090
+          - radar-archive:9090
+          - radar-provision:9090

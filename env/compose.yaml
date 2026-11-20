@@ -1,0 +1,260 @@
+name: radar
+
+services:
+  kafka:
+    image: apache/kafka:4.1.0@sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f
+    ports:
+      - "19093:19093"
+    environment:
+      RADAR_KAFKA_USERS: radar_api radar_ingest radar_match radar_enrich radar_index radar_alert radar_archive radar_admin radar_broker radar_keda
+      RADAR_KAFKA_RADAR_API_PASSWORD: ${RADAR_KAFKA_RADAR_API_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_INGEST_PASSWORD: ${RADAR_KAFKA_RADAR_INGEST_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_MATCH_PASSWORD: ${RADAR_KAFKA_RADAR_MATCH_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_ENRICH_PASSWORD: ${RADAR_KAFKA_RADAR_ENRICH_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_INDEX_PASSWORD: ${RADAR_KAFKA_RADAR_INDEX_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_ALERT_PASSWORD: ${RADAR_KAFKA_RADAR_ALERT_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_ARCHIVE_PASSWORD: ${RADAR_KAFKA_RADAR_ARCHIVE_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_ADMIN_PASSWORD: ${RADAR_KAFKA_RADAR_ADMIN_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_BROKER_PASSWORD: ${RADAR_KAFKA_RADAR_BROKER_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_KAFKA_RADAR_KEDA_PASSWORD: ${RADAR_KAFKA_RADAR_KEDA_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+    volumes:
+      - ./secrets/tls/kafka:/etc/radar/tls:ro
+    entrypoint: ["/bin/bash", "-euc"]
+    command:
+      - |
+        work=/tmp/radar
+        mkdir -p "$$work"
+        cat /etc/radar/tls/tls.key /etc/radar/tls/tls.crt > "$$work/keystore.pem"
+        cat > "$$work/server.properties" <<EOF
+        process.roles=broker,controller
+        node.id=1
+        controller.quorum.bootstrap.servers=localhost:9094
+        controller.quorum.voters=1@localhost:9094
+        listeners=INTERNAL://:9093,EXTERNAL://:19093,CONTROLLER://127.0.0.1:9094
+        advertised.listeners=INTERNAL://kafka:9093,EXTERNAL://localhost:19093
+        listener.security.protocol.map=INTERNAL:SASL_SSL,EXTERNAL:SASL_SSL,CONTROLLER:SSL
+        inter.broker.listener.name=INTERNAL
+        controller.listener.names=CONTROLLER
+        sasl.enabled.mechanisms=SCRAM-SHA-512
+        sasl.mechanism.inter.broker.protocol=SCRAM-SHA-512
+        listener.name.internal.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="radar_broker" password="$${RADAR_KAFKA_RADAR_BROKER_PASSWORD}";
+        listener.name.external.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+        listener.name.controller.ssl.client.auth=required
+        ssl.keystore.type=PEM
+        ssl.keystore.location=$$work/keystore.pem
+        ssl.truststore.type=PEM
+        ssl.truststore.location=/etc/radar/tls/ca.crt
+        authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+        allow.everyone.if.no.acl.found=false
+        super.users=User:radar_admin;User:radar_broker;User:CN=kafka
+        auto.create.topics.enable=false
+        offsets.topic.replication.factor=1
+        transaction.state.log.replication.factor=1
+        transaction.state.log.min.isr=1
+        log.dirs=/var/lib/kafka/data
+        EOF
+        cat > "$$work/admin.properties" <<EOF
+        security.protocol=SASL_SSL
+        sasl.mechanism=SCRAM-SHA-512
+        sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="radar_admin" password="$${RADAR_KAFKA_RADAR_ADMIN_PASSWORD}";
+        ssl.truststore.type=PEM
+        ssl.truststore.location=/etc/radar/tls/ca.crt
+        EOF
+        scram=()
+        for user in $$RADAR_KAFKA_USERS; do
+          variable="RADAR_KAFKA_$${user^^}_PASSWORD"
+          scram+=(--add-scram "SCRAM-SHA-512=[name=$$user,password=$${!variable}]")
+        done
+        /opt/kafka/bin/kafka-storage.sh format --ignore-formatted --standalone \
+          --cluster-id "$$(/opt/kafka/bin/kafka-storage.sh random-uuid)" \
+          --config "$$work/server.properties" "$${scram[@]}"
+        exec /opt/kafka/bin/kafka-server-start.sh "$$work/server.properties"
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "kafka:9093", "--command-config", "/tmp/radar/admin.properties"]
+      interval: 5s
+      timeout: 20s
+      retries: 30
+      start_period: 20s
+
+  postgres:
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    ports:
+      - "15432:5432"
+    environment:
+      POSTGRES_DB: radar
+      POSTGRES_PASSWORD: ${RADAR_POSTGRES_OWNER_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_POSTGRES_RADAR_API_PASSWORD: ${RADAR_POSTGRES_RADAR_API_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_POSTGRES_RADAR_INDEX_PASSWORD: ${RADAR_POSTGRES_RADAR_INDEX_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_POSTGRES_RADAR_ALERT_PASSWORD: ${RADAR_POSTGRES_RADAR_ALERT_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_POSTGRES_RADAR_PROVISION_PASSWORD: ${RADAR_POSTGRES_RADAR_PROVISION_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+    volumes:
+      - ./secrets/tls/postgres:/etc/radar/tls:ro
+      - ./postgres-init-roles.sh:/docker-entrypoint-initdb.d/postgres-init-roles.sh:ro
+    entrypoint: ["/bin/sh", "-euc"]
+    command:
+      - |
+        install -d -o postgres -g postgres -m 0700 /etc/postgresql/radar
+        install -o postgres -g postgres -m 0600 /etc/radar/tls/tls.crt /etc/radar/tls/tls.key /etc/radar/tls/ca.crt /etc/postgresql/radar/
+        printf 'local all all scram-sha-256\nhostssl all all all scram-sha-256\n' > /etc/postgresql/radar/pg_hba.conf
+        chown postgres:postgres /etc/postgresql/radar/pg_hba.conf
+        exec docker-entrypoint.sh postgres \
+          -c ssl=on \
+          -c ssl_min_protocol_version=TLSv1.3 \
+          -c ssl_cert_file=/etc/postgresql/radar/tls.crt \
+          -c ssl_key_file=/etc/postgresql/radar/tls.key \
+          -c ssl_ca_file=/etc/postgresql/radar/ca.crt \
+          -c hba_file=/etc/postgresql/radar/pg_hba.conf
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=localhost", "--username=postgres", "--dbname=radar"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+    ports:
+      - "16379:6379"
+    environment:
+      REDISCLI_AUTH: ${RADAR_REDIS_ADMIN_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+    volumes:
+      - ./secrets/tls/redis:/etc/radar/tls:ro
+      - ./secrets/redis/users.acl:/etc/radar/users.acl:ro
+    command:
+      - redis-server
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /etc/radar/tls/tls.crt
+      - --tls-key-file
+      - /etc/radar/tls/tls.key
+      - --tls-ca-cert-file
+      - /etc/radar/tls/ca.crt
+      - --tls-auth-clients
+      - "no"
+      - --tls-protocols
+      - TLSv1.3
+      - --aclfile
+      - /etc/radar/users.acl
+    healthcheck:
+      test: ["CMD", "redis-cli", "--tls", "--cacert", "/etc/radar/tls/ca.crt", "-h", "localhost", "--user", "radar_admin", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    ports:
+      - "19000:9000"
+    environment:
+      MINIO_ROOT_USER: ${RADAR_MINIO_ROOT_USER:?run terraform -chdir=env/terraform/secrets apply}
+      MINIO_ROOT_PASSWORD: ${RADAR_MINIO_ROOT_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+    volumes:
+      - ./secrets/tls/minio/tls.crt:/root/.minio/certs/public.crt:ro
+      - ./secrets/tls/minio/tls.key:/root/.minio/certs/private.key:ro
+      - ./secrets/tls/minio/ca.crt:/root/.minio/certs/CAs/ca.crt:ro
+    command: ["server", "/data"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--cacert", "/root/.minio/certs/CAs/ca.crt", "https://localhost:9000/minio/health/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    ports:
+      - "18443:18443"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${RADAR_KEYCLOAK_ADMIN_USERNAME:?run terraform -chdir=env/terraform/secrets apply}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${RADAR_KEYCLOAK_ADMIN_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
+      RADAR_OIDC_CLIENT_SECRET: ${RADAR_OIDC_CLIENT_SECRET:?run terraform -chdir=env/terraform/secrets apply}
+      KC_HOSTNAME: https://kubernetes.docker.internal:18443
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_PORT: "18443"
+      KC_HTTPS_CERTIFICATE_FILE: /etc/radar/tls/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/radar/tls/tls.key
+      KC_HTTPS_PROTOCOLS: TLSv1.3
+      KC_TRUSTSTORE_PATHS: /etc/radar/tls/ca.crt
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http
+    networks:
+      default:
+        aliases:
+          - kubernetes.docker.internal
+    volumes:
+      - ./secrets/tls/keycloak:/etc/radar/tls:ro
+      - ./keycloak-realm.json:/opt/keycloak/data/import/radar-realm.json:ro
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status": "UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+
+  mailpit:
+    image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+    ports:
+      - "127.0.0.1:8025:8025"
+    environment:
+      MP_SMTP_TLS_CERT: /etc/radar/tls/tls.crt
+      MP_SMTP_TLS_KEY: /etc/radar/tls/tls.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    volumes:
+      - ./secrets/tls/mailpit:/etc/radar/tls:ro
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  prometheus:
+    image: prom/prometheus:v3.6.0@sha256:76947e7ef22f8a698fc638f706685909be425dbe09bd7a2cd7aca849f79b5f64
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:9091:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./secrets/tls/radar-api/ca.crt:/etc/radar/ca.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana:12.2.0@sha256:74144189b38447facf737dfd0f3906e42e0776212bf575dc3334c3609183adf7
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  jaeger:
+    image: jaegertracing/jaeger:2.10.0@sha256:8c593d8048d86334eb52dba26633b6c846b8ecbe5c22905702c932ae97baeb42
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:16686:16686"
+    volumes:
+      - ./secrets/tls/jaeger:/etc/radar/tls:ro
+    command:
+      - --set=receivers.otlp.protocols.grpc.tls.cert_file=/etc/radar/tls/tls.crt
+      - --set=receivers.otlp.protocols.grpc.tls.key_file=/etc/radar/tls/tls.key
+      - --set=receivers.otlp.protocols.grpc.tls.min_version=1.3
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:13133/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
