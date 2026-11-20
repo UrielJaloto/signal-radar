@@ -1,0 +1,16 @@
+*.exe
+*.test
+*.out
+/cover/
+/bin/
+.env
+go.work
+go.work.sum
+*.tfstate
+*.tfstate.*
+.terraform/
+terraform.tfvars
+/env/secrets/
+/env/.env
+*.pem
+*.key
