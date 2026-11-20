@@ -384,8 +384,9 @@ func checkExecutable(edge importEdge) error {
 	if layerOf(edge.from) != layerCommand || layerOf(edge.to) != layerServices {
 		return nil
 	}
+	services, isKnown := executableServices[contextOf(edge.from)]
 	service := contextOf(edge.to)
-	if service == sharedService || slices.Contains(executableServices[contextOf(edge.from)], service) {
+	if isKnown && (service == sharedService || slices.Contains(services, service)) {
 		return nil
 	}
 	return fmt.Errorf("%s imports %s: not listed for this executable", edge.from, edge.to)
