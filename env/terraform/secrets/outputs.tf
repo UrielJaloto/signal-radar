@@ -9,7 +9,7 @@ output "certificates" {
   value = {
     for name in keys(local.certificate_names) : name => {
       certificate = tls_locally_signed_cert.service[name].cert_pem
-      private_key = tls_private_key.service[name].private_key_pem
+      private_key = tls_private_key.service[name].private_key_pem_pkcs8
     }
   }
 }
