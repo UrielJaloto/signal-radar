@@ -1,0 +1,65 @@
+package watch
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestFoldText_Cases(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{text: "Programação", want: "programacao"},
+		{text: "ÁRVORE", want: "arvore"},
+		{text: "naïve", want: "naive"},
+		{text: "Go", want: "go"},
+		{text: "é", want: "e"},
+		{text: "Straße", want: "strasse"},
+		{text: "Łódź", want: "lodz"},
+		{text: "Æsir Œuvre Øre Þing Đak", want: "aesir oeuvre ore thing dak"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.text, func(t *testing.T) {
+			if got := FoldText(testCase.text); got != testCase.want {
+				t.Fatalf("FoldText = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestExtractWords_Cases(t *testing.T) {
+	cases := []struct {
+		text string
+		want []string
+	}{
+		{text: "I like C++, c# and #golang!", want: []string{"i", "like", "c++", "c#", "and", "golang"}},
+		{text: "Programação", want: []string{"programacao"}},
+		{text: "  !!  ", want: []string{}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.text, func(t *testing.T) {
+			if got := ExtractWords(testCase.text); !slices.Equal(got, testCase.want) {
+				t.Fatalf("ExtractWords = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestSpellSymbols_Cases(t *testing.T) {
+	cases := []struct {
+		word string
+		want string
+	}{
+		{word: "c++", want: "cplusplus"},
+		{word: "c#", want: "csharp"},
+		{word: "go", want: "go"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.word, func(t *testing.T) {
+			if got := SpellSymbols(testCase.word); got != testCase.want {
+				t.Fatalf("SpellSymbols = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
