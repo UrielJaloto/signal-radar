@@ -14,13 +14,13 @@ const (
 )
 
 const (
-	reasonTooLong       = "longer than 2048 bytes"
-	reasonUnparsable    = "not a URL"
-	reasonNotHTTPS      = "scheme is not https"
-	reasonUserInfo      = "contains user info"
-	reasonMissingHost   = "missing host"
-	reasonAddressHost   = "host is an IP address"
-	reasonPortNotUsable = "port is not 443 or 8443"
+	reasonTooLong         = "longer than 2048 bytes"
+	reasonUnparsable      = "not a URL"
+	reasonNotHTTPS        = "scheme is not https"
+	reasonUserInformation = "contains user info"
+	reasonMissingHost     = "missing host"
+	reasonAddressHost     = "host is an IP address"
+	reasonPortNotUsable   = "port is not 443 or 8443"
 )
 
 var ErrBlockedDestination = errors.New("blocked alert destination")
@@ -34,7 +34,7 @@ type destinationCheck struct {
 
 var destinationChecks = []destinationCheck{
 	{reason: reasonNotHTTPS, isViolation: func(destination *url.URL) bool { return destination.Scheme != destinationScheme }},
-	{reason: reasonUserInfo, isViolation: func(destination *url.URL) bool { return destination.User != nil }},
+	{reason: reasonUserInformation, isViolation: func(destination *url.URL) bool { return destination.User != nil }},
 	{reason: reasonMissingHost, isViolation: func(destination *url.URL) bool { return destination.Hostname() == "" }},
 	{reason: reasonAddressHost, isViolation: isAddressHost},
 	{reason: reasonPortNotUsable, isViolation: func(destination *url.URL) bool { return !slices.Contains(allowedPorts, destination.Port()) }},
@@ -46,21 +46,21 @@ type Destination struct {
 
 func NewDestination(raw string) (Destination, error) {
 	if len(raw) > maximumDestinationBytes {
-		return Destination{}, blockDestination(reasonTooLong)
+		return Destination{}, wrapBlockedReason(reasonTooLong)
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return Destination{}, blockDestination(reasonUnparsable)
+		return Destination{}, wrapBlockedReason(reasonUnparsable)
 	}
 	for _, check := range destinationChecks {
 		if check.isViolation(parsed) {
-			return Destination{}, blockDestination(check.reason)
+			return Destination{}, wrapBlockedReason(check.reason)
 		}
 	}
 	return Destination{url: parsed}, nil
 }
 
-func blockDestination(reason string) error {
+func wrapBlockedReason(reason string) error {
 	return fmt.Errorf("%w: %s", ErrBlockedDestination, reason)
 }
 

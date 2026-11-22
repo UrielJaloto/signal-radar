@@ -36,12 +36,12 @@ func NewMatcher(watches []watch.Watch) Matcher {
 func (m *Matcher) addWatch(candidate watch.Watch) {
 	position := len(m.watches)
 	m.watches = append(m.watches, compiledWatch{watch: candidate, expression: candidate.Query().Expression()})
-	for _, word := range positiveWords(candidate.Query()) {
+	for _, word := range collectPositiveWords(candidate.Query()) {
 		m.index[word] = append(m.index[word], position)
 	}
 }
 
-func positiveWords(query watch.Query) []string {
+func collectPositiveWords(query watch.Query) []string {
 	words := []string{}
 	for _, term := range query.Terms() {
 		words = append(words, term.Words()...)
@@ -59,7 +59,7 @@ func (m Matcher) Match(item signal.Signal) []Match {
 	watchIDsByTenant := map[string][]string{}
 	for _, position := range m.findCandidates(sequence) {
 		candidate := m.watches[position]
-		if candidate.accepts(item, sequence) {
+		if candidate.canMatch(item, sequence) {
 			tenantID := candidate.watch.TenantID()
 			watchIDsByTenant[tenantID] = append(watchIDsByTenant[tenantID], candidate.watch.ID())
 		}
@@ -84,28 +84,28 @@ func (m Matcher) findCandidates(sequence wordSequence) []int {
 	return slices.Compact(candidates)
 }
 
-func (c compiledWatch) accepts(item signal.Signal, sequence wordSequence) bool {
+func (c compiledWatch) canMatch(item signal.Signal, sequence wordSequence) bool {
 	return c.watch.AcceptsSource(item.Source()) && c.watch.AcceptsLanguage(item.Language()) &&
-		sequence.satisfies(c.expression)
+		sequence.canSatisfy(c.expression)
 }
 
-func (s wordSequence) satisfies(expression watch.Expression) bool {
+func (s wordSequence) canSatisfy(expression watch.Expression) bool {
 	switch node := expression.(type) {
 	case watch.TermExpression:
 		return s.containsPhrase(node.Term.Words())
 	case watch.AllExpression:
-		return s.satisfiesAll(node.Children)
+		return s.canSatisfyAll(node.Children)
 	case watch.AnyExpression:
-		return slices.ContainsFunc(node.Children, s.satisfies)
+		return slices.ContainsFunc(node.Children, s.canSatisfy)
 	case watch.NotExpression:
-		return !s.satisfies(node.Child)
+		return !s.canSatisfy(node.Child)
 	}
 	return false
 }
 
-func (s wordSequence) satisfiesAll(children []watch.Expression) bool {
+func (s wordSequence) canSatisfyAll(children []watch.Expression) bool {
 	for _, child := range children {
-		if !s.satisfies(child) {
+		if !s.canSatisfy(child) {
 			return false
 		}
 	}

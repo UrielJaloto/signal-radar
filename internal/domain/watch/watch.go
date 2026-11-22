@@ -117,7 +117,7 @@ func (w *Watch) ChangeSources(sources []string, at time.Time) error {
 
 func (w *Watch) ChangeLanguages(languages []string, at time.Time) error {
 	unique := sortUnique(languages)
-	if len(unique) > maximumLanguages || !areLanguageCodes(unique) {
+	if len(unique) > maximumLanguages || !hasOnlyLanguageCodes(unique) {
 		return ErrInvalidLanguage
 	}
 	w.languages = unique
@@ -198,7 +198,7 @@ func isLanguageCode(language string) bool {
 	return len(language) == languageLength && isLowercaseASCII(language[0]) && isLowercaseASCII(language[1])
 }
 
-func areLanguageCodes(languages []string) bool {
+func hasOnlyLanguageCodes(languages []string) bool {
 	for _, language := range languages {
 		if !isLanguageCode(language) {
 			return false

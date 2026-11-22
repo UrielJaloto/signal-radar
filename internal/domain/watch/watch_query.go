@@ -79,7 +79,7 @@ func ParseQuery(text string) (Query, error) {
 	if err != nil {
 		return Query{}, err
 	}
-	marked := markExcludedTerms(root, false)
+	marked := markExcludedTerms(root, 0)
 	if len(collectRequiredWords(marked)) == 0 {
 		return Query{}, &QueryError{Position: 0, Reason: ReasonOnlyExclusions}
 	}
@@ -91,7 +91,7 @@ func (q Query) Text() string {
 }
 
 func (q Query) Expression() Expression {
-	return markExcludedTerms(q.root, false)
+	return markExcludedTerms(q.root, 0)
 }
 
 func (q Query) Terms() []Term {
@@ -112,24 +112,24 @@ func (t Term) IsExcluded() bool {
 	return t.isExcluded
 }
 
-func markExcludedTerms(expression Expression, isExcluded bool) Expression {
+func markExcludedTerms(expression Expression, negations int) Expression {
 	switch node := expression.(type) {
 	case TermExpression:
-		return TermExpression{Term: Term{words: slices.Clone(node.Term.words), isExcluded: isExcluded}}
+		return TermExpression{Term: Term{words: slices.Clone(node.Term.words), isExcluded: negations%2 == 1}}
 	case AllExpression:
-		return AllExpression{Children: markExcludedChildren(node.Children, isExcluded)}
+		return AllExpression{Children: markExcludedChildren(node.Children, negations)}
 	case AnyExpression:
-		return AnyExpression{Children: markExcludedChildren(node.Children, isExcluded)}
+		return AnyExpression{Children: markExcludedChildren(node.Children, negations)}
 	case NotExpression:
-		return NotExpression{Child: markExcludedTerms(node.Child, !isExcluded)}
+		return NotExpression{Child: markExcludedTerms(node.Child, negations+1)}
 	}
 	return expression
 }
 
-func markExcludedChildren(children []Expression, isExcluded bool) []Expression {
+func markExcludedChildren(children []Expression, negations int) []Expression {
 	marked := make([]Expression, len(children))
 	for index, child := range children {
-		marked[index] = markExcludedTerms(child, isExcluded)
+		marked[index] = markExcludedTerms(child, negations)
 	}
 	return marked
 }
@@ -158,14 +158,14 @@ func collectRequiredWords(expression Expression) []string {
 	case TermExpression:
 		return node.Term.words
 	case AllExpression:
-		return firstRequiredWords(node.Children)
+		return findFirstRequiredWords(node.Children)
 	case AnyExpression:
-		return unionRequiredWords(node.Children)
+		return mergeRequiredWords(node.Children)
 	}
 	return nil
 }
 
-func firstRequiredWords(children []Expression) []string {
+func findFirstRequiredWords(children []Expression) []string {
 	for _, child := range children {
 		if words := collectRequiredWords(child); len(words) > 0 {
 			return words
@@ -174,7 +174,7 @@ func firstRequiredWords(children []Expression) []string {
 	return nil
 }
 
-func unionRequiredWords(children []Expression) []string {
+func mergeRequiredWords(children []Expression) []string {
 	union := []string{}
 	for _, child := range children {
 		words := collectRequiredWords(child)

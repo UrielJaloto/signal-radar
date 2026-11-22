@@ -170,8 +170,8 @@ func TestMatcher_Match_SpecialTokens(t *testing.T) {
 	}
 }
 
-func TestWordSequence_Satisfies_UnknownExpression(t *testing.T) {
-	if newWordSequence([]string{"golang"}).satisfies(nil) {
+func TestWordSequence_CanSatisfy_UnknownExpression(t *testing.T) {
+	if newWordSequence([]string{"golang"}).canSatisfy(nil) {
 		t.Fatal("nil expression satisfied")
 	}
 }

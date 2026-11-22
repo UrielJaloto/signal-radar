@@ -63,18 +63,18 @@ func BuildSeries(minuteCounts map[time.Time]int64, now time.Time, window string)
 		points[index].Start = start.Add(width * time.Duration(index))
 	}
 	for minute, minuteCount := range minuteCounts {
-		if index, isInside := bucketIndex(minute.Truncate(time.Minute), start, end, width); isInside {
+		if index := findBucketIndex(minute.Truncate(time.Minute), start, width); index >= 0 && index < count {
 			points[index].Count += minuteCount
 		}
 	}
 	return points, nil
 }
 
-func bucketIndex(minute, start, end time.Time, width time.Duration) (int, bool) {
-	if minute.Before(start) || !minute.Before(end) {
-		return 0, false
+func findBucketIndex(minute, start time.Time, width time.Duration) int {
+	if minute.Before(start) {
+		return -1
 	}
-	return int(minute.Sub(start) / width), true
+	return int(minute.Sub(start) / width)
 }
 
 func DetectSpike(watchID string, minuteCounts map[time.Time]int64, now time.Time) (Spike, bool) {

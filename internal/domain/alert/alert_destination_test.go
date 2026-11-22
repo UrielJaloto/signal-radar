@@ -13,7 +13,7 @@ func TestNewDestination_Cases(t *testing.T) {
 	}{
 		{raw: "https://hooks.example.com/x"},
 		{raw: "http://hooks.example.com/x", reason: reasonNotHTTPS},
-		{raw: "https://user:pw@h.com", reason: reasonUserInfo},
+		{raw: "https://user:pw@h.com", reason: reasonUserInformation},
 		{raw: "https://10.0.0.1/x", reason: reasonAddressHost},
 		{raw: "https://[::1]/", reason: reasonAddressHost},
 		{raw: "https://h.com:8080/", reason: reasonPortNotUsable},

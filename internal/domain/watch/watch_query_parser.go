@@ -14,10 +14,8 @@ const (
 	phraseQuote       = '"'
 )
 
-type tokenKind int
-
 const (
-	tokenEnd tokenKind = iota
+	tokenEnd = iota
 	tokenWord
 	tokenPhrase
 	tokenOpen
@@ -26,10 +24,10 @@ const (
 	tokenOR
 )
 
-var symbolTokens = map[rune]tokenKind{'(': tokenOpen, ')': tokenClose, '-': tokenMinus}
+var symbolTokens = map[rune]int{'(': tokenOpen, ')': tokenClose, '-': tokenMinus}
 
 type token struct {
-	kind     tokenKind
+	kind     int
 	text     string
 	position int
 	width    int
@@ -56,7 +54,7 @@ func parseExpression(text []rune) (Expression, error) {
 		return nil, err
 	}
 	parser := &queryParser{tokens: tokens}
-	root, err := parser.parseOr(0)
+	root, err := parser.parseAnyExpression(0)
 	if err != nil {
 		return nil, err
 	}
@@ -124,24 +122,24 @@ func (p *queryParser) peek() token {
 	return p.tokens[p.index]
 }
 
-func (p *queryParser) next() token {
+func (p *queryParser) readNextToken() token {
 	current := p.tokens[p.index]
 	p.index++
 	return current
 }
 
-func (p *queryParser) parseOr(depth int) (parsedNode, error) {
-	first, err := p.parseAnd(depth)
+func (p *queryParser) parseAnyExpression(depth int) (parsedNode, error) {
+	first, err := p.parseAllExpression(depth)
 	if err != nil {
 		return parsedNode{}, err
 	}
 	children := []parsedNode{first}
 	for p.peek().kind == tokenOR {
-		operator := p.next()
+		operator := p.readNextToken()
 		if !p.peek().startsOperand() {
 			return parsedNode{}, &QueryError{Position: operator.position, Reason: ReasonDanglingOperator}
 		}
-		child, err := p.parseAnd(depth)
+		child, err := p.parseAllExpression(depth)
 		if err != nil {
 			return parsedNode{}, err
 		}
@@ -159,10 +157,10 @@ func combineAny(children []parsedNode) (parsedNode, error) {
 			return parsedNode{}, &QueryError{Position: child.position, Reason: ReasonExclusionInsideOR}
 		}
 	}
-	return parsedNode{expression: AnyExpression{Children: expressionsOf(children)}, position: children[0].position}, nil
+	return parsedNode{expression: AnyExpression{Children: extractExpressions(children)}, position: children[0].position}, nil
 }
 
-func (p *queryParser) parseAnd(depth int) (parsedNode, error) {
+func (p *queryParser) parseAllExpression(depth int) (parsedNode, error) {
 	children := []parsedNode{}
 	for p.peek().startsOperand() {
 		child, err := p.parseUnary(depth)
@@ -177,7 +175,7 @@ func (p *queryParser) parseAnd(depth int) (parsedNode, error) {
 	if len(children) == 1 {
 		return children[0], nil
 	}
-	return parsedNode{expression: AllExpression{Children: expressionsOf(children)}, position: children[0].position}, nil
+	return parsedNode{expression: AllExpression{Children: extractExpressions(children)}, position: children[0].position}, nil
 }
 
 func (p *queryParser) describeMissingOperand() error {
@@ -192,7 +190,7 @@ func (p *queryParser) parseUnary(depth int) (parsedNode, error) {
 	if p.peek().kind != tokenMinus {
 		return p.parsePrimary(depth)
 	}
-	minus := p.next()
+	minus := p.readNextToken()
 	if !p.peek().startsOperand() {
 		return parsedNode{}, &QueryError{Position: minus.position, Reason: ReasonDanglingOperator}
 	}
@@ -211,24 +209,24 @@ func (p *queryParser) parsePrimary(depth int) (parsedNode, error) {
 }
 
 func (p *queryParser) parseGroup(depth int) (parsedNode, error) {
-	open := p.next()
+	open := p.readNextToken()
 	if depth >= maximumNesting {
 		return parsedNode{}, &QueryError{Position: open.position, Reason: ReasonNestingTooDeep}
 	}
-	if err := p.checkGroupStart(open); err != nil {
+	if err := p.validateGroupStart(open); err != nil {
 		return parsedNode{}, err
 	}
-	inner, err := p.parseOr(depth + 1)
+	inner, err := p.parseAnyExpression(depth + 1)
 	if err != nil {
 		return parsedNode{}, err
 	}
-	if p.next().kind != tokenClose {
+	if p.readNextToken().kind != tokenClose {
 		return parsedNode{}, &QueryError{Position: open.position, Reason: ReasonUnbalancedParenthesis}
 	}
 	return parsedNode{expression: inner.expression, position: open.position}, nil
 }
 
-func (p *queryParser) checkGroupStart(open token) error {
+func (p *queryParser) validateGroupStart(open token) error {
 	switch p.peek().kind {
 	case tokenEnd:
 		return &QueryError{Position: open.position, Reason: ReasonUnbalancedParenthesis}
@@ -239,9 +237,9 @@ func (p *queryParser) checkGroupStart(open token) error {
 }
 
 func (p *queryParser) parseTerm() (parsedNode, error) {
-	current := p.next()
+	current := p.readNextToken()
 	words := ExtractWords(current.text)
-	if reason, isInvalid := checkTermWords(words); isInvalid {
+	if reason, isInvalid := validateTermWords(words); isInvalid {
 		return parsedNode{}, &QueryError{Position: current.position, Reason: reason}
 	}
 	p.termCount++
@@ -251,7 +249,7 @@ func (p *queryParser) parseTerm() (parsedNode, error) {
 	return parsedNode{expression: TermExpression{Term: Term{words: words}}, position: current.position}, nil
 }
 
-func checkTermWords(words []string) (string, bool) {
+func validateTermWords(words []string) (string, bool) {
 	if len(words) == 0 {
 		return ReasonTermTooShort, true
 	}
@@ -267,7 +265,7 @@ func checkTermWords(words []string) (string, bool) {
 	return "", false
 }
 
-func expressionsOf(nodes []parsedNode) []Expression {
+func extractExpressions(nodes []parsedNode) []Expression {
 	expressions := make([]Expression, len(nodes))
 	for index, node := range nodes {
 		expressions[index] = node.expression

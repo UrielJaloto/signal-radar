@@ -45,17 +45,17 @@ type ClassificationInput struct {
 func NewClassification(input ClassificationInput) (Classification, error) {
 	topics, isValid := normalizeTopics(input.Topics)
 	if !isValid {
-		return Classification{}, invalidField("topics")
+		return Classification{}, wrapInvalidField("topics")
 	}
 	if !slices.Contains(knownSentiments, input.Sentiment) {
-		return Classification{}, invalidField("sentiment")
+		return Classification{}, wrapInvalidField("sentiment")
 	}
 	summary := strings.TrimSpace(input.Summary)
 	if !isRuneCountBetween(summary, 1, maximumSummaryLength) {
-		return Classification{}, invalidField("summary")
+		return Classification{}, wrapInvalidField("summary")
 	}
 	if !isLanguageCode(input.Language) {
-		return Classification{}, invalidField("language")
+		return Classification{}, wrapInvalidField("language")
 	}
 	return Classification{
 		topics: topics, sentiment: input.Sentiment, isJobPosting: input.IsJobPosting,
@@ -80,7 +80,7 @@ func normalizeTopics(topics []string) ([]string, bool) {
 	return normalized, true
 }
 
-func invalidField(field string) error {
+func wrapInvalidField(field string) error {
 	return fmt.Errorf("%w: %s", ErrInvalidClassification, field)
 }
 

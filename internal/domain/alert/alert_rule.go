@@ -77,7 +77,7 @@ func RestoreRule(snapshot RuleSnapshot) (Rule, error) {
 	}
 	return Rule{
 		id: snapshot.ID, tenantID: snapshot.TenantID, watchID: snapshot.WatchID, kind: snapshot.Kind,
-		destination: destination, filters: normalizeFilters(snapshot.Filters), secret: snapshot.Secret,
+		destination: destination, filters: snapshot.Filters.normalize(), secret: snapshot.Secret,
 		isEnabled: snapshot.IsEnabled, createdAt: snapshot.CreatedAt, updatedAt: snapshot.UpdatedAt,
 	}, nil
 }
@@ -89,7 +89,7 @@ func validateRuleInput(input RuleInput) error {
 	if slices.Contains([]string{input.ID, input.TenantID, input.WatchID}, "") || !isSigningSecret(input.Secret) {
 		return ErrInvalidRule
 	}
-	return validateFilters(input.Kind, normalizeFilters(input.Filters))
+	return validateFilters(input.Kind, input.Filters.normalize())
 }
 
 func validateFilters(kind string, filters Filters) error {
@@ -105,9 +105,9 @@ func validateFilters(kind string, filters Filters) error {
 	return nil
 }
 
-func normalizeFilters(filters Filters) Filters {
-	filters.Topic = strings.ToLower(strings.TrimSpace(filters.Topic))
-	return filters
+func (f Filters) normalize() Filters {
+	f.Topic = strings.ToLower(strings.TrimSpace(f.Topic))
+	return f
 }
 
 func isTopicLengthValid(topic string) bool {

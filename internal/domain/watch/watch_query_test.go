@@ -155,7 +155,7 @@ func TestExpression_MarkerMethods(t *testing.T) {
 
 func TestMarkExcludedTerms_UnknownExpression(t *testing.T) {
 	var unknown Expression
-	if got := markExcludedTerms(unknown, false); got != nil {
+	if got := markExcludedTerms(unknown, 0); got != nil {
 		t.Fatalf("expression = %#v, want nil", got)
 	}
 }

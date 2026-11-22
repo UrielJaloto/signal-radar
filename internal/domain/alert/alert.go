@@ -45,13 +45,13 @@ func IsBlockedAddress(address netip.Addr) bool {
 		return true
 	}
 	unmapped := address.Unmap()
-	return hasSpecialScope(unmapped) || isInBlockedPrefix(unmapped)
+	return hasSpecialScope(unmapped) || hasBlockedPrefix(unmapped)
 }
 
 func hasSpecialScope(address netip.Addr) bool {
 	return slices.ContainsFunc(specialScopes, func(isInScope func(netip.Addr) bool) bool { return isInScope(address) })
 }
 
-func isInBlockedPrefix(address netip.Addr) bool {
+func hasBlockedPrefix(address netip.Addr) bool {
 	return slices.ContainsFunc(blockedPrefixes, func(prefix netip.Prefix) bool { return prefix.Contains(address) })
 }
