@@ -169,3 +169,16 @@ func TestAPIKey_AccessorsReturnCopies(t *testing.T) {
 		t.Fatalf("key changed through an accessor: %+v", key)
 	}
 }
+
+func TestAPIKey_RecordUse_Throttle(t *testing.T) {
+	key, _ := NewAPIKey(validInput())
+	if !key.RecordUse(createdAt) || !key.LastUsedAt().Equal(createdAt) {
+		t.Fatal("first use not recorded")
+	}
+	if key.RecordUse(createdAt.Add(30 * time.Second)) {
+		t.Fatal("use recorded within a minute")
+	}
+	if !key.RecordUse(createdAt.Add(61*time.Second)) || !key.LastUsedAt().Equal(createdAt.Add(61*time.Second)) {
+		t.Fatal("use after a minute not recorded")
+	}
+}

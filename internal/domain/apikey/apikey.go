@@ -24,6 +24,7 @@ const (
 	tokenSecretLength    = 43
 	maximumKeyNameLength = 60
 	hashLength           = 32
+	useRecordingInterval = time.Minute
 	base64URLAlphabet    = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
 
@@ -130,6 +131,14 @@ func (k *APIKey) Revoke(at time.Time) error {
 	}
 	k.revokedAt = at
 	return nil
+}
+
+func (k *APIKey) RecordUse(at time.Time) bool {
+	if !k.lastUsedAt.IsZero() && at.Sub(k.lastUsedAt) < useRecordingInterval {
+		return false
+	}
+	k.lastUsedAt = at
+	return true
 }
 
 func (k APIKey) IsRevoked() bool {
