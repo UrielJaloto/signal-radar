@@ -129,25 +129,25 @@ func TestDelivery_RecordSuccess_AfterDead(t *testing.T) {
 	}
 }
 
-func TestDelivery_Postpone_Cases(t *testing.T) {
+func TestDelivery_ScheduleAttempt_Cases(t *testing.T) {
 	sending, err := RestoreDelivery(DeliverySnapshot{
 		ID: "d1", RuleID: "r1", TenantID: "t1", Fingerprint: "f1", Status: DeliverySending, Payload: []byte("x"), Attempts: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sending.Postpone(changedAt); err != nil || sending.Status() != DeliveryPending ||
+	if err := sending.ScheduleAttempt(changedAt); err != nil || sending.Status() != DeliveryPending ||
 		!sending.NextAttemptAt().Equal(changedAt) || sending.Attempts() != 2 {
 		t.Fatalf("delivery = %+v, error = %v", sending, err)
 	}
 	dead := newDelivery(t)
 	_ = dead.RecordFailure("timeout", changedAt, 1)
-	if err := dead.Postpone(changedAt); !errors.Is(err, ErrDeliveryFinished) {
+	if err := dead.ScheduleAttempt(changedAt); !errors.Is(err, ErrDeliveryFinished) {
 		t.Fatalf("error = %v, want %v", err, ErrDeliveryFinished)
 	}
 }
 
-func TestShouldDisableRule_Cases(t *testing.T) {
+func TestHasOnlyDeadDeliveries_Cases(t *testing.T) {
 	deadStatuses := func(count int) []string { return slices.Repeat([]string{DeliveryDead}, count) }
 	cases := []struct {
 		name     string
@@ -160,8 +160,8 @@ func TestShouldDisableRule_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if got := ShouldDisableRule(testCase.statuses); got != testCase.want {
-				t.Fatalf("ShouldDisableRule = %v, want %v", got, testCase.want)
+			if got := HasOnlyDeadDeliveries(testCase.statuses); got != testCase.want {
+				t.Fatalf("HasOnlyDeadDeliveries = %v, want %v", got, testCase.want)
 			}
 		})
 	}

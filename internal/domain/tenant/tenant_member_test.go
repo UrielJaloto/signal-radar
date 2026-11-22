@@ -57,18 +57,18 @@ func TestRestoreMember_UnknownStatus(t *testing.T) {
 	}
 }
 
-func TestMember_Accept_Cases(t *testing.T) {
+func TestMember_JoinTenant_Cases(t *testing.T) {
 	invited, _ := NewInvitation("t1", "a@b.com", RoleEditor)
-	if err := invited.Accept(""); !errors.Is(err, ErrIncompleteMember) {
+	if err := invited.JoinTenant(""); !errors.Is(err, ErrIncompleteMember) {
 		t.Fatalf("error = %v, want %v", err, ErrIncompleteMember)
 	}
-	if err := invited.Accept("u1"); err != nil {
+	if err := invited.JoinTenant("u1"); err != nil {
 		t.Fatal(err)
 	}
 	if !invited.IsActive() || invited.UserID() != "u1" {
 		t.Fatalf("member = %+v", invited)
 	}
-	if err := invited.Accept("u2"); !errors.Is(err, ErrInvitationNotPending) {
+	if err := invited.JoinTenant("u2"); !errors.Is(err, ErrInvitationNotPending) {
 		t.Fatalf("error = %v, want %v", err, ErrInvitationNotPending)
 	}
 }

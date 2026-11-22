@@ -73,11 +73,11 @@ func (a Actor) IsAllowed(permission string) bool {
 	if !a.IsAPIKey() {
 		return tenant.IsRoleAllowed(a.role, permission)
 	}
-	scope, isFound := apikey.ScopeForPermission(permission)
+	scope, isFound := apikey.FindScope(permission)
 	return isFound && slices.Contains(a.scopes, scope)
 }
 
-func (a Actor) ActorID() string {
+func (a Actor) FormatActorID() string {
 	if a.IsAPIKey() {
 		return keyActorPrefix + a.apiKeyID
 	}

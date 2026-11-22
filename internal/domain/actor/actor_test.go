@@ -123,11 +123,11 @@ func TestActor_IsAllowed_Matrix(t *testing.T) {
 	}
 }
 
-func TestActor_ActorID_Cases(t *testing.T) {
-	if got := userActor(t, tenant.RoleViewer).ActorID(); got != "u1" {
+func TestActor_FormatActorID_Cases(t *testing.T) {
+	if got := userActor(t, tenant.RoleViewer).FormatActorID(); got != "u1" {
 		t.Fatalf("user actor id = %q", got)
 	}
-	if got := keyActor(t, apikey.ScopeReadSignals).ActorID(); got != "apikey:k1" {
+	if got := keyActor(t, apikey.ScopeReadSignals).FormatActorID(); got != "apikey:k1" {
 		t.Fatalf("key actor id = %q", got)
 	}
 }

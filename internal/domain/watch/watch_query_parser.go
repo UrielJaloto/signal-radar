@@ -51,15 +51,15 @@ type queryParser struct {
 func parseExpression(text []rune) (Expression, error) {
 	tokens, err := tokenizeQuery(text)
 	if err != nil {
-		return nil, err
+		return Expression{}, err
 	}
 	parser := &queryParser{tokens: tokens}
 	root, err := parser.parseAnyExpression(0)
 	if err != nil {
-		return nil, err
+		return Expression{}, err
 	}
 	if next := parser.peek(); next.kind != tokenEnd {
-		return nil, &QueryError{Position: next.position, Reason: ReasonUnbalancedParenthesis}
+		return Expression{}, &QueryError{Position: next.position, Reason: ReasonUnbalancedParenthesis}
 	}
 	return root.expression, nil
 }
@@ -153,11 +153,11 @@ func combineAny(children []parsedNode) (parsedNode, error) {
 		return children[0], nil
 	}
 	for _, child := range children {
-		if _, isExclusion := child.expression.(NotExpression); isExclusion {
+		if child.expression.Operator == OperatorNot {
 			return parsedNode{}, &QueryError{Position: child.position, Reason: ReasonExclusionInsideOR}
 		}
 	}
-	return parsedNode{expression: AnyExpression{Children: extractExpressions(children)}, position: children[0].position}, nil
+	return parsedNode{expression: Expression{Operator: OperatorAny, Children: extractExpressions(children)}, position: children[0].position}, nil
 }
 
 func (p *queryParser) parseAllExpression(depth int) (parsedNode, error) {
@@ -175,7 +175,7 @@ func (p *queryParser) parseAllExpression(depth int) (parsedNode, error) {
 	if len(children) == 1 {
 		return children[0], nil
 	}
-	return parsedNode{expression: AllExpression{Children: extractExpressions(children)}, position: children[0].position}, nil
+	return parsedNode{expression: Expression{Operator: OperatorAll, Children: extractExpressions(children)}, position: children[0].position}, nil
 }
 
 func (p *queryParser) describeMissingOperand() error {
@@ -198,7 +198,7 @@ func (p *queryParser) parseUnary(depth int) (parsedNode, error) {
 	if err != nil {
 		return parsedNode{}, err
 	}
-	return parsedNode{expression: NotExpression{Child: child.expression}, position: minus.position}, nil
+	return parsedNode{expression: Expression{Operator: OperatorNot, Children: []Expression{child.expression}}, position: minus.position}, nil
 }
 
 func (p *queryParser) parsePrimary(depth int) (parsedNode, error) {
@@ -246,7 +246,7 @@ func (p *queryParser) parseTerm() (parsedNode, error) {
 	if p.termCount > maximumTerms {
 		return parsedNode{}, &QueryError{Position: current.position, Reason: ReasonTooManyTerms}
 	}
-	return parsedNode{expression: TermExpression{Term: Term{words: words}}, position: current.position}, nil
+	return parsedNode{expression: Expression{Operator: OperatorTerm, Term: Term{words: words}}, position: current.position}, nil
 }
 
 func validateTermWords(words []string) (string, bool) {

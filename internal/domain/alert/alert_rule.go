@@ -139,7 +139,7 @@ func (r *Rule) ChangeDestination(raw string, at time.Time) error {
 	return nil
 }
 
-func (r Rule) AcceptsClassification(classification signal.Classification) bool {
+func (r Rule) CanDeliver(classification signal.Classification) bool {
 	if r.filters.IsJobPostingOnly && !classification.IsJobPosting() {
 		return false
 	}

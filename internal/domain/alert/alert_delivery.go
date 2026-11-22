@@ -100,7 +100,7 @@ func (d *Delivery) RecordSuccess(at time.Time) error {
 	return nil
 }
 
-func (d *Delivery) Postpone(at time.Time) error {
+func (d *Delivery) ScheduleAttempt(at time.Time) error {
 	if d.isFinished() {
 		return ErrDeliveryFinished
 	}
@@ -136,7 +136,7 @@ func truncateError(reason string) string {
 	return strings.ToValidUTF8(reason[:maximumErrorBytes], "")
 }
 
-func ShouldDisableRule(lastStatuses []string) bool {
+func HasOnlyDeadDeliveries(lastStatuses []string) bool {
 	if len(lastStatuses) < deadDeliveriesToDisable {
 		return false
 	}

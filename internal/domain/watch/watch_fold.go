@@ -67,7 +67,7 @@ func ExtractWords(text string) []string {
 	return appendWord(words, &word)
 }
 
-func SpellSymbols(word string) string {
+func ReplaceSymbols(word string) string {
 	return symbolSpellings.Replace(word)
 }
 

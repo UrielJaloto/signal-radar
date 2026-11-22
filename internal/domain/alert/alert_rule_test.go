@@ -141,8 +141,8 @@ func TestRule_AcceptsClassification_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if got := testCase.rule.AcceptsClassification(testCase.classification); got != testCase.want {
-				t.Fatalf("AcceptsClassification = %v, want %v", got, testCase.want)
+			if got := testCase.rule.CanDeliver(testCase.classification); got != testCase.want {
+				t.Fatalf("CanDeliver = %v, want %v", got, testCase.want)
 			}
 		})
 	}

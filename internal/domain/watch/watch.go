@@ -135,11 +135,11 @@ func (w *Watch) Disable(at time.Time) {
 	w.updatedAt = at
 }
 
-func (w Watch) AcceptsSource(source string) bool {
+func (w Watch) IsSourceWatched(source string) bool {
 	return slices.Contains(w.sources, source)
 }
 
-func (w Watch) AcceptsLanguage(language string) bool {
+func (w Watch) IsLanguageWatched(language string) bool {
 	return len(w.languages) == 0 || slices.Contains(w.languages, language)
 }
 

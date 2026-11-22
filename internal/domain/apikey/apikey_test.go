@@ -126,7 +126,7 @@ func TestAPIKey_Revoke_Cases(t *testing.T) {
 	}
 }
 
-func TestScopeForPermission_Cases(t *testing.T) {
+func TestFindScope_Cases(t *testing.T) {
 	cases := []struct {
 		permission string
 		want       string
@@ -143,9 +143,9 @@ func TestScopeForPermission_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.permission, func(t *testing.T) {
-			scope, isFound := ScopeForPermission(testCase.permission)
+			scope, isFound := FindScope(testCase.permission)
 			if scope != testCase.want || isFound != testCase.isFound {
-				t.Fatalf("ScopeForPermission = %q %v, want %q %v", scope, isFound, testCase.want, testCase.isFound)
+				t.Fatalf("FindScope = %q %v, want %q %v", scope, isFound, testCase.want, testCase.isFound)
 			}
 		})
 	}

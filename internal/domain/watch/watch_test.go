@@ -164,8 +164,8 @@ func TestWatch_AcceptsLanguage_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if got := testCase.watch.AcceptsLanguage(testCase.language); got != testCase.want {
-				t.Fatalf("AcceptsLanguage = %v, want %v", got, testCase.want)
+			if got := testCase.watch.IsLanguageWatched(testCase.language); got != testCase.want {
+				t.Fatalf("IsLanguageWatched = %v, want %v", got, testCase.want)
 			}
 		})
 	}
@@ -174,7 +174,7 @@ func TestWatch_AcceptsLanguage_Cases(t *testing.T) {
 func TestWatch_AcceptsSource_Cases(t *testing.T) {
 	watch := newValidWatch(t)
 	_ = watch.ChangeSources([]string{"bluesky"}, changedAt)
-	if !watch.AcceptsSource("bluesky") || watch.AcceptsSource("github") {
+	if !watch.IsSourceWatched("bluesky") || watch.IsSourceWatched("github") {
 		t.Fatalf("sources = %v", watch.Sources())
 	}
 }

@@ -111,7 +111,7 @@ func ValidateScopes(scopes []string) ([]string, error) {
 	return slices.Compact(sorted), nil
 }
 
-func ScopeForPermission(permission string) (string, bool) {
+func FindScope(permission string) (string, bool) {
 	scope, isFound := permissionToScopes[permission]
 	return scope, isFound
 }

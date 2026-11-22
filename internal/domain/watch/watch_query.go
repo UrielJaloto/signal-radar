@@ -21,6 +21,13 @@ const (
 	ReasonEmptyGroup            = "empty group"
 )
 
+const (
+	OperatorTerm = "term"
+	OperatorAll  = "all"
+	OperatorAny  = "any"
+	OperatorNot  = "not"
+)
+
 var ErrInvalidQuery = errors.New("invalid query")
 
 type QueryError struct {
@@ -46,30 +53,11 @@ type Term struct {
 	isExcluded bool
 }
 
-type Expression interface {
-	isExpression()
-}
-
-type TermExpression struct {
-	Term Term
-}
-
-type AllExpression struct {
+type Expression struct {
+	Operator string
+	Term     Term
 	Children []Expression
 }
-
-type AnyExpression struct {
-	Children []Expression
-}
-
-type NotExpression struct {
-	Child Expression
-}
-
-func (TermExpression) isExpression() {}
-func (AllExpression) isExpression()  {}
-func (AnyExpression) isExpression()  {}
-func (NotExpression) isExpression()  {}
 
 func ParseQuery(text string) (Query, error) {
 	if strings.TrimSpace(text) == "" {
@@ -79,8 +67,8 @@ func ParseQuery(text string) (Query, error) {
 	if err != nil {
 		return Query{}, err
 	}
-	marked := markExcludedTerms(root, 0)
-	if len(collectRequiredWords(marked)) == 0 {
+	marked := root.markExcludedTerms(0)
+	if len(marked.collectRequiredWords()) == 0 {
 		return Query{}, &QueryError{Position: 0, Reason: ReasonOnlyExclusions}
 	}
 	return Query{text: text, root: marked}, nil
@@ -91,12 +79,12 @@ func (q Query) Text() string {
 }
 
 func (q Query) Expression() Expression {
-	return markExcludedTerms(q.root, 0)
+	return q.root.markExcludedTerms(0)
 }
 
-func (q Query) Terms() []Term {
+func (q Query) ListTerms() []Term {
 	terms := []Term{}
-	collectTerms(q.root, &terms)
+	q.root.collectTerms(&terms)
 	return slices.DeleteFunc(terms, Term.IsExcluded)
 }
 
@@ -112,62 +100,44 @@ func (t Term) IsExcluded() bool {
 	return t.isExcluded
 }
 
-func markExcludedTerms(expression Expression, negations int) Expression {
-	switch node := expression.(type) {
-	case TermExpression:
-		return TermExpression{Term: Term{words: slices.Clone(node.Term.words), isExcluded: negations%2 == 1}}
-	case AllExpression:
-		return AllExpression{Children: markExcludedChildren(node.Children, negations)}
-	case AnyExpression:
-		return AnyExpression{Children: markExcludedChildren(node.Children, negations)}
-	case NotExpression:
-		return NotExpression{Child: markExcludedTerms(node.Child, negations+1)}
+func (e Expression) markExcludedTerms(negations int) Expression {
+	if e.Operator == OperatorNot {
+		negations++
 	}
-	return expression
-}
-
-func markExcludedChildren(children []Expression, negations int) []Expression {
-	marked := make([]Expression, len(children))
-	for index, child := range children {
-		marked[index] = markExcludedTerms(child, negations)
+	marked := Expression{Operator: e.Operator}
+	if e.Operator == OperatorTerm {
+		marked.Term = Term{words: slices.Clone(e.Term.words), isExcluded: negations%2 == 1}
+	}
+	for _, child := range e.Children {
+		marked.Children = append(marked.Children, child.markExcludedTerms(negations))
 	}
 	return marked
 }
 
-func collectTerms(expression Expression, terms *[]Term) {
-	switch node := expression.(type) {
-	case TermExpression:
-		*terms = append(*terms, node.Term)
-	case AllExpression:
-		collectChildTerms(node.Children, terms)
-	case AnyExpression:
-		collectChildTerms(node.Children, terms)
-	case NotExpression:
-		collectTerms(node.Child, terms)
+func (e Expression) collectTerms(terms *[]Term) {
+	if e.Operator == OperatorTerm {
+		*terms = append(*terms, e.Term)
+	}
+	for _, child := range e.Children {
+		child.collectTerms(terms)
 	}
 }
 
-func collectChildTerms(children []Expression, terms *[]Term) {
-	for _, child := range children {
-		collectTerms(child, terms)
-	}
-}
-
-func collectRequiredWords(expression Expression) []string {
-	switch node := expression.(type) {
-	case TermExpression:
-		return node.Term.words
-	case AllExpression:
-		return findFirstRequiredWords(node.Children)
-	case AnyExpression:
-		return mergeRequiredWords(node.Children)
+func (e Expression) collectRequiredWords() []string {
+	switch e.Operator {
+	case OperatorTerm:
+		return e.Term.words
+	case OperatorAll:
+		return findFirstRequiredWords(e.Children)
+	case OperatorAny:
+		return mergeRequiredWords(e.Children)
 	}
 	return nil
 }
 
 func findFirstRequiredWords(children []Expression) []string {
 	for _, child := range children {
-		if words := collectRequiredWords(child); len(words) > 0 {
+		if words := child.collectRequiredWords(); len(words) > 0 {
 			return words
 		}
 	}
@@ -177,7 +147,7 @@ func findFirstRequiredWords(children []Expression) []string {
 func mergeRequiredWords(children []Expression) []string {
 	union := []string{}
 	for _, child := range children {
-		words := collectRequiredWords(child)
+		words := child.collectRequiredWords()
 		if len(words) == 0 {
 			return nil
 		}

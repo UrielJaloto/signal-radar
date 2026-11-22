@@ -30,7 +30,7 @@ func TestParseQuery_Valid(t *testing.T) {
 			if query.Text() != testCase.text {
 				t.Fatalf("text = %q, want %q", query.Text(), testCase.text)
 			}
-			if got := termWords(query.Terms()); !reflect.DeepEqual(got, testCase.wantTerms) {
+			if got := termWords(query.ListTerms()); !reflect.DeepEqual(got, testCase.wantTerms) {
 				t.Fatalf("terms = %v, want %v", got, testCase.wantTerms)
 			}
 		})
@@ -99,19 +99,19 @@ func TestQueryError_Message(t *testing.T) {
 	}
 }
 
-func TestQuery_Terms_Order(t *testing.T) {
+func TestQuery_ListTerms_Order(t *testing.T) {
 	query, err := ParseQuery("b1 (a1 OR c1)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := termWords(query.Terms()); !reflect.DeepEqual(got, [][]string{{"b1"}, {"a1"}, {"c1"}}) {
+	if got := termWords(query.ListTerms()); !reflect.DeepEqual(got, [][]string{{"b1"}, {"a1"}, {"c1"}}) {
 		t.Fatalf("terms = %v", got)
 	}
 }
 
-func TestQuery_Terms_Flags(t *testing.T) {
+func TestQuery_ListTerms_Flags(t *testing.T) {
 	query, _ := ParseQuery(`"remote go" brazil`)
-	terms := query.Terms()
+	terms := query.ListTerms()
 	if !terms[0].IsPhrase() || terms[1].IsPhrase() || terms[0].IsExcluded() {
 		t.Fatalf("terms = %+v", terms)
 	}
@@ -122,18 +122,17 @@ func TestQuery_Expression_Tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := AllExpression{Children: []Expression{
+	want := Expression{Operator: OperatorAll, Children: []Expression{
 		termExpression(false, "golang"),
-		AnyExpression{Children: []Expression{termExpression(false, "job"), termExpression(false, "hiring")}},
-		NotExpression{Child: termExpression(true, "senior")},
+		{Operator: OperatorAny, Children: []Expression{termExpression(false, "job"), termExpression(false, "hiring")}},
+		{Operator: OperatorNot, Children: []Expression{termExpression(true, "senior")}},
 	}}
 	first := query.Expression()
 	if !reflect.DeepEqual(first, want) {
 		t.Fatalf("expression = %#v, want %#v", first, want)
 	}
-	root := first.(AllExpression)
-	root.Children[0] = termExpression(false, "changed")
-	root.Children[1].(AnyExpression).Children[0] = termExpression(false, "changed")
+	first.Children[0] = termExpression(false, "changed")
+	first.Children[1].Children[0] = termExpression(false, "changed")
 	if second := query.Expression(); !reflect.DeepEqual(second, want) {
 		t.Fatalf("expression after mutation = %#v, want %#v", second, want)
 	}
@@ -141,25 +140,12 @@ func TestQuery_Expression_Tree(t *testing.T) {
 
 func TestQuery_Expression_ReturnsCopiedWords(t *testing.T) {
 	query, _ := ParseQuery("golang")
-	query.Expression().(TermExpression).Term.words[0] = "changed"
-	if got := query.Terms()[0].Words(); !slices.Equal(got, []string{"golang"}) {
+	query.Expression().Term.words[0] = "changed"
+	if got := query.ListTerms()[0].Words(); !slices.Equal(got, []string{"golang"}) {
 		t.Fatalf("words = %v", got)
 	}
 }
 
-func TestExpression_MarkerMethods(t *testing.T) {
-	for _, expression := range []Expression{TermExpression{}, AllExpression{}, AnyExpression{}, NotExpression{}} {
-		expression.isExpression()
-	}
-}
-
-func TestMarkExcludedTerms_UnknownExpression(t *testing.T) {
-	var unknown Expression
-	if got := markExcludedTerms(unknown, 0); got != nil {
-		t.Fatalf("expression = %#v, want nil", got)
-	}
-}
-
-func termExpression(isExcluded bool, words ...string) TermExpression {
-	return TermExpression{Term: Term{words: words, isExcluded: isExcluded}}
+func termExpression(isExcluded bool, words ...string) Expression {
+	return Expression{Operator: OperatorTerm, Term: Term{words: words, isExcluded: isExcluded}}
 }

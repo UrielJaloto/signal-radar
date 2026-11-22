@@ -92,7 +92,7 @@ func normalizeEmail(email string) (string, error) {
 	return strings.ToLower(email), nil
 }
 
-func (m *Member) Accept(userID string) error {
+func (m *Member) JoinTenant(userID string) error {
 	if m.status != MemberInvited {
 		return ErrInvitationNotPending
 	}

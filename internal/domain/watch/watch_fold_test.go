@@ -46,7 +46,7 @@ func TestExtractWords_Cases(t *testing.T) {
 	}
 }
 
-func TestSpellSymbols_Cases(t *testing.T) {
+func TestReplaceSymbols_Cases(t *testing.T) {
 	cases := []struct {
 		word string
 		want string
@@ -57,8 +57,8 @@ func TestSpellSymbols_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.word, func(t *testing.T) {
-			if got := SpellSymbols(testCase.word); got != testCase.want {
-				t.Fatalf("SpellSymbols = %q, want %q", got, testCase.want)
+			if got := ReplaceSymbols(testCase.word); got != testCase.want {
+				t.Fatalf("ReplaceSymbols = %q, want %q", got, testCase.want)
 			}
 		})
 	}

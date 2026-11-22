@@ -43,7 +43,7 @@ func (m *Matcher) addWatch(candidate watch.Watch) {
 
 func collectPositiveWords(query watch.Query) []string {
 	words := []string{}
-	for _, term := range query.Terms() {
+	for _, term := range query.ListTerms() {
 		words = append(words, term.Words()...)
 	}
 	slices.Sort(words)
@@ -85,20 +85,20 @@ func (m Matcher) findCandidates(sequence wordSequence) []int {
 }
 
 func (c compiledWatch) canMatch(item signal.Signal, sequence wordSequence) bool {
-	return c.watch.AcceptsSource(item.Source()) && c.watch.AcceptsLanguage(item.Language()) &&
+	return c.watch.IsSourceWatched(item.Source()) && c.watch.IsLanguageWatched(item.Language()) &&
 		sequence.canSatisfy(c.expression)
 }
 
 func (s wordSequence) canSatisfy(expression watch.Expression) bool {
-	switch node := expression.(type) {
-	case watch.TermExpression:
-		return s.containsPhrase(node.Term.Words())
-	case watch.AllExpression:
-		return s.canSatisfyAll(node.Children)
-	case watch.AnyExpression:
-		return slices.ContainsFunc(node.Children, s.canSatisfy)
-	case watch.NotExpression:
-		return !s.canSatisfy(node.Child)
+	switch expression.Operator {
+	case watch.OperatorTerm:
+		return s.containsPhrase(expression.Term.Words())
+	case watch.OperatorAll:
+		return s.canSatisfyAll(expression.Children)
+	case watch.OperatorAny:
+		return slices.ContainsFunc(expression.Children, s.canSatisfy)
+	case watch.OperatorNot:
+		return !s.canSatisfy(expression.Children[0])
 	}
 	return false
 }
