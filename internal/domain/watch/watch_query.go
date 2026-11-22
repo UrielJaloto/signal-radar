@@ -156,20 +156,13 @@ func collectChildTerms(children []Expression, terms *[]Term) {
 func collectRequiredWords(expression Expression) []string {
 	switch node := expression.(type) {
 	case TermExpression:
-		return requiredTermWords(node.Term)
+		return node.Term.words
 	case AllExpression:
 		return firstRequiredWords(node.Children)
 	case AnyExpression:
 		return unionRequiredWords(node.Children)
 	}
 	return nil
-}
-
-func requiredTermWords(term Term) []string {
-	if term.isExcluded {
-		return nil
-	}
-	return term.words
 }
 
 func firstRequiredWords(children []Expression) []string {

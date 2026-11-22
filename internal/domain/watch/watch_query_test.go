@@ -73,9 +73,10 @@ func TestParseQuery_Invalid(t *testing.T) {
 		{text: "golang (a1 -b1 b2", reason: ReasonUnbalancedParenthesis, position: 7},
 		{text: "golang OR (a1 OR )", reason: ReasonDanglingOperator, position: 14},
 		{text: "golang -(a1 OR", reason: ReasonDanglingOperator, position: 12},
-		{text: "golang OR (b1 ab)c", reason: ReasonUnbalancedParenthesis, position: 17},
+		{text: "golang (b1)) cc", reason: ReasonUnbalancedParenthesis, position: 11},
 		{text: "golang (a1 OR -b1)", reason: ReasonExclusionInsideOR, position: 14},
-		{text: "golang OR -b1 c1", reason: ReasonOnlyExclusions, position: 0},
+		{text: "(-a1 -b1)", reason: ReasonOnlyExclusions, position: 0},
+		{text: "golang OR (-a1 -b1)", reason: ReasonOnlyExclusions, position: 0},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.text, func(t *testing.T) {
@@ -143,6 +144,12 @@ func TestQuery_Expression_ReturnsCopiedWords(t *testing.T) {
 	query.Expression().(TermExpression).Term.words[0] = "changed"
 	if got := query.Terms()[0].Words(); !slices.Equal(got, []string{"golang"}) {
 		t.Fatalf("words = %v", got)
+	}
+}
+
+func TestExpression_MarkerMethods(t *testing.T) {
+	for _, expression := range []Expression{TermExpression{}, AllExpression{}, AnyExpression{}, NotExpression{}} {
+		expression.isExpression()
 	}
 }
 
