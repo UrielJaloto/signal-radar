@@ -87,3 +87,22 @@ func (c Cursor) Encode() string {
 	text := strconv.FormatInt(c.publishedAt.UnixNano(), 10) + cursorSeparator + c.id
 	return base64.RawURLEncoding.EncodeToString([]byte(text))
 }
+
+func ParseRequest(encodedCursor string, limit int) (Cursor, Limit, error) {
+	parsedLimit, err := NewLimit(limit)
+	if err != nil {
+		return Cursor{}, 0, err
+	}
+	cursor, err := ParseCursor(encodedCursor)
+	if err != nil {
+		return Cursor{}, 0, err
+	}
+	return cursor, parsedLimit, nil
+}
+
+func EncodeNext(cursor Cursor) string {
+	if cursor.IsZero() {
+		return ""
+	}
+	return cursor.Encode()
+}

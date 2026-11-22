@@ -405,13 +405,6 @@ func TestService_ListMembers_Cases(t *testing.T) {
 	}
 }
 
-func TestToMemberPage_EncodesNextCursor(t *testing.T) {
-	cursor, _ := page.NewCursor(now, "m1")
-	if got := toMemberPage(nil, cursor); got.NextCursor != cursor.Encode() || len(got.Members) != 0 {
-		t.Fatalf("page = %+v", got)
-	}
-}
-
 func TestService_Methods_PropagateCancellation(t *testing.T) {
 	store := newMemberStore(activeMember(t, "t1", "u1", "owner@x.com", tenant.RoleOwner))
 	service := newService(store)

@@ -267,7 +267,7 @@ func (s *Service) ListMembers(ctx context.Context, requester actor.Actor, input 
 	if err := s.authorize(ctx, requester); err != nil {
 		return MemberPage{}, err
 	}
-	cursor, limit, err := parsePage(input)
+	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
 	if err != nil {
 		return MemberPage{}, err
 	}
@@ -281,18 +281,6 @@ func (s *Service) ListMembers(ctx context.Context, requester actor.Actor, input 
 		return MemberPage{}, fmt.Errorf("listing members: %w", err)
 	}
 	return toMemberPage(members, next), nil
-}
-
-func parsePage(input PageInput) (page.Cursor, page.Limit, error) {
-	limit, err := page.NewLimit(input.Limit)
-	if err != nil {
-		return page.Cursor{}, 0, err
-	}
-	cursor, err := page.ParseCursor(input.Cursor)
-	if err != nil {
-		return page.Cursor{}, 0, err
-	}
-	return cursor, limit, nil
 }
 
 func (s *Service) authorize(ctx context.Context, requester actor.Actor) error {

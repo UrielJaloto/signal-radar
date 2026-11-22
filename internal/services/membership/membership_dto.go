@@ -70,12 +70,5 @@ func toMemberPage(members []tenant.Member, next page.Cursor) MemberPage {
 	for _, member := range members {
 		outputs = append(outputs, toMemberOutput(member))
 	}
-	return MemberPage{Members: outputs, NextCursor: encodeCursor(next)}
-}
-
-func encodeCursor(cursor page.Cursor) string {
-	if cursor.IsZero() {
-		return ""
-	}
-	return cursor.Encode()
+	return MemberPage{Members: outputs, NextCursor: page.EncodeNext(next)}
 }

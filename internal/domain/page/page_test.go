@@ -103,3 +103,24 @@ func TestParseCursor_Cases(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRequest_Cases(t *testing.T) {
+	cursor, _ := NewCursor(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "a1")
+	parsed, limit, err := ParseRequest(cursor.Encode(), 0)
+	if err != nil || parsed != cursor || limit != DefaultLimit {
+		t.Fatalf("request = %+v %d %v", parsed, limit, err)
+	}
+	if _, _, err := ParseRequest("", 101); !errors.Is(err, ErrInvalidLimit) {
+		t.Fatalf("error = %v, want %v", err, ErrInvalidLimit)
+	}
+	if _, _, err := ParseRequest("!!", 1); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("error = %v, want %v", err, ErrInvalidCursor)
+	}
+}
+
+func TestEncodeNext_Cases(t *testing.T) {
+	cursor, _ := NewCursor(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "a1")
+	if EncodeNext(Cursor{}) != "" || EncodeNext(cursor) != cursor.Encode() {
+		t.Fatal("unexpected encoding")
+	}
+}
