@@ -139,6 +139,16 @@ func (r *Rule) ChangeDestination(raw string, at time.Time) error {
 	return nil
 }
 
+func (r *Rule) ChangeFilters(filters Filters, at time.Time) error {
+	normalized := filters.normalize()
+	if err := validateFilters(r.kind, normalized); err != nil {
+		return err
+	}
+	r.filters = normalized
+	r.updatedAt = at
+	return nil
+}
+
 func (r Rule) CanDeliver(classification signal.Classification) bool {
 	if r.filters.IsJobPostingOnly && !classification.IsJobPosting() {
 		return false

@@ -147,3 +147,13 @@ func TestRule_AcceptsClassification_Cases(t *testing.T) {
 		})
 	}
 }
+
+func TestRule_ChangeFilters_Cases(t *testing.T) {
+	rule := newValidRule(t)
+	if err := rule.ChangeFilters(Filters{Topic: " Rust "}, changedAt); err != nil || rule.Filters().Topic != "rust" || !rule.UpdatedAt().Equal(changedAt) {
+		t.Fatalf("rule = %+v, error = %v", rule, err)
+	}
+	if err := rule.ChangeFilters(Filters{Sentiment: "angry"}, changedAt.Add(time.Minute)); !errors.Is(err, ErrInvalidFilter) || rule.Filters().Topic != "rust" {
+		t.Fatalf("rule = %+v, error = %v", rule, err)
+	}
+}
