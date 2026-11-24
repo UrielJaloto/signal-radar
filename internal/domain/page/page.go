@@ -100,9 +100,9 @@ func ParseRequest(encodedCursor string, limit int) (Cursor, Limit, error) {
 	return cursor, parsedLimit, nil
 }
 
-func EncodeNext(cursor Cursor) string {
-	if cursor.IsZero() {
+func (c Cursor) EncodeNext() string {
+	if c.IsZero() {
 		return ""
 	}
-	return cursor.Encode()
+	return c.Encode()
 }

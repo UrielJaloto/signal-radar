@@ -58,7 +58,7 @@ func NewService(watches WatchRepository, auditor AuditRecorder, transaction Tran
 }
 
 func (s *Service) CreateWatch(ctx context.Context, requester actor.Actor, input CreateWatchInput) (WatchOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionWriteWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteWatches); err != nil {
 		return WatchOutput{}, err
 	}
 	created, err := watch.NewWatch(watch.WatchInput{
@@ -69,7 +69,7 @@ func (s *Service) CreateWatch(ctx context.Context, requester actor.Actor, input 
 		return WatchOutput{}, err
 	}
 	err = s.transaction.Run(ctx, requester.TenantID(), func(ctx context.Context) error {
-		if err := s.ensureCapacity(ctx, requester.TenantID()); err != nil {
+		if err := s.validateCapacity(ctx, requester.TenantID()); err != nil {
 			return err
 		}
 		return s.saveChange(ctx, requester, created, audit.ActionWatchCreated)
@@ -80,7 +80,7 @@ func (s *Service) CreateWatch(ctx context.Context, requester actor.Actor, input 
 	return toWatchOutput(created), nil
 }
 
-func (s *Service) ensureCapacity(ctx context.Context, tenantID string) error {
+func (s *Service) validateCapacity(ctx context.Context, tenantID string) error {
 	if err := s.transaction.LockTenant(ctx); err != nil {
 		return fmt.Errorf("locking tenant: %w", err)
 	}
@@ -95,7 +95,7 @@ func (s *Service) ensureCapacity(ctx context.Context, tenantID string) error {
 }
 
 func (s *Service) UpdateWatch(ctx context.Context, requester actor.Actor, input UpdateWatchInput) (WatchOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionWriteWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteWatches); err != nil {
 		return WatchOutput{}, err
 	}
 	var updated watch.Watch
@@ -159,7 +159,7 @@ func applyEnabled(target *watch.Watch, isEnabled bool, at time.Time) error {
 }
 
 func (s *Service) DeleteWatch(ctx context.Context, requester actor.Actor, watchID string) error {
-	if err := authorize(ctx, requester, tenant.PermissionWriteWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteWatches); err != nil {
 		return err
 	}
 	err := s.transaction.Run(ctx, requester.TenantID(), func(ctx context.Context) error {
@@ -182,7 +182,7 @@ func (s *Service) DeleteWatch(ctx context.Context, requester actor.Actor, watchI
 }
 
 func (s *Service) FindWatch(ctx context.Context, requester actor.Actor, watchID string) (WatchOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadWatches); err != nil {
 		return WatchOutput{}, err
 	}
 	var found watch.Watch
@@ -198,7 +198,7 @@ func (s *Service) FindWatch(ctx context.Context, requester actor.Actor, watchID 
 }
 
 func (s *Service) ListWatches(ctx context.Context, requester actor.Actor, input PageInput) (WatchPage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadWatches); err != nil {
 		return WatchPage{}, err
 	}
 	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
@@ -261,7 +261,7 @@ func (s *Service) recordEntry(ctx context.Context, requester actor.Actor, action
 	return nil
 }
 
-func authorize(ctx context.Context, requester actor.Actor, permission string) error {
+func authorizeRequester(ctx context.Context, requester actor.Actor, permission string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

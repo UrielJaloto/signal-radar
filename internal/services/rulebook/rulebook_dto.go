@@ -73,5 +73,5 @@ func toRulePage(rules []alert.Rule, next page.Cursor) RulePage {
 	for _, rule := range rules {
 		outputs = append(outputs, toRuleOutput(rule))
 	}
-	return RulePage{Rules: outputs, NextCursor: page.EncodeNext(next)}
+	return RulePage{Rules: outputs, NextCursor: next.EncodeNext()}
 }

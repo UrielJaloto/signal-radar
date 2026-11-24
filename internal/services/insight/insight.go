@@ -57,7 +57,7 @@ func NewService(signals SignalSearcher, trends TrendReader, deliveries DeliveryR
 }
 
 func (s *Service) Search(ctx context.Context, requester actor.Actor, input SearchInput) (SearchPage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadSignals); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadSignals); err != nil {
 		return SearchPage{}, err
 	}
 	request, err := buildSearchRequest(requester.TenantID(), input)
@@ -68,7 +68,7 @@ func (s *Service) Search(ctx context.Context, requester actor.Actor, input Searc
 	if err != nil {
 		return SearchPage{}, fmt.Errorf("searching signals: %w", err)
 	}
-	return SearchPage{Signals: result.Signals, NextCursor: page.EncodeNext(result.NextCursor)}, nil
+	return SearchPage{Signals: result.Signals, NextCursor: result.NextCursor.EncodeNext()}, nil
 }
 
 func buildSearchRequest(tenantID string, input SearchInput) (SearchRequest, error) {
@@ -96,13 +96,13 @@ func parseOptionalQuery(text string) (watch.Query, error) {
 }
 
 func (s *Service) Summarize(ctx context.Context, requester actor.Actor, input SummaryInput) (SummaryResult, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadSignals); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadSignals); err != nil {
 		return SummaryResult{}, err
 	}
 	if err := validatePeriod(input.From, input.To); err != nil {
 		return SummaryResult{}, err
 	}
-	if err := s.ensureWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
+	if err := s.validateWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
 		return SummaryResult{}, err
 	}
 	request := SummaryRequest{TenantID: requester.TenantID(), WatchID: input.WatchID, From: input.From, To: input.To}
@@ -114,13 +114,13 @@ func (s *Service) Summarize(ctx context.Context, requester actor.Actor, input Su
 }
 
 func (s *Service) ReadTrend(ctx context.Context, requester actor.Actor, input TrendInput) ([]PointOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadWatches); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadWatches); err != nil {
 		return nil, err
 	}
 	if _, _, err := trend.ResolveBucketLayout(input.Window); err != nil {
 		return nil, err
 	}
-	if err := s.ensureWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
+	if err := s.validateWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
 		return nil, err
 	}
 	points, err := s.trends.ReadTrend(ctx, TrendRequest{TenantID: requester.TenantID(), WatchID: input.WatchID, Window: input.Window})
@@ -131,14 +131,14 @@ func (s *Service) ReadTrend(ctx context.Context, requester actor.Actor, input Tr
 }
 
 func (s *Service) ListDeliveries(ctx context.Context, requester actor.Actor, input DeliveryListInput) (DeliveryListPage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadAlerts); err != nil {
 		return DeliveryListPage{}, err
 	}
 	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
 	if err != nil {
 		return DeliveryListPage{}, err
 	}
-	if err := s.ensureRule(ctx, requester.TenantID(), input.RuleID); err != nil {
+	if err := s.validateRule(ctx, requester.TenantID(), input.RuleID); err != nil {
 		return DeliveryListPage{}, err
 	}
 	request := DeliveryRequest{TenantID: requester.TenantID(), RuleID: input.RuleID, Cursor: cursor, Limit: limit}
@@ -146,10 +146,10 @@ func (s *Service) ListDeliveries(ctx context.Context, requester actor.Actor, inp
 	if err != nil {
 		return DeliveryListPage{}, fmt.Errorf("listing deliveries: %w", err)
 	}
-	return DeliveryListPage{Deliveries: listed.Deliveries, NextCursor: page.EncodeNext(listed.NextCursor)}, nil
+	return DeliveryListPage{Deliveries: listed.Deliveries, NextCursor: listed.NextCursor.EncodeNext()}, nil
 }
 
-func (s *Service) ensureWatch(ctx context.Context, tenantID, watchID string) error {
+func (s *Service) validateWatch(ctx context.Context, tenantID, watchID string) error {
 	_, isFound, err := s.watches.FindWatch(ctx, tenantID, watchID)
 	if err != nil {
 		return fmt.Errorf("finding watch: %w", err)
@@ -160,7 +160,7 @@ func (s *Service) ensureWatch(ctx context.Context, tenantID, watchID string) err
 	return nil
 }
 
-func (s *Service) ensureRule(ctx context.Context, tenantID, ruleID string) error {
+func (s *Service) validateRule(ctx context.Context, tenantID, ruleID string) error {
 	_, isFound, err := s.rules.FindRule(ctx, tenantID, ruleID)
 	if err != nil {
 		return fmt.Errorf("finding alert rule: %w", err)
@@ -178,7 +178,7 @@ func validatePeriod(from, to time.Time) error {
 	return nil
 }
 
-func authorize(ctx context.Context, requester actor.Actor, permission string) error {
+func authorizeRequester(ctx context.Context, requester actor.Actor, permission string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

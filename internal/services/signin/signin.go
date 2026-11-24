@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	loginLifetime   = 10 * time.Minute
-	sessionLifetime = 8 * time.Hour
+	loginLifetime      = 10 * time.Minute
+	sessionLifetime    = 8 * time.Hour
+	loginSecretCount   = 3
+	sessionSecretCount = 2
 )
 
 var (
@@ -62,7 +64,7 @@ func NewService(provider IdentityProvider, sealer Sealer, secrets SecretIssuer, 
 }
 
 func (s *Service) StartLogin() (LoginStart, error) {
-	values, err := s.issueSecrets(3)
+	values, err := s.issueSecrets(loginSecretCount)
 	if err != nil {
 		return LoginStart{}, err
 	}
@@ -94,7 +96,7 @@ func (s *Service) FinishLogin(ctx context.Context, input FinishLoginInput) (Iden
 }
 
 func (s *Service) IssueSession(identity Identity) (string, error) {
-	values, err := s.issueSecrets(2)
+	values, err := s.issueSecrets(sessionSecretCount)
 	if err != nil {
 		return "", err
 	}

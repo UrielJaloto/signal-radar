@@ -64,5 +64,5 @@ func toWatchPage(watches []watch.Watch, next page.Cursor) WatchPage {
 	for _, listed := range watches {
 		outputs = append(outputs, toWatchOutput(listed))
 	}
-	return WatchPage{Watches: outputs, NextCursor: page.EncodeNext(next)}
+	return WatchPage{Watches: outputs, NextCursor: next.EncodeNext()}
 }

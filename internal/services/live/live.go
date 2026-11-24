@@ -59,7 +59,7 @@ func (s *Service) Subscribe(ctx context.Context, requester actor.Actor, input Su
 	if len(input.WatchIDs) > maximumWatchesPerSubscription {
 		return nil, ErrTooManyWatches
 	}
-	if err := s.ensureWatches(ctx, requester.TenantID(), input.WatchIDs); err != nil {
+	if err := s.validateWatches(ctx, requester.TenantID(), input.WatchIDs); err != nil {
 		return nil, err
 	}
 	request := SubscriptionRequest{TenantID: requester.TenantID(), WatchIDs: slices.Clone(input.WatchIDs), MaximumPerTenant: s.maximumPerTenant}
@@ -70,7 +70,7 @@ func (s *Service) Subscribe(ctx context.Context, requester actor.Actor, input Su
 	return subscription, nil
 }
 
-func (s *Service) ensureWatches(ctx context.Context, tenantID string, watchIDs []string) error {
+func (s *Service) validateWatches(ctx context.Context, tenantID string, watchIDs []string) error {
 	for _, watchID := range watchIDs {
 		_, isFound, err := s.watches.FindWatch(ctx, tenantID, watchID)
 		if err != nil {

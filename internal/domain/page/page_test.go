@@ -118,9 +118,9 @@ func TestParseRequest_Cases(t *testing.T) {
 	}
 }
 
-func TestEncodeNext_Cases(t *testing.T) {
+func TestCursor_EncodeNext_Cases(t *testing.T) {
 	cursor, _ := NewCursor(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "a1")
-	if EncodeNext(Cursor{}) != "" || EncodeNext(cursor) != cursor.Encode() {
+	if (Cursor{}).EncodeNext() != "" || cursor.EncodeNext() != cursor.Encode() {
 		t.Fatal("unexpected encoding")
 	}
 }

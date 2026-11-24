@@ -59,7 +59,7 @@ func NewService(keys APIKeyRepository, audits AuditRepository, tokens TokenIssue
 }
 
 func (s *Service) IssueKey(ctx context.Context, requester actor.Actor, input IssueKeyInput) (IssuedKey, error) {
-	if err := authorize(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
 		return IssuedKey{}, err
 	}
 	if _, err := apikey.ValidateScopes(input.Scopes); err != nil {
@@ -89,7 +89,7 @@ func (s *Service) IssueKey(ctx context.Context, requester actor.Actor, input Iss
 }
 
 func (s *Service) RevokeKey(ctx context.Context, requester actor.Actor, keyID string) error {
-	if err := authorize(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
 		return err
 	}
 	err := s.transaction.Run(ctx, requester.TenantID(), func(ctx context.Context) error {
@@ -112,7 +112,7 @@ func (s *Service) RevokeKey(ctx context.Context, requester actor.Actor, keyID st
 }
 
 func (s *Service) ListKeys(ctx context.Context, requester actor.Actor, input PageInput) (KeyPage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionManageAPIKeys); err != nil {
 		return KeyPage{}, err
 	}
 	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
@@ -170,7 +170,7 @@ func (s *Service) RecordKeyUse(ctx context.Context, input KeyUseInput) error {
 }
 
 func (s *Service) ListAudit(ctx context.Context, requester actor.Actor, input PageInput) (AuditPage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadAudit); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadAudit); err != nil {
 		return AuditPage{}, err
 	}
 	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
@@ -216,7 +216,7 @@ func (s *Service) recordEntry(ctx context.Context, requester actor.Actor, action
 	return nil
 }
 
-func authorize(ctx context.Context, requester actor.Actor, permission string) error {
+func authorizeRequester(ctx context.Context, requester actor.Actor, permission string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

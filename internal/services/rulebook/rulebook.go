@@ -68,7 +68,7 @@ func NewService(rules RuleRepository, auditor AuditRecorder, transaction Transac
 }
 
 func (s *Service) CreateRule(ctx context.Context, requester actor.Actor, input CreateRuleInput) (CreatedRule, error) {
-	if err := authorize(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
 		return CreatedRule{}, err
 	}
 	secret, err := s.secrets.IssueSecret()
@@ -83,10 +83,10 @@ func (s *Service) CreateRule(ctx context.Context, requester actor.Actor, input C
 		return CreatedRule{}, err
 	}
 	err = s.transaction.Run(ctx, requester.TenantID(), func(ctx context.Context) error {
-		if err := s.ensureCapacity(ctx, requester.TenantID()); err != nil {
+		if err := s.validateCapacity(ctx, requester.TenantID()); err != nil {
 			return err
 		}
-		return s.saveChange(ctx, rule, userAudit(requester), audit.ActionAlertRuleCreated)
+		return s.saveChange(ctx, rule, buildUserAudit(requester), audit.ActionAlertRuleCreated)
 	})
 	if err != nil {
 		return CreatedRule{}, fmt.Errorf("creating alert rule: %w", err)
@@ -94,7 +94,7 @@ func (s *Service) CreateRule(ctx context.Context, requester actor.Actor, input C
 	return CreatedRule{Rule: toRuleOutput(rule), Secret: secret}, nil
 }
 
-func (s *Service) ensureCapacity(ctx context.Context, tenantID string) error {
+func (s *Service) validateCapacity(ctx context.Context, tenantID string) error {
 	if err := s.transaction.LockTenant(ctx); err != nil {
 		return fmt.Errorf("locking tenant: %w", err)
 	}
@@ -109,7 +109,7 @@ func (s *Service) ensureCapacity(ctx context.Context, tenantID string) error {
 }
 
 func (s *Service) UpdateRule(ctx context.Context, requester actor.Actor, input UpdateRuleInput) (RuleOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
 		return RuleOutput{}, err
 	}
 	var updated alert.Rule
@@ -122,7 +122,7 @@ func (s *Service) UpdateRule(ctx context.Context, requester actor.Actor, input U
 			return err
 		}
 		updated = rule
-		return s.saveChange(ctx, rule, userAudit(requester), audit.ActionAlertRuleUpdated)
+		return s.saveChange(ctx, rule, buildUserAudit(requester), audit.ActionAlertRuleUpdated)
 	})
 	if err != nil {
 		return RuleOutput{}, fmt.Errorf("updating alert rule: %w", err)
@@ -156,7 +156,7 @@ func applyEnabled(rule *alert.Rule, isEnabled bool, at time.Time) {
 }
 
 func (s *Service) DeleteRule(ctx context.Context, requester actor.Actor, ruleID string) error {
-	if err := authorize(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteAlerts); err != nil {
 		return err
 	}
 	err := s.transaction.Run(ctx, requester.TenantID(), func(ctx context.Context) error {
@@ -168,7 +168,7 @@ func (s *Service) DeleteRule(ctx context.Context, requester actor.Actor, ruleID 
 		if err := s.rules.DeleteRule(ctx, rule.TenantID(), rule.ID(), change); err != nil {
 			return fmt.Errorf("deleting alert rule: %w", err)
 		}
-		return s.recordEntry(ctx, userAudit(requester), audit.ActionAlertRuleDeleted, rule.ID())
+		return s.recordEntry(ctx, buildUserAudit(requester), audit.ActionAlertRuleDeleted, rule.ID())
 	})
 	if err != nil {
 		return fmt.Errorf("deleting alert rule: %w", err)
@@ -177,7 +177,7 @@ func (s *Service) DeleteRule(ctx context.Context, requester actor.Actor, ruleID 
 }
 
 func (s *Service) FindRule(ctx context.Context, requester actor.Actor, ruleID string) (RuleOutput, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadAlerts); err != nil {
 		return RuleOutput{}, err
 	}
 	var found alert.Rule
@@ -193,7 +193,7 @@ func (s *Service) FindRule(ctx context.Context, requester actor.Actor, ruleID st
 }
 
 func (s *Service) ListRules(ctx context.Context, requester actor.Actor, input PageInput) (RulePage, error) {
-	if err := authorize(ctx, requester, tenant.PermissionReadAlerts); err != nil {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionReadAlerts); err != nil {
 		return RulePage{}, err
 	}
 	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
@@ -269,13 +269,13 @@ func (s *Service) recordEntry(ctx context.Context, origin auditContext, action, 
 	return nil
 }
 
-func userAudit(requester actor.Actor) auditContext {
+func buildUserAudit(requester actor.Actor) auditContext {
 	return auditContext{
 		tenantID: requester.TenantID(), actorID: requester.FormatActorID(), requestID: requester.RequestID(), requester: requester,
 	}
 }
 
-func authorize(ctx context.Context, requester actor.Actor, permission string) error {
+func authorizeRequester(ctx context.Context, requester actor.Actor, permission string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

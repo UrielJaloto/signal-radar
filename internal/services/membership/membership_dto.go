@@ -3,6 +3,7 @@ package membership
 import (
 	"net/netip"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/audit"
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
 	"github.com/UrielJaloto/signal-radar/internal/domain/tenant"
 )
@@ -70,5 +71,12 @@ func toMemberPage(members []tenant.Member, next page.Cursor) MemberPage {
 	for _, member := range members {
 		outputs = append(outputs, toMemberOutput(member))
 	}
-	return MemberPage{Members: outputs, NextCursor: page.EncodeNext(next)}
+	return MemberPage{Members: outputs, NextCursor: next.EncodeNext()}
+}
+
+func (i ResolveMemberInput) buildAuditEntry(action, tenantID string) audit.EntryInput {
+	return audit.EntryInput{
+		TenantID: tenantID, ActorID: i.UserID, Action: action, ResourceID: i.UserID,
+		RequestID: i.RequestID, ClientAddress: i.ClientAddress,
+	}
 }

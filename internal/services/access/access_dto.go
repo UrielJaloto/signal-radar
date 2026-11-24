@@ -75,7 +75,7 @@ func toKeyPage(keys []apikey.APIKey, next page.Cursor) KeyPage {
 	for _, key := range keys {
 		outputs = append(outputs, toKeyOutput(key))
 	}
-	return KeyPage{Keys: outputs, NextCursor: page.EncodeNext(next)}
+	return KeyPage{Keys: outputs, NextCursor: next.EncodeNext()}
 }
 
 func toAuditOutput(entry audit.Entry) AuditOutput {
@@ -97,5 +97,5 @@ func toAuditPage(entries []audit.Entry, next page.Cursor) AuditPage {
 	for _, entry := range entries {
 		outputs = append(outputs, toAuditOutput(entry))
 	}
-	return AuditPage{Entries: outputs, NextCursor: page.EncodeNext(next)}
+	return AuditPage{Entries: outputs, NextCursor: next.EncodeNext()}
 }

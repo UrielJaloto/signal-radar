@@ -54,7 +54,7 @@ func (s *Service) Execute(ctx context.Context, input ExecuteInput, work func(con
 	var outcome Outcome
 	err := s.transaction.Run(ctx, input.TenantID, func(ctx context.Context) error {
 		var runError error
-		outcome, runError = s.executeLocked(ctx, input, work)
+		outcome, runError = s.runLockedOperation(ctx, input, work)
 		return runError
 	})
 	if err != nil {
@@ -63,7 +63,7 @@ func (s *Service) Execute(ctx context.Context, input ExecuteInput, work func(con
 	return outcome, nil
 }
 
-func (s *Service) executeLocked(ctx context.Context, input ExecuteInput, work func(context.Context) ([]byte, error)) (Outcome, error) {
+func (s *Service) runLockedOperation(ctx context.Context, input ExecuteInput, work func(context.Context) ([]byte, error)) (Outcome, error) {
 	scope := input.TenantID + ":" + input.Scope + ":" + input.Key
 	stored, isFound, err := s.records.LockRecord(ctx, scope)
 	if err != nil {
