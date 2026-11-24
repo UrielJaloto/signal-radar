@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package radar.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message RawSignal {
+  int32 version = 1;
+  string source = 2;
+  string external_id = 3;
+  string fingerprint = 4;
+  string url = 5;
+  string author_handle = 6;
+  string language = 7;
+  string text = 8;
+  google.protobuf.Timestamp published_at = 9;
+  google.protobuf.Timestamp received_at = 10;
+}
+
+message TenantMatch {
+  string tenant_id = 1;
+  repeated string watch_ids = 2;
+}
+
+message MatchedSignal {
+  int32 version = 1;
+  RawSignal signal = 2;
+  repeated TenantMatch matches = 3;
+  google.protobuf.Timestamp matched_at = 4;
+}
+
+message Classification {
+  repeated string topics = 1;
+  string sentiment = 2;
+  bool is_job_posting = 3;
+  string summary = 4;
+  string language = 5;
+}
+
+message EnrichedSignal {
+  int32 version = 1;
+  string tenant_id = 2;
+  repeated string watch_ids = 3;
+  RawSignal signal = 4;
+  google.protobuf.Timestamp matched_at = 5;
+  Classification classification = 6;
+  google.protobuf.Timestamp classified_at = 7;
+  string classifier = 8;
+}
+
+message WatchChange {
+  int32 version = 1;
+  string tenant_id = 2;
+  string watch_id = 3;
+  string name = 4;
+  string query = 5;
+  repeated string sources = 6;
+  repeated string languages = 7;
+  bool is_enabled = 8;
+  google.protobuf.Timestamp changed_at = 9;
+}
+
+message RuleFilters {
+  bool is_job_posting_only = 1;
+  string sentiment = 2;
+  string topic = 3;
+}
+
+message RuleChange {
+  int32 version = 1;
+  string tenant_id = 2;
+  string rule_id = 3;
+  string watch_id = 4;
+  string kind = 5;
+  string destination = 6;
+  RuleFilters filters = 7;
+  bool is_enabled = 8;
+  bytes secret_ciphertext = 9;
+  google.protobuf.Timestamp changed_at = 10;
+}
+
+message RuleFailure {
+  int32 version = 1;
+  string tenant_id = 2;
+  string rule_id = 3;
+  google.protobuf.Timestamp reported_at = 4;
+}
+
+message Spike {
+  int32 version = 1;
+  string tenant_id = 2;
+  string watch_id = 3;
+  google.protobuf.Timestamp hour = 4;
+  int32 recent_count = 5;
+  double baseline_average = 6;
+  google.protobuf.Timestamp detected_at = 7;
+}

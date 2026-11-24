@@ -1,0 +1,11 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/UrielJaloto/signal-radar/internal/contract
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.12
+    out: internal/contract
+    opt:
+      - paths=source_relative
