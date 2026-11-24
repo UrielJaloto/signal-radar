@@ -161,3 +161,12 @@ func TestService_RelayEvents_StopsOnFailure(t *testing.T) {
 		t.Fatalf("error = %v, waits = %d", err, fakes.waits)
 	}
 }
+
+func TestService_RelayBatch_Canceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	fakes := &outboxFakes{pending: newEvents(1)}
+	if _, err := newService(fakes).RelayBatch(ctx); !errors.Is(err, context.Canceled) || fakes.claims != 0 {
+		t.Fatalf("error = %v, claims = %d", err, fakes.claims)
+	}
+}

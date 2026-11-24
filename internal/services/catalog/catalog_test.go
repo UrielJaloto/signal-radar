@@ -43,6 +43,7 @@ type catalogStore struct {
 	saveError    error
 	publishError error
 	idSequence   int
+	failures     map[string]error
 }
 
 func newCatalogStore() *catalogStore {
@@ -69,6 +70,9 @@ func (c *catalogStore) FindWatch(_ context.Context, tenantID, id string) (watch.
 }
 
 func (c *catalogStore) ListWatches(_ context.Context, tenantID string, _ page.Cursor, _ page.Limit) ([]watch.Watch, page.Cursor, error) {
+	if err := c.failures["ListWatches"]; err != nil {
+		return nil, page.Cursor{}, err
+	}
 	listed := []watch.Watch{}
 	for _, found := range c.watches {
 		if found.TenantID() == tenantID {
@@ -79,6 +83,9 @@ func (c *catalogStore) ListWatches(_ context.Context, tenantID string, _ page.Cu
 }
 
 func (c *catalogStore) CountWatches(_ context.Context, tenantID string) (int, error) {
+	if err := c.failures["CountWatches"]; err != nil {
+		return 0, err
+	}
 	c.countInRun = c.isInRun && c.locks > 0
 	count := c.extraCount
 	for _, found := range c.watches {
@@ -90,11 +97,17 @@ func (c *catalogStore) CountWatches(_ context.Context, tenantID string) (int, er
 }
 
 func (c *catalogStore) DeleteWatch(_ context.Context, _, id string) error {
+	if err := c.failures["DeleteWatch"]; err != nil {
+		return err
+	}
 	delete(c.watches, id)
 	return nil
 }
 
 func (c *catalogStore) RecordEntry(_ context.Context, entry audit.Entry) error {
+	if err := c.failures["RecordEntry"]; err != nil {
+		return err
+	}
 	c.entries = append(c.entries, entry)
 	return nil
 }
@@ -126,6 +139,9 @@ func (c *catalogStore) Run(ctx context.Context, _ string, work func(context.Cont
 }
 
 func (c *catalogStore) LockTenant(context.Context) error {
+	if err := c.failures["LockTenant"]; err != nil {
+		return err
+	}
 	c.locks++
 	return nil
 }
@@ -347,5 +363,59 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	}
 	if store.runs != 0 {
 		t.Fatalf("runs = %d", store.runs)
+	}
+}
+
+func TestService_StoreFailures(t *testing.T) {
+	cases := []struct {
+		method string
+		call   func(t *testing.T, service *Service, watchID string) error
+	}{
+		{method: "LockTenant", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateWatch(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "CountWatches", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateWatch(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "RecordEntry", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateWatch(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "DeleteWatch", call: func(t *testing.T, service *Service, watchID string) error {
+			return service.DeleteWatch(context.Background(), userActor(t, "t1", tenant.RoleEditor), watchID)
+		}},
+		{method: "ListWatches", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.ListWatches(context.Background(), userActor(t, "t1", tenant.RoleViewer), PageInput{})
+			return err
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.method, func(t *testing.T) {
+			store := newCatalogStore()
+			service := newService(store)
+			created := createWatch(t, service, "t1")
+			store.failures = map[string]error{testCase.method: errStore}
+			if err := testCase.call(t, service, created.ID); !errors.Is(err, errStore) {
+				t.Fatalf("error = %v, want %v", err, errStore)
+			}
+		})
+	}
+}
+
+func TestService_DeleteWatch_AuditFailure(t *testing.T) {
+	store := newCatalogStore()
+	service := newService(store)
+	created := createWatch(t, service, "t1")
+	store.failures = map[string]error{"RecordEntry": errStore}
+	if err := service.DeleteWatch(context.Background(), userActor(t, "t1", tenant.RoleEditor), created.ID); !errors.Is(err, errStore) || store.watches[created.ID].ID() == "" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestService_RecordEntry_RejectsIncompleteEntry(t *testing.T) {
+	if err := newService(newCatalogStore()).recordEntry(context.Background(), actor.Actor{}, audit.ActionWatchCreated, "w1"); !errors.Is(err, audit.ErrIncompleteEntry) {
+		t.Fatalf("error = %v, want %v", err, audit.ErrIncompleteEntry)
 	}
 }

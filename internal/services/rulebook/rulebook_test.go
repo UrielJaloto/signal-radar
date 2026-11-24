@@ -44,6 +44,7 @@ type rulebookStore struct {
 	saveError    error
 	secretError  error
 	idSequence   int
+	failures     map[string]error
 }
 
 func newRulebookStore() *rulebookStore {
@@ -60,6 +61,9 @@ func (r *rulebookStore) SaveRule(_ context.Context, rule alert.Rule, change Rule
 }
 
 func (r *rulebookStore) DeleteRule(_ context.Context, _, id string, change RuleChange) error {
+	if err := r.failures["DeleteRule"]; err != nil {
+		return err
+	}
 	delete(r.rules, id)
 	r.changes = append(r.changes, change)
 	return nil
@@ -77,6 +81,9 @@ func (r *rulebookStore) FindRule(_ context.Context, tenantID, id string) (alert.
 }
 
 func (r *rulebookStore) ListRules(_ context.Context, tenantID string, _ page.Cursor, _ page.Limit) ([]alert.Rule, page.Cursor, error) {
+	if err := r.failures["ListRules"]; err != nil {
+		return nil, page.Cursor{}, err
+	}
 	listed := []alert.Rule{}
 	for _, found := range r.rules {
 		if found.TenantID() == tenantID {
@@ -87,6 +94,9 @@ func (r *rulebookStore) ListRules(_ context.Context, tenantID string, _ page.Cur
 }
 
 func (r *rulebookStore) CountRules(_ context.Context, tenantID string) (int, error) {
+	if err := r.failures["CountRules"]; err != nil {
+		return 0, err
+	}
 	r.countInRun = r.isInRun && r.locks > 0
 	count := r.extraCount
 	for _, found := range r.rules {
@@ -98,6 +108,9 @@ func (r *rulebookStore) CountRules(_ context.Context, tenantID string) (int, err
 }
 
 func (r *rulebookStore) RecordEntry(_ context.Context, entry audit.Entry) error {
+	if err := r.failures["RecordEntry"]; err != nil {
+		return err
+	}
 	r.entries = append(r.entries, entry)
 	return nil
 }
@@ -118,6 +131,9 @@ func (r *rulebookStore) Run(ctx context.Context, _ string, work func(context.Con
 }
 
 func (r *rulebookStore) LockTenant(context.Context) error {
+	if err := r.failures["LockTenant"]; err != nil {
+		return err
+	}
 	r.locks++
 	return nil
 }
@@ -355,5 +371,53 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	}
 	if store.runs != 0 {
 		t.Fatalf("runs = %d", store.runs)
+	}
+}
+
+func TestService_StoreFailures(t *testing.T) {
+	cases := []struct {
+		method string
+		call   func(t *testing.T, service *Service, ruleID string) error
+	}{
+		{method: "LockTenant", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateRule(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "CountRules", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateRule(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "RecordEntry", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.CreateRule(context.Background(), userActor(t, "t1", tenant.RoleEditor), validCreateInput())
+			return err
+		}},
+		{method: "DeleteRule", call: func(t *testing.T, service *Service, ruleID string) error {
+			return service.DeleteRule(context.Background(), userActor(t, "t1", tenant.RoleEditor), ruleID)
+		}},
+		{method: "ListRules", call: func(t *testing.T, service *Service, _ string) error {
+			_, err := service.ListRules(context.Background(), userActor(t, "t1", tenant.RoleViewer), PageInput{})
+			return err
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.method, func(t *testing.T) {
+			store := newRulebookStore()
+			service := newService(store)
+			created := createRule(t, service)
+			store.failures = map[string]error{testCase.method: errStore}
+			if err := testCase.call(t, service, created.Rule.ID); !errors.Is(err, errStore) {
+				t.Fatalf("error = %v, want %v", err, errStore)
+			}
+		})
+	}
+}
+
+func TestService_DisableFailingRule_IncompleteAudit(t *testing.T) {
+	store := newRulebookStore()
+	service := newService(store)
+	created := createRule(t, service)
+	err := service.DisableFailingRule(context.Background(), FailingRuleInput{TenantID: "t1", RuleID: created.Rule.ID})
+	if !errors.Is(err, audit.ErrIncompleteEntry) || !store.rules[created.Rule.ID].IsEnabled() {
+		t.Fatalf("error = %v, want %v", err, audit.ErrIncompleteEntry)
 	}
 }

@@ -39,6 +39,7 @@ type accessStore struct {
 	findError  error
 	issueError error
 	auditError error
+	failures   map[string]error
 	clock      time.Time
 	idSequence int
 }
@@ -48,6 +49,9 @@ func newAccessStore() *accessStore {
 }
 
 func (a *accessStore) SaveKey(_ context.Context, key apikey.APIKey) error {
+	if err := a.failures["SaveKey"]; err != nil {
+		return err
+	}
 	a.writes++
 	a.keys[key.ID()] = key
 	return nil
@@ -66,6 +70,9 @@ func (a *accessStore) FindKeyByHash(_ context.Context, hash []byte) (apikey.APIK
 }
 
 func (a *accessStore) FindKey(_ context.Context, tenantID, id string) (apikey.APIKey, bool, error) {
+	if err := a.failures["FindKey"]; err != nil {
+		return apikey.APIKey{}, false, err
+	}
 	key, isFound := a.keys[id]
 	if !isFound || key.TenantID() != tenantID {
 		return apikey.APIKey{}, false, nil
@@ -74,6 +81,9 @@ func (a *accessStore) FindKey(_ context.Context, tenantID, id string) (apikey.AP
 }
 
 func (a *accessStore) ListKeys(_ context.Context, tenantID string, _ page.Cursor, _ page.Limit) ([]apikey.APIKey, page.Cursor, error) {
+	if err := a.failures["ListKeys"]; err != nil {
+		return nil, page.Cursor{}, err
+	}
 	listed := []apikey.APIKey{}
 	for _, key := range a.keys {
 		if key.TenantID() == tenantID {
@@ -84,6 +94,9 @@ func (a *accessStore) ListKeys(_ context.Context, tenantID string, _ page.Cursor
 }
 
 func (a *accessStore) UpdateKey(_ context.Context, key apikey.APIKey) error {
+	if err := a.failures["UpdateKey"]; err != nil {
+		return err
+	}
 	a.writes++
 	a.keys[key.ID()] = key
 	return nil
@@ -98,6 +111,9 @@ func (a *accessStore) RecordEntry(_ context.Context, entry audit.Entry) error {
 }
 
 func (a *accessStore) ListEntries(_ context.Context, tenantID string, _ page.Cursor, _ page.Limit) ([]audit.Entry, page.Cursor, error) {
+	if err := a.failures["ListEntries"]; err != nil {
+		return nil, page.Cursor{}, err
+	}
 	listed := []audit.Entry{}
 	for _, entry := range a.entries {
 		if entry.TenantID() == tenantID {
@@ -337,5 +353,48 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	}
 	if len(store.runs) != 0 {
 		t.Fatalf("runs = %v", store.runs)
+	}
+}
+
+func TestService_StoreFailures(t *testing.T) {
+	owner := func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleOwner) }
+	cases := []struct {
+		method string
+		call   func(t *testing.T, service *Service) error
+	}{
+		{method: "SaveKey", call: func(t *testing.T, service *Service) error {
+			_, err := service.IssueKey(context.Background(), owner(t), IssueKeyInput{Name: "ci", Scopes: []string{apikey.ScopeReadSignals}})
+			return err
+		}},
+		{method: "FindKey", call: func(t *testing.T, service *Service) error {
+			return service.RevokeKey(context.Background(), owner(t), "k1")
+		}},
+		{method: "UpdateKey", call: func(t *testing.T, service *Service) error {
+			return service.RevokeKey(context.Background(), owner(t), "k1")
+		}},
+		{method: "ListKeys", call: func(t *testing.T, service *Service) error {
+			_, err := service.ListKeys(context.Background(), owner(t), PageInput{})
+			return err
+		}},
+		{method: "ListEntries", call: func(t *testing.T, service *Service) error {
+			_, err := service.ListAudit(context.Background(), owner(t), PageInput{})
+			return err
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.method, func(t *testing.T) {
+			store := newAccessStore()
+			storeKey(t, store, "k1", "t1", "token")
+			store.failures = map[string]error{testCase.method: errStore}
+			if err := testCase.call(t, newService(store)); !errors.Is(err, errStore) {
+				t.Fatalf("error = %v, want %v", err, errStore)
+			}
+		})
+	}
+}
+
+func TestService_RecordEntry_RejectsIncompleteEntry(t *testing.T) {
+	if err := newService(newAccessStore()).recordEntry(context.Background(), actor.Actor{}, audit.ActionAPIKeyCreated, "k1"); !errors.Is(err, audit.ErrIncompleteEntry) {
+		t.Fatalf("error = %v, want %v", err, audit.ErrIncompleteEntry)
 	}
 }

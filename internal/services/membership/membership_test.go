@@ -34,6 +34,7 @@ type memberStore struct {
 	saveError       error
 	auditError      error
 	workspaceError  error
+	failures        map[string]error
 	runs            int
 	locks           int
 }
@@ -61,6 +62,9 @@ func (m *memberStore) CreateTenant(_ context.Context, _ tenant.Tenant, owner ten
 }
 
 func (m *memberStore) SaveMember(_ context.Context, member tenant.Member) error {
+	if err := m.failures["SaveMember"]; err != nil {
+		return err
+	}
 	m.saveCalls++
 	if m.saveError != nil {
 		return m.saveError
@@ -70,6 +74,9 @@ func (m *memberStore) SaveMember(_ context.Context, member tenant.Member) error 
 }
 
 func (m *memberStore) FindMemberByUser(_ context.Context, userID string) (tenant.Member, bool, error) {
+	if err := m.failures["FindMemberByUser"]; err != nil {
+		return tenant.Member{}, false, err
+	}
 	if m.findError != nil {
 		return tenant.Member{}, false, m.findError
 	}
@@ -82,6 +89,9 @@ func (m *memberStore) FindMemberByUser(_ context.Context, userID string) (tenant
 }
 
 func (m *memberStore) FindInvitationByEmail(_ context.Context, email string) (tenant.Member, bool, error) {
+	if err := m.failures["FindInvitationByEmail"]; err != nil {
+		return tenant.Member{}, false, err
+	}
 	for _, member := range m.members {
 		if member.Email() == email && !member.IsActive() {
 			return member, true, nil
@@ -91,11 +101,17 @@ func (m *memberStore) FindInvitationByEmail(_ context.Context, email string) (te
 }
 
 func (m *memberStore) FindMemberByEmail(_ context.Context, tenantID, email string) (tenant.Member, bool, error) {
+	if err := m.failures["FindMemberByEmail"]; err != nil {
+		return tenant.Member{}, false, err
+	}
 	member, isFound := m.members[memberKey(tenantID, email)]
 	return member, isFound, nil
 }
 
 func (m *memberStore) CountOwners(_ context.Context, tenantID string) (int, error) {
+	if err := m.failures["CountOwners"]; err != nil {
+		return 0, err
+	}
 	owners := 0
 	for _, member := range m.members {
 		if member.TenantID() == tenantID && member.Role() == tenant.RoleOwner && member.IsActive() {
@@ -106,6 +122,9 @@ func (m *memberStore) CountOwners(_ context.Context, tenantID string) (int, erro
 }
 
 func (m *memberStore) ListMembers(_ context.Context, tenantID string, _ page.Cursor, limit page.Limit) ([]tenant.Member, page.Cursor, error) {
+	if err := m.failures["ListMembers"]; err != nil {
+		return nil, page.Cursor{}, err
+	}
 	listed := []tenant.Member{}
 	for _, member := range m.members {
 		if member.TenantID() == tenantID && len(listed) < int(limit) {
@@ -116,6 +135,9 @@ func (m *memberStore) ListMembers(_ context.Context, tenantID string, _ page.Cur
 }
 
 func (m *memberStore) DeleteMember(_ context.Context, tenantID, email string) error {
+	if err := m.failures["DeleteMember"]; err != nil {
+		return err
+	}
 	delete(m.members, memberKey(tenantID, email))
 	return nil
 }
@@ -141,6 +163,9 @@ func (m *memberStore) Run(ctx context.Context, _ string, work func(context.Conte
 }
 
 func (m *memberStore) LockTenant(context.Context) error {
+	if err := m.failures["LockTenant"]; err != nil {
+		return err
+	}
 	m.locks++
 	return nil
 }
@@ -435,5 +460,96 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	}
 	if store.runs != 0 || store.saveCalls != 0 {
 		t.Fatalf("runs = %d, saves = %d", store.runs, store.saveCalls)
+	}
+}
+
+func TestService_StoreFailures(t *testing.T) {
+	owner := func(t *testing.T) actor.Actor { return userActor(t, "t1", "u1", tenant.RoleOwner) }
+	cases := []struct {
+		method string
+		call   func(t *testing.T, service *Service) error
+	}{
+		{method: "FindInvitationByEmail", call: func(t *testing.T, service *Service) error {
+			_, err := service.ResolveMember(context.Background(), resolveInput("u9", "new@x.com", true))
+			return err
+		}},
+		{method: "SaveMember", call: func(t *testing.T, service *Service) error {
+			_, err := service.ResolveMember(context.Background(), resolveInput("u9", "bia@x.com", true))
+			return err
+		}},
+		{method: "FindMemberByEmail", call: func(t *testing.T, service *Service) error {
+			_, err := service.InviteMember(context.Background(), owner(t), InviteInput{Email: "cai@x.com", Role: tenant.RoleViewer})
+			return err
+		}},
+		{method: "LockTenant", call: func(t *testing.T, service *Service) error {
+			return service.RemoveMember(context.Background(), owner(t), "ana@x.com")
+		}},
+		{method: "CountOwners", call: func(t *testing.T, service *Service) error {
+			return service.RemoveMember(context.Background(), owner(t), "own2@x.com")
+		}},
+		{method: "DeleteMember", call: func(t *testing.T, service *Service) error {
+			return service.RemoveMember(context.Background(), owner(t), "ana@x.com")
+		}},
+		{method: "ListMembers", call: func(t *testing.T, service *Service) error {
+			_, err := service.ListMembers(context.Background(), owner(t), PageInput{})
+			return err
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.method, func(t *testing.T) {
+			store := newMemberStore(
+				activeMember(t, "t1", "u1", "own@x.com", tenant.RoleOwner),
+				activeMember(t, "t1", "u2", "own2@x.com", tenant.RoleOwner),
+				activeMember(t, "t1", "u3", "ana@x.com", tenant.RoleEditor),
+				invitedMember(t, "t1", "bia@x.com", tenant.RoleViewer),
+			)
+			store.failures = map[string]error{testCase.method: errStore}
+			if err := testCase.call(t, newService(store)); !errors.Is(err, errStore) {
+				t.Fatalf("error = %v, want %v", err, errStore)
+			}
+		})
+	}
+}
+
+func TestService_ResolveMember_IncompleteInput(t *testing.T) {
+	cases := []struct {
+		name    string
+		members []tenant.Member
+		input   ResolveMemberInput
+	}{
+		{name: "invitation without request id", members: []tenant.Member{invitedMember(t, "t1", "bia@x.com", tenant.RoleViewer)}, input: ResolveMemberInput{UserID: "u9", Email: "bia@x.com", IsEmailVerified: true}},
+		{name: "invitation without user id", members: []tenant.Member{invitedMember(t, "t1", "bia@x.com", tenant.RoleViewer)}, input: resolveInput("", "bia@x.com", true)},
+		{name: "workspace without request id", input: ResolveMemberInput{UserID: "u9", Email: "new@x.com", IsEmailVerified: true}},
+		{name: "workspace without user id", input: resolveInput("", "new@x.com", true)},
+		{name: "workspace without email", input: resolveInput("u9", "", true)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := newMemberStore(testCase.members...)
+			if _, err := newService(store).ResolveMember(context.Background(), testCase.input); err == nil || store.savedWorkspaces != 0 {
+				t.Fatalf("error = %v, workspaces = %d", err, store.savedWorkspaces)
+			}
+		})
+	}
+}
+
+func TestService_RemoveMember_FindFailure(t *testing.T) {
+	store := newMemberStore(activeMember(t, "t1", "u1", "own@x.com", tenant.RoleOwner))
+	store.failures = map[string]error{"FindMemberByEmail": errStore}
+	if err := newService(store).RemoveMember(context.Background(), userActor(t, "t1", "u1", tenant.RoleOwner), "own@x.com"); !errors.Is(err, errStore) {
+		t.Fatalf("error = %v, want %v", err, errStore)
+	}
+}
+
+type blankStamper struct{}
+
+func (blankStamper) GenerateID() string { return "" }
+func (blankStamper) Now() time.Time     { return now }
+
+func TestService_ResolveMember_WorkspaceWithoutID(t *testing.T) {
+	store := newMemberStore()
+	service := NewService(store, store, store, store, blankStamper{})
+	if _, err := service.ResolveMember(context.Background(), resolveInput("u9", "new@x.com", true)); !errors.Is(err, tenant.ErrInvalidTenantID) {
+		t.Fatalf("error = %v, want %v", err, tenant.ErrInvalidTenantID)
 	}
 }
