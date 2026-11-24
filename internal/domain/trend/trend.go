@@ -36,6 +36,13 @@ type Point struct {
 	Count int64
 }
 
+type Increment struct {
+	TenantID    string
+	WatchID     string
+	Fingerprint string
+	Minute      time.Time
+}
+
 type Spike struct {
 	WatchID         string
 	RecentCount     int64
