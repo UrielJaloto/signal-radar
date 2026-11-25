@@ -135,7 +135,7 @@ func toClassificationInput(classification Classification) signal.ClassificationI
 	}
 }
 
-func buildStoredSignal(record EnrichedSignal, classification signal.Classification, foldedText string) StoredSignal {
+func (record EnrichedSignal) buildStoredSignal(classification signal.Classification, foldedText string) StoredSignal {
 	raw := record.Signal
 	return StoredSignal{
 		TenantID: record.TenantID, WatchIDs: record.WatchIDs, Fingerprint: raw.Fingerprint, Source: raw.Source,

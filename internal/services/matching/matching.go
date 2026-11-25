@@ -108,14 +108,19 @@ func (s *Service) publishMatched(ctx context.Context, matched []MatchedSignal, i
 }
 
 func buildIncrements(item signal.Signal, matches []match.Match) []trend.Increment {
-	minute := item.ReceivedAt().Truncate(time.Minute)
+	template := trend.Increment{Fingerprint: item.Fingerprint(), Minute: item.ReceivedAt().Truncate(time.Minute)}
 	increments := make([]trend.Increment, 0, len(matches))
 	for _, found := range matches {
-		for _, watchID := range found.WatchIDs() {
-			increments = append(increments, trend.Increment{
-				TenantID: found.TenantID(), WatchID: watchID, Fingerprint: item.Fingerprint(), Minute: minute,
-			})
-		}
+		increments = append(increments, buildWatchIncrements(found, template)...)
+	}
+	return increments
+}
+
+func buildWatchIncrements(found match.Match, template trend.Increment) []trend.Increment {
+	increments := make([]trend.Increment, 0, len(found.WatchIDs()))
+	for _, watchID := range found.WatchIDs() {
+		template.TenantID, template.WatchID = found.TenantID(), watchID
+		increments = append(increments, template)
 	}
 	return increments
 }

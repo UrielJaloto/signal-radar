@@ -180,14 +180,10 @@ func (s *Service) createDeliveries(ctx context.Context, deliveries []alert.Deliv
 	return created, nil
 }
 
-func buildSpikeFingerprint(spike Spike) string {
-	return "spike:" + spike.WatchID + ":" + spike.Hour.UTC().Format("2006010215")
-}
-
 func (s *Service) buildSpikeDeliveries(spike Spike) ([]alert.Delivery, error) {
 	deliveries := make([]alert.Delivery, 0)
 	for _, rule := range s.findEnabledRules(spike.TenantID, spike.WatchID, alert.KindSpike) {
-		delivery, err := s.newDelivery(rule, buildSpikeFingerprint(spike), buildSpikePayload(rule, spike, s.dependencies.Stamper.Now()))
+		delivery, err := s.newDelivery(rule, spike.buildFingerprint(), buildSpikePayload(rule, spike, s.dependencies.Stamper.Now()))
 		if err != nil {
 			return nil, err
 		}

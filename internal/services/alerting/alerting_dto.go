@@ -142,3 +142,7 @@ func buildSpikePayload(rule alert.Rule, spike Spike, createdAt time.Time) spikeP
 		BaselineAverage: spike.BaselineAverage, CreatedAt: createdAt,
 	}
 }
+
+func (s Spike) buildFingerprint() string {
+	return "spike:" + s.WatchID + ":" + s.Hour.UTC().Format("2006010215")
+}

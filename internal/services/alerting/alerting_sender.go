@@ -42,14 +42,14 @@ func (s *Service) DeliverDue(ctx context.Context, limit int) (int, error) {
 func (s *Service) deliver(ctx context.Context, delivery alert.Delivery) error {
 	rule, isFound := s.dependencies.Rules.FindRule(RuleKey{TenantID: delivery.TenantID(), RuleID: delivery.RuleID()})
 	if !isFound {
-		return s.finish(ctx, &delivery, func(at time.Time) error {
+		return s.saveDeliveryOutcome(ctx, &delivery, func(at time.Time) error {
 			return delivery.RecordFailure(removedRuleReason, at, removedRuleAttempts)
 		})
 	}
 	sendError := s.dependencies.Sender.SendWebhook(ctx, WebhookRequest{
 		DeliveryID: delivery.ID(), Destination: rule.Destination().String(), Secret: rule.Secret(), Payload: delivery.Payload(),
 	})
-	return s.finish(ctx, &delivery, func(at time.Time) error {
+	return s.saveDeliveryOutcome(ctx, &delivery, func(at time.Time) error {
 		return s.recordAttempt(&delivery, sendError, at)
 	})
 }
@@ -64,7 +64,7 @@ func (s *Service) recordAttempt(delivery *alert.Delivery, sendError error, at ti
 	return delivery.RecordFailure(sendError.Error(), at, s.settings.MaximumAttempts)
 }
 
-func (s *Service) finish(ctx context.Context, delivery *alert.Delivery, record func(at time.Time) error) error {
+func (s *Service) saveDeliveryOutcome(ctx context.Context, delivery *alert.Delivery, record func(at time.Time) error) error {
 	if err := record(s.dependencies.Stamper.Now()); err != nil {
 		return fmt.Errorf("recording delivery %s: %w", delivery.ID(), err)
 	}

@@ -46,7 +46,7 @@ func (s *Service) ReplayDeadLetters(ctx context.Context, input ReplayInput) (Rep
 		return ReplayReport{}, ErrInvalidRange
 	}
 	run := &replayRun{service: s, input: input, pending: make([]MatchedSignal, 0, publishBatchSize)}
-	if err := s.reader.ReadDeadLetters(ctx, DeadLetterQuery(input), run.visitDeadLetter); err != nil {
+	if err := s.reader.ReadDeadLetters(ctx, DeadLetterQuery(input), run.collectDeadLetter); err != nil {
 		return run.report, fmt.Errorf("reading dead letters: %w", err)
 	}
 	if err := run.publishPending(ctx); err != nil {
@@ -55,7 +55,7 @@ func (s *Service) ReplayDeadLetters(ctx context.Context, input ReplayInput) (Rep
 	return run.report, nil
 }
 
-func (r *replayRun) visitDeadLetter(ctx context.Context, letter DeadLetter) error {
+func (r *replayRun) collectDeadLetter(ctx context.Context, letter DeadLetter) error {
 	if letter.DeadLetteredAt.Before(r.input.From) || letter.DeadLetteredAt.After(r.input.To) {
 		return nil
 	}

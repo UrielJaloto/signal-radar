@@ -77,7 +77,7 @@ func toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
 	if err != nil {
 		return StoredSignal{}, err
 	}
-	return buildStoredSignal(record, classification, foldText(record.Signal.Text)), nil
+	return record.buildStoredSignal(classification, foldText(record.Signal.Text)), nil
 }
 
 func foldText(text string) string {

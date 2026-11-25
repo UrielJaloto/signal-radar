@@ -97,7 +97,7 @@ func (s *Service) Enrich(ctx context.Context, record MatchedSignal) (Outcome, er
 		return "", err
 	}
 	if record.Version != supportedVersion {
-		return s.deadLetter(ctx, record, "unsupported version "+strconv.Itoa(record.Version), singleAttempt)
+		return s.publishDeadLetter(ctx, record, "unsupported version "+strconv.Itoa(record.Version), singleAttempt)
 	}
 	key := buildContentKey(record.Signal.Language, record.Signal.Text)
 	claim, err := s.dependencies.Cache.ClaimClassification(ctx, key, s.settings.Lease)
@@ -107,10 +107,10 @@ func (s *Service) Enrich(ctx context.Context, record MatchedSignal) (Outcome, er
 	if claim.IsCached {
 		return OutcomeCached, s.publishEnriched(ctx, record, claim.Classification)
 	}
-	return s.classifyAndPublish(ctx, record, contentClaim{key: key, leaseToken: claim.LeaseToken})
+	return s.enrichNewContent(ctx, record, contentClaim{key: key, leaseToken: claim.LeaseToken})
 }
 
-func (s *Service) classifyAndPublish(ctx context.Context, record MatchedSignal, claim contentClaim) (Outcome, error) {
+func (s *Service) enrichNewContent(ctx context.Context, record MatchedSignal, claim contentClaim) (Outcome, error) {
 	result, err := s.classify(ctx, record.Signal)
 	if err != nil {
 		return s.handleClassificationError(ctx, record, claim, err)
@@ -145,15 +145,15 @@ func (s *Service) handleClassificationError(ctx context.Context, record MatchedS
 	}
 	var failure *ClassificationFailure
 	if errors.As(cause, &failure) {
-		return s.deadLetter(ctx, record, failure.Error(), failure.Attempts)
+		return s.publishDeadLetter(ctx, record, failure.Error(), failure.Attempts)
 	}
 	if errors.Is(cause, signal.ErrInvalidClassification) {
-		return s.deadLetter(ctx, record, cause.Error(), singleAttempt)
+		return s.publishDeadLetter(ctx, record, cause.Error(), singleAttempt)
 	}
 	return "", fmt.Errorf("classifying signal: %w", cause)
 }
 
-func (s *Service) deadLetter(ctx context.Context, record MatchedSignal, reason string, attempts int) (Outcome, error) {
+func (s *Service) publishDeadLetter(ctx context.Context, record MatchedSignal, reason string, attempts int) (Outcome, error) {
 	if err := s.dependencies.DeadLetters.PublishDeadLetter(ctx, DeadLetter{Record: record, Reason: reason, Attempts: attempts}); err != nil {
 		return "", fmt.Errorf("publishing dead letter: %w", err)
 	}
