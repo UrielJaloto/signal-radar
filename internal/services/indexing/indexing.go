@@ -1,0 +1,189 @@
+package indexing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
+	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
+)
+
+const (
+	retentionPeriod = 90 * 24 * time.Hour
+	purgeBatchSize  = 5000
+)
+
+var (
+	ErrMissingTenant = errors.New("missing tenant")
+	ErrMissingWatch  = errors.New("missing watch")
+)
+
+type SignalRepository interface {
+	InsertSignals(ctx context.Context, signals []StoredSignal) (int, error)
+	SearchSignals(ctx context.Context, query SearchQuery) ([]StoredSignal, error)
+	SummarizeSignals(ctx context.Context, query SummaryQuery) (Summary, error)
+	DeleteOlderThan(ctx context.Context, before time.Time, batchSize int) (int, error)
+}
+
+type Transaction interface {
+	Run(ctx context.Context, tenantID string, work func(context.Context) error) error
+}
+
+type Clock interface {
+	Now() time.Time
+}
+
+type Service struct {
+	signals     SignalRepository
+	transaction Transaction
+	clock       Clock
+}
+
+func NewService(signals SignalRepository, transaction Transaction, clock Clock) *Service {
+	return &Service{signals: signals, transaction: transaction, clock: clock}
+}
+
+func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (StoreReport, error) {
+	if err := ctx.Err(); err != nil {
+		return StoreReport{}, err
+	}
+	stored := make([]StoredSignal, 0, len(records))
+	report := StoreReport{}
+	for _, record := range records {
+		converted, err := toStoredSignal(record)
+		if err != nil {
+			report.Skipped++
+			continue
+		}
+		stored = append(stored, converted)
+	}
+	inserted, err := s.signals.InsertSignals(ctx, stored)
+	if err != nil {
+		return StoreReport{}, fmt.Errorf("inserting signals: %w", err)
+	}
+	report.Inserted = inserted
+	return report, nil
+}
+
+func toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
+	if _, err := signal.NewSignal(toSignalInput(record.Signal)); err != nil {
+		return StoredSignal{}, err
+	}
+	classification, err := signal.NewClassification(toClassificationInput(record.Classification))
+	if err != nil {
+		return StoredSignal{}, err
+	}
+	return buildStoredSignal(record, classification, foldText(record.Signal.Text)), nil
+}
+
+func foldText(text string) string {
+	words := watch.ExtractWords(text)
+	for index, word := range words {
+		words[index] = watch.ReplaceSymbols(word)
+	}
+	return strings.Join(words, " ")
+}
+
+func (s *Service) Search(ctx context.Context, input SearchInput) (SearchOutput, error) {
+	query, err := buildSearchQuery(ctx, input)
+	if err != nil {
+		return SearchOutput{}, err
+	}
+	var found []StoredSignal
+	err = s.transaction.Run(ctx, input.TenantID, func(ctx context.Context) error {
+		var searchError error
+		found, searchError = s.signals.SearchSignals(ctx, query)
+		return searchError
+	})
+	if err != nil {
+		return SearchOutput{}, fmt.Errorf("searching signals: %w", err)
+	}
+	return buildSearchOutput(found, query.Limit)
+}
+
+func buildSearchQuery(ctx context.Context, input SearchInput) (SearchQuery, error) {
+	if err := validateTenant(ctx, input.TenantID); err != nil {
+		return SearchQuery{}, err
+	}
+	expression, err := parseOptionalQuery(input.Query)
+	if err != nil {
+		return SearchQuery{}, err
+	}
+	cursor, limit, err := page.ParseRequest(input.Cursor, input.Limit)
+	if err != nil {
+		return SearchQuery{}, err
+	}
+	return SearchQuery{
+		TenantID: input.TenantID, Query: expression, Filters: input.Filters, From: input.From, To: input.To, Cursor: cursor, Limit: limit,
+	}, nil
+}
+
+func parseOptionalQuery(text string) (watch.Query, error) {
+	if text == "" {
+		return watch.Query{}, nil
+	}
+	return watch.ParseQuery(text)
+}
+
+func buildSearchOutput(found []StoredSignal, limit page.Limit) (SearchOutput, error) {
+	if len(found) < int(limit) {
+		return SearchOutput{Signals: found}, nil
+	}
+	last := found[len(found)-1]
+	next, err := page.NewCursor(last.PublishedAt, last.Fingerprint)
+	if err != nil {
+		return SearchOutput{}, fmt.Errorf("building next cursor: %w", err)
+	}
+	return SearchOutput{Signals: found, NextCursor: next.Encode()}, nil
+}
+
+func (s *Service) Summarize(ctx context.Context, input SummaryInput) (Summary, error) {
+	if err := validateTenant(ctx, input.TenantID); err != nil {
+		return Summary{}, err
+	}
+	if input.WatchID == "" {
+		return Summary{}, ErrMissingWatch
+	}
+	var summary Summary
+	err := s.transaction.Run(ctx, input.TenantID, func(ctx context.Context) error {
+		var summaryError error
+		summary, summaryError = s.signals.SummarizeSignals(ctx, SummaryQuery(input))
+		return summaryError
+	})
+	if err != nil {
+		return Summary{}, fmt.Errorf("summarizing signals: %w", err)
+	}
+	return summary, nil
+}
+
+func (s *Service) PurgeExpired(ctx context.Context) (int, error) {
+	cutoff := s.clock.Now().Add(-retentionPeriod)
+	total := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		deleted, err := s.signals.DeleteOlderThan(ctx, cutoff, purgeBatchSize)
+		if err != nil {
+			return total, fmt.Errorf("deleting expired signals: %w", err)
+		}
+		total += deleted
+		if deleted < purgeBatchSize {
+			return total, nil
+		}
+	}
+}
+
+func validateTenant(ctx context.Context, tenantID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if tenantID == "" {
+		return ErrMissingTenant
+	}
+	return nil
+}
