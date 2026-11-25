@@ -26,20 +26,17 @@ func TestResolveBucketLayout_Cases(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.window, func(t *testing.T) {
-			width, count, err := ResolveBucketLayout(testCase.window)
-			if !errors.Is(err, testCase.err) || width != testCase.width || count != testCase.count {
-				t.Fatalf("layout = %v %d %v, want %v %d %v", width, count, err, testCase.width, testCase.count, testCase.err)
+			layout, err := ResolveBucketLayout(testCase.window)
+			if !errors.Is(err, testCase.err) || layout.width != testCase.width || layout.count != testCase.count || layout.Span() != testCase.width*time.Duration(testCase.count) {
+				t.Fatalf("layout = %v %d %v, want %v %d %v", layout.width, layout.count, err, testCase.width, testCase.count, testCase.err)
 			}
 		})
 	}
 }
 
-func TestBuildSeries_Hour(t *testing.T) {
+func TestBucketLayout_BuildSeries_Hour(t *testing.T) {
 	counts := map[time.Time]int64{minutesAgo(2): 4, minutesAgo(0).Add(10 * time.Second): 7, minutesAgo(60): 100, minutesAgo(-1): 100}
-	points, err := BuildSeries(counts, now, WindowHour)
-	if err != nil {
-		t.Fatal(err)
-	}
+	points := resolveLayout(t, WindowHour).BuildSeries(counts, now)
 	if len(points) != 60 || !points[59].Start.Equal(minutesAgo(0)) || !points[0].Start.Equal(minutesAgo(59)) {
 		t.Fatalf("points = %d, first %v, last %v", len(points), points[0].Start, points[59].Start)
 	}
@@ -51,21 +48,21 @@ func TestBuildSeries_Hour(t *testing.T) {
 	}
 }
 
-func TestBuildSeries_SixHours_SumsFiveMinutes(t *testing.T) {
+func TestBucketLayout_BuildSeries_SixHours_SumsFiveMinutes(t *testing.T) {
 	counts := map[time.Time]int64{minutesAgo(5): 1, minutesAgo(7): 2, minutesAgo(9): 3}
-	points, err := BuildSeries(counts, now, WindowSixHours)
-	if err != nil {
-		t.Fatal(err)
-	}
+	points := resolveLayout(t, WindowSixHours).BuildSeries(counts, now)
 	if len(points) != 72 || points[70].Count != 6 || points[71].Count != 0 {
 		t.Fatalf("points = %d, bucket 70 = %d, bucket 71 = %d", len(points), points[70].Count, points[71].Count)
 	}
 }
 
-func TestBuildSeries_InvalidWindow(t *testing.T) {
-	if _, err := BuildSeries(nil, now, "2h"); !errors.Is(err, ErrInvalidWindow) {
-		t.Fatalf("error = %v, want %v", err, ErrInvalidWindow)
+func resolveLayout(t *testing.T, window string) BucketLayout {
+	t.Helper()
+	layout, err := ResolveBucketLayout(window)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return layout
 }
 
 func spreadBaseline(counts map[time.Time]int64, perWindow int64) {

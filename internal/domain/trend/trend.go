@@ -20,12 +20,12 @@ const (
 
 var ErrInvalidWindow = errors.New("invalid trend window")
 
-type bucketLayout struct {
+type BucketLayout struct {
 	width time.Duration
 	count int
 }
 
-var bucketLayouts = map[string]bucketLayout{
+var bucketLayouts = map[string]BucketLayout{
 	WindowHour:     {width: time.Minute, count: 60},
 	WindowSixHours: {width: 5 * time.Minute, count: 72},
 	WindowDay:      {width: 15 * time.Minute, count: 96},
@@ -50,31 +50,31 @@ type Spike struct {
 	DetectedAt      time.Time
 }
 
-func ResolveBucketLayout(window string) (time.Duration, int, error) {
+func ResolveBucketLayout(window string) (BucketLayout, error) {
 	layout, isKnown := bucketLayouts[window]
 	if !isKnown {
-		return 0, 0, ErrInvalidWindow
+		return BucketLayout{}, ErrInvalidWindow
 	}
-	return layout.width, layout.count, nil
+	return layout, nil
 }
 
-func BuildSeries(minuteCounts map[time.Time]int64, now time.Time, window string) ([]Point, error) {
-	width, count, err := ResolveBucketLayout(window)
-	if err != nil {
-		return nil, err
-	}
+func (l BucketLayout) Span() time.Duration {
+	return l.width * time.Duration(l.count)
+}
+
+func (l BucketLayout) BuildSeries(minuteCounts map[time.Time]int64, now time.Time) []Point {
 	end := now.Truncate(time.Minute).Add(time.Minute)
-	start := end.Add(-width * time.Duration(count))
-	points := make([]Point, count)
+	start := end.Add(-l.Span())
+	points := make([]Point, l.count)
 	for index := range points {
-		points[index].Start = start.Add(width * time.Duration(index))
+		points[index].Start = start.Add(l.width * time.Duration(index))
 	}
 	for minute, minuteCount := range minuteCounts {
-		if index := findBucketIndex(minute.Truncate(time.Minute), start, width); index >= 0 && index < count {
+		if index := findBucketIndex(minute.Truncate(time.Minute), start, l.width); index >= 0 && index < l.count {
 			points[index].Count += minuteCount
 		}
 	}
-	return points, nil
+	return points
 }
 
 func findBucketIndex(minute, start time.Time, width time.Duration) int {

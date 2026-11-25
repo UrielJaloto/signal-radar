@@ -117,7 +117,7 @@ func (s *Service) ReadTrend(ctx context.Context, requester actor.Actor, input Tr
 	if err := authorizeRequester(ctx, requester, tenant.PermissionReadWatches); err != nil {
 		return nil, err
 	}
-	if _, _, err := trend.ResolveBucketLayout(input.Window); err != nil {
+	if _, err := trend.ResolveBucketLayout(input.Window); err != nil {
 		return nil, err
 	}
 	if err := s.validateWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
