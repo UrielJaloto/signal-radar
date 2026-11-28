@@ -24,11 +24,11 @@ const (
 )
 
 type TopicSpec struct {
-	Name              string
-	Partitions        int32
-	Retention         time.Duration
-	IsCompacted       bool
-	MinInsyncReplicas int
+	Name                  string
+	Partitions            int32
+	Retention             time.Duration
+	IsCompacted           bool
+	MinimumInsyncReplicas int
 }
 
 type ACLGrant struct {
@@ -92,7 +92,7 @@ func (p *Provisioner) EnsureTopics(ctx context.Context, topics []TopicSpec) erro
 }
 
 func (p *Provisioner) createTopic(ctx context.Context, topic TopicSpec) (bool, error) {
-	response, err := p.admin.CreateTopic(ctx, topic.Partitions, brokerDefaultReplication, topic.configs(), topic.Name)
+	response, err := p.admin.CreateTopic(ctx, topic.Partitions, brokerDefaultReplication, topic.buildConfigs(), topic.Name)
 	err = errors.Join(err, response.Err)
 	if errors.Is(err, kerr.TopicAlreadyExists) {
 		return false, nil
@@ -111,8 +111,8 @@ func (p *Provisioner) updateTopic(ctx context.Context, topic TopicSpec) error {
 			return wrapError("adding partitions to "+topic.Name, err)
 		}
 	}
-	responses, err := p.admin.AlterTopicConfigs(ctx, topic.alterations(), topic.Name)
-	return wrapError("configuring topic "+topic.Name, errors.Join(err, firstConfigError(responses)))
+	responses, err := p.admin.AlterTopicConfigs(ctx, topic.buildAlterations(), topic.Name)
+	return wrapError("configuring topic "+topic.Name, errors.Join(err, findConfigError(responses)))
 }
 
 func (p *Provisioner) awaitTopics(ctx context.Context, names []string) error {
@@ -147,7 +147,7 @@ func (p *Provisioner) readPartitionCounts(ctx context.Context, names []string) (
 
 func (p *Provisioner) EnsureACLs(ctx context.Context, grants []ACLGrant) error {
 	for _, grant := range grants {
-		results, err := p.admin.CreateACLs(ctx, grant.builder())
+		results, err := p.admin.CreateACLs(ctx, grant.buildACL())
 		if err != nil {
 			return wrapError("creating acl for "+grant.Principal, err)
 		}
@@ -160,20 +160,20 @@ func (p *Provisioner) EnsureACLs(ctx context.Context, grants []ACLGrant) error {
 	return nil
 }
 
-func (s TopicSpec) configs() map[string]*string {
+func (s TopicSpec) buildConfigs() map[string]*string {
 	values := map[string]*string{}
-	for _, alteration := range s.alterations() {
+	for _, alteration := range s.buildAlterations() {
 		values[alteration.Name] = alteration.Value
 	}
 	return values
 }
 
-func (s TopicSpec) alterations() []kadm.AlterConfig {
+func (s TopicSpec) buildAlterations() []kadm.AlterConfig {
 	policy, retention := "delete", strconv.FormatInt(s.Retention.Milliseconds(), 10)
 	if s.IsCompacted {
 		policy, retention = "compact", "-1"
 	}
-	replicas := strconv.Itoa(s.MinInsyncReplicas)
+	replicas := strconv.Itoa(s.MinimumInsyncReplicas)
 	return []kadm.AlterConfig{
 		{Op: kadm.SetConfig, Name: "cleanup.policy", Value: &policy},
 		{Op: kadm.SetConfig, Name: "retention.ms", Value: &retention},
@@ -181,7 +181,7 @@ func (s TopicSpec) alterations() []kadm.AlterConfig {
 	}
 }
 
-func (g ACLGrant) builder() *kadm.ACLBuilder {
+func (g ACLGrant) buildACL() *kadm.ACLBuilder {
 	builder := kadm.NewACLs().Allow(g.Principal).AllowHosts().Operations(g.Operation)
 	switch g.Resource {
 	case GroupResource:
@@ -199,7 +199,7 @@ func (g ACLGrant) builder() *kadm.ACLBuilder {
 	return builder.ResourcePatternType(kadm.ACLPatternLiteral)
 }
 
-func firstConfigError(responses kadm.AlterConfigsResponses) error {
+func findConfigError(responses kadm.AlterConfigsResponses) error {
 	for _, response := range responses {
 		if response.Err != nil {
 			return response.Err
@@ -208,7 +208,7 @@ func firstConfigError(responses kadm.AlterConfigsResponses) error {
 	return nil
 }
 
-func DefaultTopicSpecs(topics TopicNames, minInsyncReplicas int) []TopicSpec {
+func (topics TopicNames) BuildTopicSpecs(minimumInsyncReplicas int) []TopicSpec {
 	day := 24 * time.Hour
 	specs := []TopicSpec{
 		{Name: topics.Raw, Partitions: 12, Retention: 3 * day},
@@ -221,12 +221,12 @@ func DefaultTopicSpecs(topics TopicNames, minInsyncReplicas int) []TopicSpec {
 		{Name: topics.Spikes, Partitions: 3, Retention: 7 * day},
 	}
 	for index := range specs {
-		specs[index].MinInsyncReplicas = minInsyncReplicas
+		specs[index].MinimumInsyncReplicas = minimumInsyncReplicas
 	}
 	return specs
 }
 
-func DefaultACLGrants(topics TopicNames) []ACLGrant {
+func (topics TopicNames) BuildACLGrants() []ACLGrant {
 	accesses := []serviceAccess{
 		{user: "radar_ingest", produces: []string{topics.Raw}},
 		{user: "radar_match", produces: []string{topics.Matched, topics.Spikes}, consumes: []string{topics.Raw, topics.Watches}, groupName: "radar-match"},
@@ -238,7 +238,7 @@ func DefaultACLGrants(topics TopicNames) []ACLGrant {
 	}
 	var grants []ACLGrant
 	for _, access := range accesses {
-		grants = append(grants, access.grants(topics)...)
+		grants = append(grants, access.buildGrants(topics)...)
 	}
 	outbox := topics.PrefixName(outboxTransaction)
 	return append(grants,
@@ -249,7 +249,7 @@ func DefaultACLGrants(topics TopicNames) []ACLGrant {
 	)
 }
 
-func (a serviceAccess) grants(topics TopicNames) []ACLGrant {
+func (a serviceAccess) buildGrants(topics TopicNames) []ACLGrant {
 	principal := "User:" + a.user
 	var grants []ACLGrant
 	for _, topic := range a.produces {

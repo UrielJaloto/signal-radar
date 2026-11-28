@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -148,7 +147,7 @@ func TestEncodeBatch_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
-	decoded, err := decodeBatch(bytes.NewReader(body))
+	decoded, err := decodeBatch(bytes.NewReader(body), maximumObjectBytes)
 	if err != nil || len(decoded) != 2 || string(decoded[0].Value) != `{"v":1}` || !decoded[1].IsReplayed || decoded[0].Headers["traceparent"] != "00-1" {
 		t.Fatalf("decoded = %+v, error = %v", decoded, err)
 	}
@@ -161,27 +160,17 @@ func TestDecodeBatch_Corrupted(t *testing.T) {
 		"wrong type": compress(t, `{"offset":"ten"}`),
 	}
 	for name, body := range bodies {
-		if _, err := decodeBatch(bytes.NewReader(body)); err == nil {
+		if _, err := decodeBatch(bytes.NewReader(body), maximumObjectBytes); err == nil {
 			t.Fatalf("%s decoded", name)
 		}
 	}
 }
 
 func TestDecodeBatch_RefusesOversizedObject(t *testing.T) {
-	reader, writer := io.Pipe()
-	go func() {
-		compressor, _ := gzip.NewWriterLevel(writer, gzip.BestSpeed)
-		block := bytes.Repeat([]byte(" "), 1<<20)
-		for written := 0; written <= maxObjectBytes; written += len(block) {
-			_, _ = compressor.Write(block)
-		}
-		_ = compressor.Close()
-		_ = writer.Close()
-	}()
-	if _, err := decodeBatch(reader); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	body := compress(t, strings.Repeat(" ", 2048))
+	if _, err := decodeBatch(bytes.NewReader(body), 1024); err == nil || !strings.Contains(err.Error(), "exceeds 1024 bytes") {
 		t.Fatalf("error = %v", err)
 	}
-	_ = reader.Close()
 }
 
 func TestWrapError(t *testing.T) {

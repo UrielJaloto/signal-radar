@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	dependencyName    = "kafka"
-	batchMaxBytes     = 1 << 20
-	maxBufferedBytes  = 64 << 20
-	producerLinger    = 5 * time.Millisecond
-	outboxTransaction = "radar-api-outbox"
+	dependencyName       = "kafka"
+	maximumBatchBytes    = 1 << 20
+	maximumBufferedBytes = 64 << 20
+	producerLinger       = 5 * time.Millisecond
+	outboxTransaction    = "radar-api-outbox"
 )
 
 var ErrMissingTLS = errors.New("kafka connection requires a tls configuration")
@@ -54,8 +54,8 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(batchMaxBytes),
-		kgo.MaxBufferedBytes(maxBufferedBytes), kgo.ProducerLinger(producerLinger),
+	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(maximumBatchBytes),
+		kgo.MaxBufferedBytes(maximumBufferedBytes), kgo.ProducerLinger(producerLinger),
 		kgo.ProducerBatchCompression(kgo.ZstdCompression()))
 	client, err := newClient("producer", options...)
 	if err != nil {
@@ -107,8 +107,8 @@ func NewTopicNames(prefix string) TopicNames {
 	}
 }
 
-func (n TopicNames) PrefixName(name string) string {
-	return n.prefix + name
+func (topics TopicNames) PrefixName(name string) string {
+	return topics.prefix + name
 }
 
 func wrapError(operation string, err error) error {

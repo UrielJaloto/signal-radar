@@ -475,27 +475,27 @@ func TestReadRun_VisitFetches_Errors(t *testing.T) {
 	}
 }
 
-func TestTopicSpec_Configs(t *testing.T) {
-	compacted := TopicSpec{Name: "watches", Partitions: 3, IsCompacted: true, MinInsyncReplicas: 2}.configs()
+func TestTopicSpec_BuildConfigs(t *testing.T) {
+	compacted := TopicSpec{Name: "watches", Partitions: 3, IsCompacted: true, MinimumInsyncReplicas: 2}.buildConfigs()
 	if *compacted["cleanup.policy"] != "compact" || *compacted["retention.ms"] != "-1" || *compacted["min.insync.replicas"] != "2" {
 		t.Fatalf("configs = %v", compacted)
 	}
-	deleted := TopicSpec{Name: "raw", Partitions: 12, Retention: 72 * time.Hour, MinInsyncReplicas: 1}.configs()
+	deleted := TopicSpec{Name: "raw", Partitions: 12, Retention: 72 * time.Hour, MinimumInsyncReplicas: 1}.buildConfigs()
 	if *deleted["cleanup.policy"] != "delete" || *deleted["retention.ms"] != "259200000" {
 		t.Fatalf("configs = %v", deleted)
 	}
 }
 
-func TestDefaultTopicSpecs(t *testing.T) {
-	specs := DefaultTopicSpecs(NewTopicNames("run1."), 2)
-	if len(specs) != 8 || specs[0].Name != "run1.signals.raw" || specs[0].Partitions != 12 || !specs[4].IsCompacted || specs[7].MinInsyncReplicas != 2 {
+func TestTopicNames_BuildTopicSpecs(t *testing.T) {
+	specs := NewTopicNames("run1.").BuildTopicSpecs(2)
+	if len(specs) != 8 || specs[0].Name != "run1.signals.raw" || specs[0].Partitions != 12 || !specs[4].IsCompacted || specs[7].MinimumInsyncReplicas != 2 {
 		t.Fatalf("specs = %+v", specs)
 	}
 }
 
-func TestDefaultACLGrants_LeastPrivilege(t *testing.T) {
+func TestTopicNames_BuildACLGrants_LeastPrivilege(t *testing.T) {
 	topics := NewTopicNames("run1.")
-	grants := DefaultACLGrants(topics)
+	grants := topics.BuildACLGrants()
 	has := func(principal string, resource ResourceKind, name string, operation kadm.ACLOperation) bool {
 		for _, grant := range grants {
 			if grant.Principal == principal && grant.Resource == resource && grant.Name == name && grant.Operation == operation {
@@ -522,10 +522,10 @@ func TestDefaultACLGrants_LeastPrivilege(t *testing.T) {
 	}
 }
 
-func TestACLGrant_Builder(t *testing.T) {
+func TestACLGrant_BuildACL(t *testing.T) {
 	for _, kind := range []ResourceKind{TopicResource, GroupResource, TransactionalResource, ClusterResource} {
 		for _, isPrefixed := range []bool{false, true} {
-			builder := ACLGrant{Principal: "User:radar_api", Resource: kind, Name: "x", IsPrefixed: isPrefixed, Operation: kadm.OpRead}.builder()
+			builder := ACLGrant{Principal: "User:radar_api", Resource: kind, Name: "x", IsPrefixed: isPrefixed, Operation: kadm.OpRead}.buildACL()
 			if err := builder.ValidateCreate(); err != nil {
 				t.Fatalf("kind %d prefixed %v: %v", kind, isPrefixed, err)
 			}
@@ -533,11 +533,11 @@ func TestACLGrant_Builder(t *testing.T) {
 	}
 }
 
-func TestFirstConfigError(t *testing.T) {
-	if err := firstConfigError(kadm.AlterConfigsResponses{{Name: "a"}, {Name: "b", Err: errBroker}}); !errors.Is(err, errBroker) {
+func TestFindConfigError(t *testing.T) {
+	if err := findConfigError(kadm.AlterConfigsResponses{{Name: "a"}, {Name: "b", Err: errBroker}}); !errors.Is(err, errBroker) {
 		t.Fatalf("error = %v", err)
 	}
-	if err := firstConfigError(nil); err != nil {
+	if err := findConfigError(nil); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -591,7 +591,7 @@ func newFakeProvisioner(admin *fakeAdmin, partitions int) *Provisioner {
 	return &Provisioner{admin: admin, requester: fakeRequester{partitions: partitions}}
 }
 
-var existingTopic = TopicSpec{Name: "signals.raw", Partitions: 12, Retention: time.Hour, MinInsyncReplicas: 1}
+var existingTopic = TopicSpec{Name: "signals.raw", Partitions: 12, Retention: time.Hour, MinimumInsyncReplicas: 1}
 
 func TestProvisioner_EnsureTopics_GrowsOnlyUp(t *testing.T) {
 	admin := &fakeAdmin{createError: kerr.TopicAlreadyExists}

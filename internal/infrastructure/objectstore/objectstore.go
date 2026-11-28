@@ -27,10 +27,10 @@ import (
 )
 
 const (
-	dependencyName = "objectstore"
-	maxObjectBytes = 256 << 20
-	contentType    = "application/x-ndjson"
-	keyPrefix      = "raw/"
+	dependencyName     = "objectstore"
+	maximumObjectBytes = 256 << 20
+	contentType        = "application/x-ndjson"
+	keyPrefix          = "raw/"
 )
 
 var (
@@ -147,7 +147,7 @@ func (s *Store) ReadBatch(ctx context.Context, key string) ([]archiving.Archived
 		return nil, wrapError("reading "+key, err)
 	}
 	defer output.Body.Close()
-	records, err := decodeBatch(output.Body)
+	records, err := decodeBatch(output.Body, maximumObjectBytes)
 	if err != nil {
 		return nil, fmt.Errorf("decoding %s: %w: %w", key, archiving.ErrCorruptedObject, err)
 	}
@@ -167,12 +167,12 @@ func encodeBatch(records []archiving.ArchivedRecord) ([]byte, error) {
 	return buffer.Bytes(), err
 }
 
-func decodeBatch(body io.Reader) ([]archiving.ArchivedRecord, error) {
+func decodeBatch(body io.Reader, limit int64) ([]archiving.ArchivedRecord, error) {
 	decompressor, err := gzip.NewReader(body)
 	if err != nil {
 		return nil, err
 	}
-	limited := &io.LimitedReader{R: decompressor, N: maxObjectBytes + 1}
+	limited := &io.LimitedReader{R: decompressor, N: limit + 1}
 	decoder := json.NewDecoder(limited)
 	var records []archiving.ArchivedRecord
 	for decoder.More() {
@@ -183,7 +183,7 @@ func decodeBatch(body io.Reader) ([]archiving.ArchivedRecord, error) {
 		records = append(records, archiving.ArchivedRecord(line))
 	}
 	if limited.N <= 0 {
-		return nil, fmt.Errorf("object exceeds %d bytes", maxObjectBytes)
+		return nil, fmt.Errorf("object exceeds %d bytes", limit)
 	}
 	return records, nil
 }

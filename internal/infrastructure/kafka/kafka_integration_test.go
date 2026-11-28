@@ -93,7 +93,7 @@ func uniqueTopics(t *testing.T) TopicNames {
 
 func provision(t *testing.T, admin *Connection, topics TopicNames, grants []ACLGrant) *Provisioner {
 	t.Helper()
-	specs := DefaultTopicSpecs(topics, 1)
+	specs := topics.BuildTopicSpecs(1)
 	provisioner := NewProvisioner(admin, specs, grants)
 	if err := provisioner.ProvisionTopics(testContext(t)); err != nil {
 		t.Fatalf("provision: %v", err)
@@ -110,7 +110,7 @@ func removeProvisioned(admin *Connection, specs []TopicSpec, grants []ACLGrant) 
 		_, _ = client.DeleteTopics(ctx, spec.Name)
 	}
 	for _, grant := range grants {
-		_, _ = client.DeleteACLs(ctx, grant.builder())
+		_, _ = client.DeleteACLs(ctx, grant.buildACL())
 	}
 }
 
@@ -177,7 +177,7 @@ func produceUntilAuthorized(ctx context.Context, client *kgo.Client, record *kgo
 func TestProvisioner_ACLs_LeastPrivilege(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
-	provision(t, admin, topics, DefaultACLGrants(topics))
+	provision(t, admin, topics, topics.BuildACLGrants())
 	ingest := connect(t, "radar_ingest")
 	ctx := testContext(t)
 	if err := produceUntilAuthorized(ctx, ingest.client, &kgo.Record{Topic: topics.Raw, Value: []byte("{}")}); err != nil {
@@ -282,7 +282,6 @@ func TestDeadLetterReader_ReadDeadLetters_Unavailable(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
-
 
 func newEventPublisher(t *testing.T, topics TopicNames) *EventPublisher {
 	t.Helper()
@@ -399,7 +398,7 @@ func TestProvisioner_EnsureTopics_Idempotent(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
 	provisioner := provision(t, admin, topics, nil)
-	specs := DefaultTopicSpecs(topics, 1)
+	specs := topics.BuildTopicSpecs(1)
 	if err := provisioner.EnsureTopics(testContext(t), specs); err != nil {
 		t.Fatalf("second ensure: %v", err)
 	}
@@ -415,7 +414,7 @@ func TestProvisioner_EnsureTopics_AddsPartitions(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
 	provisioner := provision(t, admin, topics, nil)
-	grown := TopicSpec{Name: topics.Spikes, Partitions: 6, Retention: time.Hour, MinInsyncReplicas: 1}
+	grown := TopicSpec{Name: topics.Spikes, Partitions: 6, Retention: time.Hour, MinimumInsyncReplicas: 1}
 	if err := provisioner.EnsureTopics(testContext(t), []TopicSpec{grown}); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -432,12 +431,12 @@ func TestProvisioner_EnsureTopics_AddsPartitions(t *testing.T) {
 func TestProvisioner_ProvisionTopics_Idempotent(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
-	grants := DefaultACLGrants(topics)
+	grants := topics.BuildACLGrants()
 	provisioner := provision(t, admin, topics, grants)
 	if err := provisioner.ProvisionTopics(testContext(t)); err != nil {
 		t.Fatalf("second provision: %v", err)
 	}
-	described, err := kadm.NewClient(admin.client).DescribeACLs(testContext(t), grants[0].builder())
+	described, err := kadm.NewClient(admin.client).DescribeACLs(testContext(t), grants[0].buildACL())
 	if err != nil || len(described) == 0 || len(described[0].Described) == 0 {
 		t.Fatalf("described = %+v, error = %v", described, err)
 	}
@@ -446,11 +445,11 @@ func TestProvisioner_ProvisionTopics_Idempotent(t *testing.T) {
 func TestProvisioner_RefusedWithoutPrivileges(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
-	grants := DefaultACLGrants(topics)
+	grants := topics.BuildACLGrants()
 	provision(t, admin, topics, grants)
 	denied := NewProvisioner(connect(t, "radar_match"), nil, nil)
 	ctx := testContext(t)
-	if err := denied.EnsureTopics(ctx, []TopicSpec{{Name: topics.PrefixName("unknown"), Partitions: 1, Retention: time.Hour, MinInsyncReplicas: 1}}); err == nil {
+	if err := denied.EnsureTopics(ctx, []TopicSpec{{Name: topics.PrefixName("unknown"), Partitions: 1, Retention: time.Hour, MinimumInsyncReplicas: 1}}); err == nil {
 		t.Fatal("topic created without privileges")
 	}
 	if err := denied.EnsureACLs(ctx, grants[:1]); err == nil {
@@ -462,7 +461,7 @@ func TestProvisioner_RejectsInvalidConfig(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
 	provisioner := provision(t, admin, topics, nil)
-	invalid := TopicSpec{Name: topics.Spikes, Partitions: 3, Retention: time.Hour, MinInsyncReplicas: 0}
+	invalid := TopicSpec{Name: topics.Spikes, Partitions: 3, Retention: time.Hour, MinimumInsyncReplicas: 0}
 	if err := provisioner.EnsureTopics(testContext(t), []TopicSpec{invalid}); err == nil {
 		t.Fatal("invalid min.insync.replicas accepted")
 	}
@@ -475,12 +474,12 @@ func TestProvisioner_Unavailable(t *testing.T) {
 		t.Fatalf("connection: %v", err)
 	}
 	_ = closed.Close(context.Background())
-	provisioner := NewProvisioner(closed, DefaultTopicSpecs(uniqueTopics(t), 1), nil)
+	provisioner := NewProvisioner(closed, uniqueTopics(t).BuildTopicSpecs(1), nil)
 	var unavailable *resilience.UnavailableError
 	if err := provisioner.ProvisionTopics(testContext(t)); !errors.As(err, &unavailable) {
 		t.Fatalf("error = %v", err)
 	}
-	if err := provisioner.EnsureACLs(testContext(t), DefaultACLGrants(uniqueTopics(t))[:1]); !errors.As(err, &unavailable) {
+	if err := provisioner.EnsureACLs(testContext(t), uniqueTopics(t).BuildACLGrants()[:1]); !errors.As(err, &unavailable) {
 		t.Fatalf("acl error = %v", err)
 	}
 	if err := admin.Open(testContext(t)); err != nil {
