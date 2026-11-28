@@ -1,0 +1,129 @@
+package kafka
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/sasl/scram"
+
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
+)
+
+const (
+	dependencyName    = "kafka"
+	batchMaxBytes     = 1 << 20
+	maxBufferedBytes  = 64 << 20
+	producerLinger    = 5 * time.Millisecond
+	outboxTransaction = "radar-api-outbox"
+)
+
+var ErrMissingTLS = errors.New("kafka connection requires a tls configuration")
+
+type ConnectionSettings struct {
+	Brokers  []string
+	ClientID string
+	Username string
+	Password string
+	TLS      *tls.Config
+}
+
+type Connection struct {
+	client   *kgo.Client
+	settings ConnectionSettings
+}
+
+type TopicNames struct {
+	Raw          string
+	Matched      string
+	DeadLetter   string
+	Enriched     string
+	Watches      string
+	AlertRules   string
+	RuleFailures string
+	Spikes       string
+	prefix       string
+}
+
+func NewConnection(settings ConnectionSettings) (*Connection, error) {
+	options, err := BuildClientOptions(settings)
+	if err != nil {
+		return nil, err
+	}
+	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(batchMaxBytes),
+		kgo.MaxBufferedBytes(maxBufferedBytes), kgo.ProducerLinger(producerLinger),
+		kgo.ProducerBatchCompression(kgo.ZstdCompression()))
+	client, err := newClient("producer", options...)
+	if err != nil {
+		return nil, err
+	}
+	return &Connection{client: client, settings: settings}, nil
+}
+
+func newClient(purpose string, options ...kgo.Opt) (*kgo.Client, error) {
+	client, err := kgo.NewClient(options...)
+	if err != nil {
+		return nil, fmt.Errorf("creating kafka %s client: %w", purpose, err)
+	}
+	return client, nil
+}
+
+func BuildClientOptions(settings ConnectionSettings) ([]kgo.Opt, error) {
+	if settings.TLS == nil {
+		return nil, ErrMissingTLS
+	}
+	clientConfig := settings.TLS.Clone()
+	clientConfig.MinVersion = tls.VersionTLS13
+	mechanism := scram.Auth{User: settings.Username, Pass: settings.Password}.AsSha512Mechanism()
+	return []kgo.Opt{
+		kgo.SeedBrokers(settings.Brokers...), kgo.ClientID(settings.ClientID),
+		kgo.DialTLSConfig(clientConfig), kgo.SASL(mechanism),
+	}, nil
+}
+
+func (c *Connection) Name() string {
+	return dependencyName
+}
+
+func (c *Connection) Open(ctx context.Context) error {
+	return wrapError("pinging kafka", c.client.Ping(ctx))
+}
+
+func (c *Connection) Close(ctx context.Context) error {
+	err := c.client.Flush(ctx)
+	c.client.Close()
+	return wrapError("flushing kafka producer", err)
+}
+
+func NewTopicNames(prefix string) TopicNames {
+	return TopicNames{
+		Raw: prefix + "signals.raw", Matched: prefix + "signals.matched", DeadLetter: prefix + "signals.matched.dlq",
+		Enriched: prefix + "signals.enriched", Watches: prefix + "catalog.watches", AlertRules: prefix + "catalog.alert-rules",
+		RuleFailures: prefix + "alerting.rule-failures", Spikes: prefix + "trends.spikes", prefix: prefix,
+	}
+}
+
+func (n TopicNames) PrefixName(name string) string {
+	return n.prefix + name
+}
+
+func wrapError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	wrapped := fmt.Errorf("%s: %w", operation, err)
+	if isUnavailable(err) {
+		return &resilience.UnavailableError{Dependency: dependencyName, Cause: wrapped}
+	}
+	return wrapped
+}
+
+func isUnavailable(err error) bool {
+	var networkError net.Error
+	return errors.As(err, &networkError) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, kgo.ErrClientClosed) || errors.Is(err, kgo.ErrMaxBuffered)
+}
