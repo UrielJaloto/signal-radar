@@ -20,7 +20,7 @@ func NewBulkhead(capacity int, queueTimeout time.Duration, waiter afterWaiter) *
 }
 
 func (b *Bulkhead) Run(ctx context.Context, work func(context.Context) error) error {
-	if err := b.acquireSlot(ctx); err != nil {
+	if err := b.claimSlot(ctx); err != nil {
 		return err
 	}
 	defer func() { <-b.slots }()
@@ -31,7 +31,7 @@ func (b *Bulkhead) CountInUse() int {
 	return len(b.slots)
 }
 
-func (b *Bulkhead) acquireSlot(ctx context.Context) error {
+func (b *Bulkhead) claimSlot(ctx context.Context) error {
 	select {
 	case b.slots <- struct{}{}:
 		return nil

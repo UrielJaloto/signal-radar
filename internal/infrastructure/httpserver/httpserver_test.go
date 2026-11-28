@@ -51,7 +51,7 @@ func getUntilServed(t *testing.T, client *http.Client, address string) *http.Res
 }
 
 func TestNewHTTPServer_AppliesSettings(t *testing.T) {
-	server := NewHTTPServer(":8080", http.NotFoundHandler(), DefaultHTTPServerSettings())
+	server := NewHTTPServer(":8080", http.NotFoundHandler(), BuildDefaultHTTPServerSettings())
 	if server.ReadHeaderTimeout != 5*time.Second || server.ReadTimeout != 15*time.Second || server.WriteTimeout != 30*time.Second || server.IdleTimeout != 120*time.Second || server.MaxHeaderBytes != 64<<10 {
 		t.Fatalf("server = %+v", server)
 	}
@@ -71,7 +71,7 @@ func TestRunHTTP_ShutsDownOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() {
-		done <- RunHTTP(ctx, NewHTTPServer(address, handler, DefaultHTTPServerSettings()), shutdownTimeout)
+		done <- RunHTTP(ctx, NewHTTPServer(address, handler, BuildDefaultHTTPServerSettings()), shutdownTimeout)
 	}()
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	getUntilServed(t, client, "http://"+address+"/").Body.Close()
@@ -101,19 +101,19 @@ func TestRunHTTP_AddressInUse(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	defer listener.Close()
-	err = RunHTTP(context.Background(), NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), DefaultHTTPServerSettings()), shutdownTimeout)
+	err = RunHTTP(context.Background(), NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), BuildDefaultHTTPServerSettings()), shutdownTimeout)
 	var operation *net.OpError
 	if !errors.As(err, &operation) || operation.Op != "listen" {
 		t.Fatalf("error = %v, want a listen *net.OpError", err)
 	}
-	err = RunHTTPS(context.Background(), NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), DefaultHTTPServerSettings()), &tls.Config{}, shutdownTimeout)
+	err = RunHTTPS(context.Background(), NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), BuildDefaultHTTPServerSettings()), &tls.Config{}, shutdownTimeout)
 	if !errors.As(err, &operation) || operation.Op != "listen" {
 		t.Fatalf("error = %v, want a listen *net.OpError", err)
 	}
 }
 
 func TestRunHTTP_ServeFailure(t *testing.T) {
-	server := NewHTTPServer(reserveAddress(t), http.NotFoundHandler(), DefaultHTTPServerSettings())
+	server := NewHTTPServer(reserveAddress(t), http.NotFoundHandler(), BuildDefaultHTTPServerSettings())
 	_ = server.Close()
 	if err := RunHTTP(context.Background(), server, shutdownTimeout); !errors.Is(err, http.ErrServerClosed) {
 		t.Fatalf("error = %v, want %v", err, http.ErrServerClosed)
@@ -131,7 +131,7 @@ func TestRunHTTPS_ServesTLS(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() {
-		done <- RunHTTPS(ctx, NewHTTPServer(address, handler, DefaultHTTPServerSettings()), &tls.Config{Certificates: []tls.Certificate{certificate}}, shutdownTimeout)
+		done <- RunHTTPS(ctx, NewHTTPServer(address, handler, BuildDefaultHTTPServerSettings()), &tls.Config{Certificates: []tls.Certificate{certificate}}, shutdownTimeout)
 	}()
 	response := getUntilServed(t, client, "https://"+address+"/")
 	response.Body.Close()

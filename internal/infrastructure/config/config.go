@@ -49,7 +49,7 @@ func (r *Reader) addProblem(name, reason string) {
 	r.problems = append(r.problems, name+": "+reason)
 }
 
-func (r *Reader) lookupValue(name string) (string, bool) {
+func (r *Reader) readTrimmedValue(name string) (string, bool) {
 	value, isSet := r.lookup(name)
 	if !isSet || strings.TrimSpace(value) == "" {
 		return "", false

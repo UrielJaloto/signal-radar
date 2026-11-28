@@ -202,9 +202,9 @@ func readSourceSettings(reader *Reader) SourceSettings {
 		Sources:                sources,
 		JetstreamURLs:          readURLList(reader, "RADAR_JETSTREAM_URLS", defaultJetstreamURLs, "wss"),
 		JetstreamIdleTimeout:   reader.ReadDuration("RADAR_JETSTREAM_IDLE_TIMEOUT", DurationRule{Fallback: 30 * time.Second, Minimum: 5 * time.Second, Maximum: 5 * time.Minute}),
-		HackerNewsBaseURL:      urlText(reader.ReadURL("RADAR_HACKERNEWS_BASE_URL", "https://hacker-news.firebaseio.com/v0", "http", "https")),
+		HackerNewsBaseURL:      formatURL(reader.ReadURL("RADAR_HACKERNEWS_BASE_URL", "https://hacker-news.firebaseio.com/v0", "http", "https")),
 		HackerNewsPollInterval: reader.ReadDuration("RADAR_HACKERNEWS_POLL_INTERVAL", DurationRule{Fallback: 15 * time.Second, Minimum: 5 * time.Second, Maximum: 5 * time.Minute}),
-		GitHubBaseURL:          urlText(reader.ReadURL("RADAR_GITHUB_BASE_URL", "https://api.github.com", "http", "https")),
+		GitHubBaseURL:          formatURL(reader.ReadURL("RADAR_GITHUB_BASE_URL", "https://api.github.com", "http", "https")),
 		GitHubPollInterval:     reader.ReadDuration("RADAR_GITHUB_POLL_INTERVAL", DurationRule{Fallback: time.Minute, Minimum: 10 * time.Second, Maximum: 10 * time.Minute}),
 		GitHubToken:            token,
 		FeedURLs:               readURLList(reader, "RADAR_FEED_URLS", "", "https"),
@@ -239,7 +239,7 @@ func readClassifierEndpoint(reader *Reader) (string, string) {
 	address := reader.ReadURL("RADAR_CLASSIFIER_URL", "http://localhost:8081/v1", "http", "https")
 	key, hasKey := reader.ReadOptionalSecret("RADAR_CLASSIFIER_API_KEY")
 	if address == nil || isDeveloperHost(address) {
-		return urlText(address), key
+		return formatURL(address), key
 	}
 	if address.Scheme != "https" {
 		reader.addProblem("RADAR_CLASSIFIER_URL", "http only on the developer machine")
@@ -282,7 +282,7 @@ func readObjectStoreSettings(reader *Reader) ObjectStoreSettings {
 		reader.addProblem("RADAR_OBJECT_STORE_BUCKET", "not a valid bucket name")
 	}
 	return ObjectStoreSettings{
-		URL:    urlText(reader.ReadURL("RADAR_OBJECT_STORE_URL", "", "http", "https")),
+		URL:    formatURL(reader.ReadURL("RADAR_OBJECT_STORE_URL", "", "http", "https")),
 		Bucket: bucket,
 		Region: reader.ReadString("RADAR_OBJECT_STORE_REGION", "us-east-1"),
 	}

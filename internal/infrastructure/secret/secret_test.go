@@ -88,9 +88,9 @@ func TestCompareHashes_Cases(t *testing.T) {
 }
 
 func TestSignPayload_KnownVector(t *testing.T) {
-	mac := hmac.New(sha256.New, []byte("key"))
-	mac.Write([]byte("1700000000.{}"))
-	if signature := SignPayload("key", 1700000000, []byte("{}")); signature != "v1="+hex.EncodeToString(mac.Sum(nil)) {
+	authenticator := hmac.New(sha256.New, []byte("key"))
+	authenticator.Write([]byte("1700000000.{}"))
+	if signature := SignPayload("key", 1700000000, []byte("{}")); signature != "v1="+hex.EncodeToString(authenticator.Sum(nil)) {
 		t.Fatalf("signature = %s", signature)
 	}
 }
@@ -180,11 +180,11 @@ func TestSealer_OpenLogin_NotJSON(t *testing.T) {
 }
 
 func TestSealValue_Failures(t *testing.T) {
-	if _, err := sealValue(newTestCipher(t, PurposeLogin), make(chan int)); err == nil {
+	if _, err := encryptValue(newTestCipher(t, PurposeLogin), make(chan int)); err == nil {
 		t.Fatal("sealing an unencodable value succeeded")
 	}
 	cipher, _ := NewCipher(testKey, PurposeLogin, failingReader{})
-	if _, err := sealValue(cipher, signin.Session{}); !errors.Is(err, errRandom) {
+	if _, err := encryptValue(cipher, signin.Session{}); !errors.Is(err, errRandom) {
 		t.Fatalf("error = %v, want %v", err, errRandom)
 	}
 }

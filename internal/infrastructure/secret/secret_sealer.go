@@ -18,7 +18,7 @@ func NewSealer(loginCipher, sessionCipher Cipher) Sealer {
 }
 
 func (s Sealer) SealLogin(state signin.LoginState) (string, error) {
-	return sealValue(s.loginCipher, state)
+	return encryptValue(s.loginCipher, state)
 }
 
 func (s Sealer) OpenLogin(value string) (signin.LoginState, error) {
@@ -26,14 +26,14 @@ func (s Sealer) OpenLogin(value string) (signin.LoginState, error) {
 }
 
 func (s Sealer) SealSession(session signin.Session) (string, error) {
-	return sealValue(s.sessionCipher, session)
+	return encryptValue(s.sessionCipher, session)
 }
 
 func (s Sealer) OpenSealedSession(value string) (signin.Session, error) {
 	return openValue[signin.Session](s.sessionCipher, value)
 }
 
-func sealValue(cipher Cipher, value any) (string, error) {
+func encryptValue(cipher Cipher, value any) (string, error) {
 	plain, err := json.Marshal(value)
 	if err != nil {
 		return "", fmt.Errorf("encoding sealed value: %w", err)

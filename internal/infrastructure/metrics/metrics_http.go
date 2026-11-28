@@ -16,9 +16,9 @@ type HTTPRecorder struct {
 }
 
 type EdgeRecorder struct {
-	fallbacks    *prometheus.CounterVec
-	authFailures *prometheus.CounterVec
-	websockets   *prometheus.GaugeVec
+	fallbacks              *prometheus.CounterVec
+	authenticationFailures *prometheus.CounterVec
+	websockets             *prometheus.GaugeVec
 }
 
 func NewHTTPRecorder(registry prometheus.Registerer) HTTPRecorder {
@@ -36,9 +36,9 @@ func (r HTTPRecorder) WrapRoute(pattern string, next http.Handler) http.Handler 
 
 func NewEdgeRecorder(registry prometheus.Registerer) EdgeRecorder {
 	return EdgeRecorder{
-		fallbacks:    registerCounter(registry, "rate_limiter_fallback_total", "Requests limited by the in-memory fallback bucket."),
-		authFailures: registerCounter(registry, "auth_failures_total", "Rejected requests by status code.", "code"),
-		websockets:   registerGauge(registry, "websocket_connections", "Open live WebSocket connections."),
+		fallbacks:              registerCounter(registry, "rate_limiter_fallback_total", "Requests limited by the in-memory fallback bucket."),
+		authenticationFailures: registerCounter(registry, "auth_failures_total", "Rejected requests by status code.", "code"),
+		websockets:             registerGauge(registry, "websocket_connections", "Open live WebSocket connections."),
 	}
 }
 
@@ -47,7 +47,7 @@ func (r EdgeRecorder) CountRateLimiterFallback() {
 }
 
 func (r EdgeRecorder) CountAuthFailure(code int) {
-	r.authFailures.WithLabelValues(strconv.Itoa(code)).Inc()
+	r.authenticationFailures.WithLabelValues(strconv.Itoa(code)).Inc()
 }
 
 func (r EdgeRecorder) AddWebSocketConnections(delta int) {

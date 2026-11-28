@@ -97,7 +97,7 @@ func readOIDCSettings(reader *Reader, publicURL string) OIDCSettings {
 		redirect = publicURL + callbackPath
 	}
 	return OIDCSettings{
-		IssuerURL:    urlText(reader.RequireURL("RADAR_OIDC_ISSUER_URL", "https")),
+		IssuerURL:    formatURL(reader.RequireURL("RADAR_OIDC_ISSUER_URL", "https")),
 		ClientID:     reader.ReadString("RADAR_OIDC_CLIENT_ID", "radar-dashboard"),
 		ClientSecret: secret,
 		RedirectURL:  redirect,
@@ -114,7 +114,7 @@ func readKeySettings(reader *Reader) KeySettings {
 func readHTTPSettings(reader *Reader) HTTPSettings {
 	return HTTPSettings{
 		Address:           reader.ReadAddress("RADAR_HTTP_ADDR", ":8080"),
-		PublicURL:         urlText(reader.RequireURL("RADAR_PUBLIC_URL", "http", "https")),
+		PublicURL:         formatURL(reader.RequireURL("RADAR_PUBLIC_URL", "http", "https")),
 		TrustedProxyCIDRs: reader.ReadPrefixList("RADAR_TRUSTED_PROXY_CIDRS", maximumListItems),
 		RequestTimeout:    reader.ReadDuration("RADAR_REQUEST_TIMEOUT", DurationRule{Fallback: 10 * time.Second, Minimum: time.Second, Maximum: time.Minute}),
 		Limits:            readLimitSettings(reader),

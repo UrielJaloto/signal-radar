@@ -97,7 +97,7 @@ func readDatabaseSettings(reader *Reader, prefix string) DatabaseSettings {
 		reader.addProblem(prefix+"DATABASE_URL", "sslmode must be verify-full")
 	}
 	return DatabaseSettings{
-		URL:                urlText(address),
+		URL:                formatURL(address),
 		Password:           reader.ReadSecret(prefix + "DATABASE_PASSWORD"),
 		MaximumConnections: reader.ReadInteger("RADAR_DATABASE_MAX_CONNECTIONS", IntegerRule{Fallback: 20, Minimum: 1, Maximum: 200}),
 		StatementTimeout:   reader.ReadDuration("RADAR_DATABASE_STATEMENT_TIMEOUT", DurationRule{Fallback: 5 * time.Second, Minimum: time.Second, Maximum: time.Minute}),
@@ -127,7 +127,7 @@ func readKafkaSettings(reader *Reader) KafkaSettings {
 
 func readRedisSettings(reader *Reader) RedisSettings {
 	return RedisSettings{
-		URL:            urlText(reader.RequireURL("RADAR_REDIS_URL", "rediss")),
+		URL:            formatURL(reader.RequireURL("RADAR_REDIS_URL", "rediss")),
 		Username:       reader.RequireString("RADAR_REDIS_USERNAME"),
 		Password:       reader.ReadSecret("RADAR_REDIS_PASSWORD"),
 		DialTimeout:    reader.ReadDuration("RADAR_REDIS_DIAL_TIMEOUT", DurationRule{Fallback: 2 * time.Second, Minimum: 100 * time.Millisecond, Maximum: 30 * time.Second}),
@@ -153,7 +153,7 @@ func isDeveloperHost(address *url.URL) bool {
 	return slices.ContainsFunc(developerHosts, func(host string) bool { return strings.EqualFold(address.Hostname(), host) })
 }
 
-func urlText(address *url.URL) string {
+func formatURL(address *url.URL) string {
 	if address == nil {
 		return ""
 	}

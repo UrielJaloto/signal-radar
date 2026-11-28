@@ -39,7 +39,7 @@ type GRPCRunner struct {
 	shutdownTimeout time.Duration
 }
 
-func DefaultHTTPServerSettings() HTTPServerSettings {
+func BuildDefaultHTTPServerSettings() HTTPServerSettings {
 	return HTTPServerSettings{
 		ReadHeaderTimeout: defaultReadHeaderTimeout, ReadTimeout: defaultReadTimeout, WriteTimeout: defaultWriteTimeout,
 		IdleTimeout: defaultIdleTimeout, MaximumHeaderBytes: defaultMaximumHeaderBytes,

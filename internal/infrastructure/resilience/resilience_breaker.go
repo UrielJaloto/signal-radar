@@ -36,7 +36,7 @@ func NewBreaker(settings BreakerSettings, clock nowReader) *Breaker {
 }
 
 func (b *Breaker) Run(ctx context.Context, work func(context.Context) error) error {
-	if err := b.admitCall(); err != nil {
+	if err := b.startCall(); err != nil {
 		return err
 	}
 	err := work(ctx)
@@ -50,7 +50,7 @@ func (b *Breaker) State() string {
 	return b.state
 }
 
-func (b *Breaker) admitCall() error {
+func (b *Breaker) startCall() error {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 	if b.state == StateOpen && b.clock.Now().Sub(b.openedAt) >= b.settings.OpenDuration {

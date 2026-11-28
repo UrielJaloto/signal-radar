@@ -137,7 +137,7 @@ func TestEdgeRecorder_CountAuthFailure(t *testing.T) {
 	recorder.CountRateLimiterFallback()
 	recorder.AddWebSocketConnections(2)
 	recorder.AddWebSocketConnections(-1)
-	if count := testutil.ToFloat64(recorder.authFailures.WithLabelValues("401")); count != 1 || testutil.ToFloat64(recorder.fallbacks) != 1 || testutil.ToFloat64(recorder.websockets) != 1 {
+	if count := testutil.ToFloat64(recorder.authenticationFailures.WithLabelValues("401")); count != 1 || testutil.ToFloat64(recorder.fallbacks) != 1 || testutil.ToFloat64(recorder.websockets) != 1 {
 		t.Fatalf("count = %v", count)
 	}
 }

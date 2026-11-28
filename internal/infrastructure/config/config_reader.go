@@ -19,7 +19,7 @@ const (
 )
 
 func (r *Reader) ReadString(name, fallback string) string {
-	value, isSet := r.lookupValue(name)
+	value, isSet := r.readTrimmedValue(name)
 	if !isSet {
 		return fallback
 	}
@@ -27,7 +27,7 @@ func (r *Reader) ReadString(name, fallback string) string {
 }
 
 func (r *Reader) RequireString(name string) string {
-	value, isSet := r.lookupValue(name)
+	value, isSet := r.readTrimmedValue(name)
 	if !isSet {
 		r.addProblem(name, reasonMissing)
 	}
@@ -43,7 +43,7 @@ func (r *Reader) ReadChoice(name, fallback string, choices ...string) string {
 }
 
 func (r *Reader) ReadDuration(name string, rule DurationRule) time.Duration {
-	value, isSet := r.lookupValue(name)
+	value, isSet := r.readTrimmedValue(name)
 	if !isSet {
 		return rule.Fallback
 	}
@@ -59,7 +59,7 @@ func (r *Reader) ReadDuration(name string, rule DurationRule) time.Duration {
 }
 
 func (r *Reader) ReadInteger(name string, rule IntegerRule) int {
-	value, isSet := r.lookupValue(name)
+	value, isSet := r.readTrimmedValue(name)
 	if !isSet {
 		return rule.Fallback
 	}
@@ -157,8 +157,8 @@ func (r *Reader) ReadSecret(name string) string {
 }
 
 func (r *Reader) ReadOptionalSecret(name string) (string, bool) {
-	value, isValueSet := r.lookupValue(name)
-	path, isFileSet := r.lookupValue(name + fileSuffix)
+	value, isValueSet := r.readTrimmedValue(name)
+	path, isFileSet := r.readTrimmedValue(name + fileSuffix)
 	if isValueSet && isFileSet {
 		r.addProblem(name, "set either "+name+" or "+name+fileSuffix)
 		return "", true
