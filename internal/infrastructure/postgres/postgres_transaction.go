@@ -60,25 +60,14 @@ func (r TransactionRunner) LockTenant(ctx context.Context) error {
 }
 
 func completeTransaction(ctx context.Context, scope tenantScope, work func(context.Context) error) error {
-	defer rollbackOnPanic(ctx, scope.transaction)
+	defer scope.transaction.Rollback(context.WithoutCancel(ctx))
 	if _, err := scope.transaction.Exec(ctx, setTenantStatement, scope.tenantID); err != nil {
-		return errors.Join(wrapError("setting tenant", err), rollback(ctx, scope.transaction))
+		return wrapError("setting tenant", err)
 	}
 	if err := work(context.WithValue(ctx, scopeKey{}, scope)); err != nil {
-		return errors.Join(err, rollback(ctx, scope.transaction))
+		return err
 	}
 	return wrapError("committing transaction", scope.transaction.Commit(ctx))
-}
-
-func rollbackOnPanic(ctx context.Context, transaction pgx.Tx) {
-	if recovered := recover(); recovered != nil {
-		_ = transaction.Rollback(context.WithoutCancel(ctx))
-		panic(recovered)
-	}
-}
-
-func rollback(ctx context.Context, transaction pgx.Tx) error {
-	return wrapError("rolling back transaction", transaction.Rollback(context.WithoutCancel(ctx)))
 }
 
 func readScope(ctx context.Context) (tenantScope, bool) {

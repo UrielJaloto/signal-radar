@@ -4,13 +4,17 @@ package postgres
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +26,7 @@ import (
 
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/mtls"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/secret"
 )
 
 const (
@@ -496,5 +501,49 @@ func TestTransactionRunner_Run_StatementFailures(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("savepoint on an aborted transaction succeeded")
+	}
+}
+
+var fixtureTime = time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("no randomness") }
+
+func buildFixtureID(number int) string {
+	return fmt.Sprintf("0193a1b2-0000-7000-8000-%012d", number)
+}
+
+func buildTestCipher(t *testing.T, purpose string, random io.Reader) secret.Cipher {
+	t.Helper()
+	cipher, err := secret.NewCipher(bytes.Repeat([]byte{7}, 32), purpose, random)
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+	return cipher
+}
+
+func runInTenant(database *Database, tenantID string, work func(context.Context) error) error {
+	return NewTransactionRunner(database).Run(context.Background(), tenantID, work)
+}
+
+func prepareCatalog(t *testing.T) (testDatabase, *Database) {
+	t.Helper()
+	migrated := migrateTestDatabase(t)
+	seedTenants(t, migrated)
+	return migrated, migrated.connect(t, "radar_api")
+}
+
+func buildClosedDatabase(t *testing.T) *Database {
+	t.Helper()
+	database := connectRole(t, "radar", "radar_api")
+	_ = database.Close(context.Background())
+	return database
+}
+
+func assertEqual[T any](t *testing.T, got, want T) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
