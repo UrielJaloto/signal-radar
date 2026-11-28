@@ -42,6 +42,25 @@ type fakeClock struct {
 	mutex   sync.Mutex
 	now     time.Time
 	waiters []timedWaiter
+	ticks   chan time.Time
+	stopped bool
+}
+
+func (c *fakeClock) NewTicker(time.Duration) (<-chan time.Time, func()) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.ticks = make(chan time.Time)
+	return c.ticks, func() {
+		c.mutex.Lock()
+		defer c.mutex.Unlock()
+		c.stopped = true
+	}
+}
+
+func (c *fakeClock) countWaiters() int {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return len(c.waiters)
 }
 
 func newFakeClock() *fakeClock {
@@ -322,7 +341,7 @@ func TestItemEmitter_EmitItem_Cases(t *testing.T) {
 	}
 }
 
-func TestStripHTML(t *testing.T) {
+func TestStripHTML_Cases(t *testing.T) {
 	cases := map[string]string{
 		`<p>Go &amp; <b>Rust</b></p><script>alert(1)</script><style>p{}</style>  done`: "Go & Rust done",
 		"plain   text\n\twith  spaces": "plain text with spaces",

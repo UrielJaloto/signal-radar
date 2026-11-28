@@ -1,0 +1,163 @@
+package source
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
+)
+
+const (
+	hackerNewsSource     = "hackernews"
+	hackerNewsBodyLimit  = 1 << 20
+	hackerNewsTickLimit  = 500
+	hackerNewsWorkers    = 8
+	hackerNewsFirstRun   = 100
+	nullTicksBeforeSkip  = 10
+	unavailableDropCause = "unavailable"
+)
+
+var hackerNewsTypes = []string{"story", "comment", "job"}
+
+type HackerNewsSettings struct {
+	BaseURL      string
+	PollInterval time.Duration
+}
+
+type HackerNewsConnector struct {
+	settings HackerNewsSettings
+	client   *http.Client
+	poller   poller
+	emitter  itemEmitter
+}
+
+type hackerNewsItem struct {
+	ID        int64  `json:"id"`
+	Type      string `json:"type"`
+	Author    string `json:"by"`
+	Time      int64  `json:"time"`
+	Title     string `json:"title"`
+	Text      string `json:"text"`
+	IsDeleted bool   `json:"deleted"`
+	IsDead    bool   `json:"dead"`
+}
+
+type fetchedItem struct {
+	item *hackerNewsItem
+	err  error
+}
+
+type hackerNewsRun struct {
+	position  int64
+	nullTicks map[int64]int
+	emit      func(context.Context, ingestion.SourceItem) error
+}
+
+func NewHackerNewsConnector(settings HackerNewsSettings, dependencies PollingDependencies) *HackerNewsConnector {
+	return &HackerNewsConnector{
+		settings: settings, client: dependencies.Client,
+		poller:  newPoller(hackerNewsSource, settings.PollInterval, dependencies),
+		emitter: itemEmitter{source: hackerNewsSource, drops: dependencies.Drops},
+	}
+}
+
+func (c *HackerNewsConnector) Name() string {
+	return hackerNewsSource
+}
+
+func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, ingestion.SourceItem) error) error {
+	position, err := strconv.ParseInt(startCursor, 10, 64)
+	if err != nil {
+		position = -1
+	}
+	run := &hackerNewsRun{position: position, nullTicks: map[int64]int{}, emit: emit}
+	return c.poller.PollEvery(ctx, func(ctx context.Context) error { return c.poll(ctx, run) })
+}
+
+func (c *HackerNewsConnector) poll(ctx context.Context, run *hackerNewsRun) error {
+	var maxItem int64
+	if err := c.fetchJSON(ctx, "/maxitem.json", &maxItem); err != nil {
+		return err
+	}
+	if run.position < 0 {
+		run.position = maxItem - hackerNewsFirstRun
+	}
+	ids := make([]int64, 0, hackerNewsTickLimit)
+	for id := run.position + 1; id <= maxItem && len(ids) < hackerNewsTickLimit; id++ {
+		ids = append(ids, id)
+	}
+	for index, fetched := range c.fetchItems(ctx, ids) {
+		if isDone, err := c.handleItem(ctx, run, ids[index], fetched); isDone || err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *HackerNewsConnector) handleItem(ctx context.Context, run *hackerNewsRun, id int64, fetched fetchedItem) (bool, error) {
+	if fetched.err != nil {
+		return true, fetched.err
+	}
+	if fetched.item == nil {
+		run.nullTicks[id]++
+		if run.nullTicks[id] < nullTicksBeforeSkip {
+			return true, nil
+		}
+		c.emitter.drops.CountDropped(hackerNewsSource, unavailableDropCause)
+	}
+	delete(run.nullTicks, id)
+	run.position = id
+	item := fetched.item
+	if item == nil || item.IsDeleted || item.IsDead || !slices.Contains(hackerNewsTypes, item.Type) {
+		return false, nil
+	}
+	return false, c.emitter.EmitItem(ctx, run.emit, buildHackerNewsItem(item))
+}
+
+func (c *HackerNewsConnector) fetchItems(ctx context.Context, ids []int64) []fetchedItem {
+	results := make([]fetchedItem, len(ids))
+	slots := make(chan struct{}, hackerNewsWorkers)
+	var group sync.WaitGroup
+	for index, id := range ids {
+		group.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; group.Done() }()
+			var item *hackerNewsItem
+			err := c.fetchJSON(ctx, "/item/"+strconv.FormatInt(id, 10)+".json", &item)
+			results[index] = fetchedItem{item: item, err: err}
+		}()
+	}
+	group.Wait()
+	return results
+}
+
+func (c *HackerNewsConnector) fetchJSON(ctx context.Context, path string, target any) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.settings.BaseURL+path, nil)
+	if err == nil {
+		_, body, fetchError := fetchBody(ctx, c.client, request, hackerNewsBodyLimit)
+		err = fetchError
+		if err == nil {
+			err = json.Unmarshal(body, target)
+		}
+	}
+	if err != nil {
+		return &PollError{Source: hackerNewsSource, Cause: fmt.Errorf("fetching %s: %w", path, err)}
+	}
+	return nil
+}
+
+func buildHackerNewsItem(item *hackerNewsItem) ingestion.SourceItem {
+	id := strconv.FormatInt(item.ID, 10)
+	return ingestion.SourceItem{
+		ExternalID: id, URL: "https://news.ycombinator.com/item?id=" + id, AuthorHandle: item.Author,
+		Text: strings.TrimSpace(item.Title + "\n\n" + stripHTML(item.Text)), PublishedAt: time.Unix(item.Time, 0).UTC(), Cursor: id,
+	}
+}
