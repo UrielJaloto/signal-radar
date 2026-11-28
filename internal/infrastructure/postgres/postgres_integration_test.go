@@ -46,7 +46,7 @@ type testDatabase struct {
 	name string
 }
 
-func readComposeValue(t *testing.T, key string) string {
+func readComposeValue(t testing.TB, key string) string {
 	t.Helper()
 	if value, isSet := os.LookupEnv("RADAR_TEST_" + strings.TrimPrefix(key, "RADAR_")); isSet {
 		return value
@@ -73,7 +73,7 @@ func readTestHost() string {
 	return "localhost:15432"
 }
 
-func connectRole(t *testing.T, databaseName, role string) *Database {
+func connectRole(t testing.TB, databaseName, role string) *Database {
 	t.Helper()
 	tlsConfig := buildTestTLSConfig(t)
 	database, err := NewDatabase(DatabaseSettings{
@@ -91,7 +91,7 @@ func connectRole(t *testing.T, databaseName, role string) *Database {
 	return database
 }
 
-func createTestDatabase(t *testing.T) testDatabase {
+func createTestDatabase(t testing.TB) testDatabase {
 	t.Helper()
 	suffix := make([]byte, 6)
 	_, _ = rand.Read(suffix)
@@ -106,7 +106,7 @@ func createTestDatabase(t *testing.T) testDatabase {
 	return testDatabase{name: name}
 }
 
-func migrateTestDatabase(t *testing.T) testDatabase {
+func migrateTestDatabase(t testing.TB) testDatabase {
 	t.Helper()
 	created := createTestDatabase(t)
 	if _, err := NewMigrator(connectRole(t, created.name, "radar_provision")).Migrate(context.Background()); err != nil {
@@ -115,12 +115,12 @@ func migrateTestDatabase(t *testing.T) testDatabase {
 	return created
 }
 
-func (d testDatabase) connect(t *testing.T, role string) *Database {
+func (d testDatabase) connect(t testing.TB, role string) *Database {
 	t.Helper()
 	return connectRole(t, d.name, role)
 }
 
-func (d testDatabase) seed(t *testing.T, statements ...string) {
+func (d testDatabase) seed(t testing.TB, statements ...string) {
 	t.Helper()
 	administrator := d.connect(t, "postgres")
 	for _, statement := range statements {
@@ -260,7 +260,7 @@ func TestTransactionRunner_Run_Unavailable(t *testing.T) {
 	}
 }
 
-func buildTestTLSConfig(t *testing.T) *tls.Config {
+func buildTestTLSConfig(t testing.TB) *tls.Config {
 	t.Helper()
 	config, err := mtls.BuildClientConfig(mtls.TLSFiles{CAFile: filepath.Join("..", "..", "..", "env", "secrets", "tls", "postgres", "ca.crt")})
 	if err != nil {

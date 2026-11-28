@@ -25,7 +25,7 @@ CREATE TABLE signals.signal (
 );
 CREATE INDEX signal_search ON signals.signal USING gin (search);
 CREATE INDEX signal_watch_ids ON signals.signal USING gin (watch_ids);
-CREATE INDEX signal_tenant_page ON signals.signal (tenant_id, published_at DESC, id DESC);
+CREATE INDEX signal_tenant_page ON signals.signal (tenant_id, published_at DESC, fingerprint DESC);
 CREATE INDEX signal_published_at ON signals.signal (published_at);
 
 ALTER TABLE signals.signal ENABLE ROW LEVEL SECURITY;
