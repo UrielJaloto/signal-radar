@@ -102,7 +102,7 @@ var thirdPartyLocations = map[string][]string{
 	"golang.org/x/oauth2":          {"infrastructure/oidc"},
 	"github.com/prometheus":        {"infrastructure/metrics"},
 	"go.opentelemetry.io":          {"infrastructure/tracing"},
-	"google.golang.org/grpc":       {"presentation/grpcapi", "infrastructure/grpcclient", "infrastructure/tracing", layerCommand},
+	"google.golang.org/grpc":       {"contract", "presentation/grpcapi", "infrastructure/grpcclient", "infrastructure/tracing", layerCommand},
 	"google.golang.org/protobuf":   {"contract", "presentation/consumer", "infrastructure/grpcclient", "infrastructure/kafka", "presentation/grpcapi"},
 	"github.com/coder/websocket":   {"presentation/web", "infrastructure/source"},
 }

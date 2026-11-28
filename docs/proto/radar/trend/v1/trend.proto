@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package radar.trend.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service TrendService {
+  rpc ReadSeries(ReadSeriesRequest) returns (ReadSeriesResponse);
+}
+
+enum Window {
+  WINDOW_UNSPECIFIED = 0;
+  WINDOW_HOUR = 1;
+  WINDOW_SIX_HOURS = 2;
+  WINDOW_DAY = 3;
+}
+
+message ReadSeriesRequest {
+  string tenant_id = 1;
+  string watch_id = 2;
+  Window window = 3;
+}
+
+message Point {
+  google.protobuf.Timestamp start = 1;
+  int64 count = 2;
+}
+
+message ReadSeriesResponse {
+  repeated Point points = 1;
+}

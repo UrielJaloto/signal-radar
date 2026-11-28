@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package radar.query.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service SignalQueryService {
+  rpc Search(SearchRequest) returns (SearchResponse);
+  rpc Summarize(SummarizeRequest) returns (SummarizeResponse);
+}
+
+enum Sentiment {
+  SENTIMENT_UNSPECIFIED = 0;
+  SENTIMENT_POSITIVE = 1;
+  SENTIMENT_NEUTRAL = 2;
+  SENTIMENT_NEGATIVE = 3;
+}
+
+message SignalFilters {
+  string watch_id = 1;
+  string source = 2;
+  string topic = 3;
+  Sentiment sentiment = 4;
+  bool is_job_posting_only = 5;
+}
+
+message SearchRequest {
+  string tenant_id = 1;
+  string query = 2;
+  SignalFilters filters = 3;
+  google.protobuf.Timestamp from = 4;
+  google.protobuf.Timestamp to = 5;
+  string cursor = 6;
+  int32 limit = 7;
+}
+
+message Signal {
+  string id = 1;
+  string source = 2;
+  string url = 3;
+  string text = 4;
+  string language = 5;
+  Sentiment sentiment = 6;
+  repeated string topics = 7;
+  bool is_job_posting = 8;
+  google.protobuf.Timestamp published_at = 9;
+}
+
+message SearchResponse {
+  repeated Signal signals = 1;
+  string next_cursor = 2;
+}
+
+message SummarizeRequest {
+  string tenant_id = 1;
+  string watch_id = 2;
+  google.protobuf.Timestamp from = 3;
+  google.protobuf.Timestamp to = 4;
+}
+
+message TopicCount {
+  string topic = 1;
+  int64 count = 2;
+}
+
+message SummarizeResponse {
+  map<string, int64> by_source = 1;
+  map<string, int64> by_sentiment = 2;
+  repeated TopicCount top_topics = 3;
+}

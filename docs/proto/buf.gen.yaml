@@ -9,3 +9,7 @@ plugins:
     out: internal/contract
     opt:
       - paths=source_relative
+  - remote: buf.build/grpc/go:v1.6.2
+    out: internal/contract
+    opt:
+      - paths=source_relative
