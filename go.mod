@@ -2,6 +2,8 @@ module github.com/UrielJaloto/signal-radar
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	github.com/prometheus/client_golang v1.25.0
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
