@@ -542,3 +542,9 @@ func TestFormatDuration_SubSecond(t *testing.T) {
 		t.Fatalf("text = %s", text)
 	}
 }
+
+func TestLoadAPISettings_BurstEqualToRate(t *testing.T) {
+	if _, err := loadAPI(map[string]string{"RADAR_RATE_LIMIT_RPS": "40", "RADAR_RATE_LIMIT_BURST": "40"}); err != nil {
+		t.Fatalf("error = %v", err)
+	}
+}
