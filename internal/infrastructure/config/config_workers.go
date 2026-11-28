@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	defaultSources       = "bluesky,hackernews,github,feed"
-	defaultJetstreamURLs = "wss://jetstream.us-east.bsky.network/subscribe,wss://jetstream.us-west.bsky.network/subscribe,wss://jetstream2.us-east.bsky.network/subscribe"
+	defaultJetstreamIdleTimeout = 30 * time.Second
+	defaultSources              = "bluesky,hackernews,github,feed"
+	defaultJetstreamURLs        = "wss://jetstream.us-east.bsky.network/subscribe,wss://jetstream.us-west.bsky.network/subscribe,wss://jetstream2.us-east.bsky.network/subscribe"
 )
 
 var knownSources = []string{"bluesky", "hackernews", "github", "feed"}
@@ -201,7 +202,7 @@ func readSourceSettings(reader *Reader) SourceSettings {
 	return SourceSettings{
 		Sources:                sources,
 		JetstreamURLs:          readURLList(reader, "RADAR_JETSTREAM_URLS", defaultJetstreamURLs, "wss"),
-		JetstreamIdleTimeout:   reader.ReadDuration("RADAR_JETSTREAM_IDLE_TIMEOUT", DurationRule{Fallback: 30 * time.Second, Minimum: 5 * time.Second, Maximum: 5 * time.Minute}),
+		JetstreamIdleTimeout:   reader.ReadDuration("RADAR_JETSTREAM_IDLE_TIMEOUT", DurationRule{Fallback: defaultJetstreamIdleTimeout, Minimum: 5 * time.Second, Maximum: 5 * time.Minute}),
 		HackerNewsBaseURL:      formatURL(reader.ReadURL("RADAR_HACKERNEWS_BASE_URL", "https://hacker-news.firebaseio.com/v0", "http", "https")),
 		HackerNewsPollInterval: reader.ReadDuration("RADAR_HACKERNEWS_POLL_INTERVAL", DurationRule{Fallback: 15 * time.Second, Minimum: 5 * time.Second, Maximum: 5 * time.Minute}),
 		GitHubBaseURL:          formatURL(reader.ReadURL("RADAR_GITHUB_BASE_URL", "https://api.github.com", "http", "https")),
