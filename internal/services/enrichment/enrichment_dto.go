@@ -43,6 +43,7 @@ type ClassificationResponse struct {
 	Language     string
 	Classifier   string
 	ClassifiedAt time.Time
+	Attempts     int
 }
 
 type Claim struct {
