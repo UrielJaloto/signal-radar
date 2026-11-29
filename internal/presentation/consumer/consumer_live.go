@@ -75,7 +75,7 @@ func (r *TailReader) Run(ctx context.Context) error {
 
 func (r *TailReader) deliver(records []Record) {
 	for _, record := range records {
-		if !r.recent.remember(string(record.Key)) {
+		if !r.recent.rememberKey(string(record.Key)) {
 			continue
 		}
 		event, err := buildLiveEvent(record)
@@ -105,7 +105,7 @@ func newRecentKeys(capacity int) *recentKeys {
 	return &recentKeys{order: make([]string, 0, capacity), present: make(map[string]struct{}, capacity), capacity: capacity}
 }
 
-func (k *recentKeys) remember(key string) bool {
+func (k *recentKeys) rememberKey(key string) bool {
 	if _, isPresent := k.present[key]; isPresent {
 		return false
 	}

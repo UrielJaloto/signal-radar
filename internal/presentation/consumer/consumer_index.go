@@ -23,7 +23,7 @@ func NewIndexHandler(store SignalStore, skips SkipRecorder) *IndexHandler {
 func (h *IndexHandler) HandleBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	signals := decodeCounting(records, h.skips, decodeEnrichedSignal)
 	if len(signals) == 0 {
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}
 	_, err := h.store.StoreBatch(ctx, signals)
 	return settleWhole(records, err)

@@ -59,10 +59,10 @@ func NewRouter(dependencies RouterDependencies) http.Handler {
 }
 
 func (r *router) handleResource(pattern string, handler http.HandlerFunc) {
-	r.serveMux.Handle(pattern, r.dependencies.WrapRoute(pattern, r.protect(pattern, handler)))
+	r.serveMux.Handle(pattern, r.dependencies.WrapRoute(pattern, r.protectRoute(pattern, handler)))
 }
 
-func (r *router) protect(pattern string, handler http.Handler) http.Handler {
+func (r *router) protectRoute(pattern string, handler http.Handler) http.Handler {
 	return r.authenticate(r.recordKeyUse(r.limitByPrincipal(r.replayIdempotent(pattern, handler))))
 }
 

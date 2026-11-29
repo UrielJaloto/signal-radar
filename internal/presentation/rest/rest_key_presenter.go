@@ -22,7 +22,7 @@ type issuedKeyResponse struct {
 
 func toKeyResponse(output access.KeyOutput) keyResponse {
 	return keyResponse{
-		ID: output.ID, Name: output.Name, Scopes: nonNilStrings(output.Scopes), CreatedAt: output.CreatedAt,
+		ID: output.ID, Name: output.Name, Scopes: ensureStrings(output.Scopes), CreatedAt: output.CreatedAt,
 		LastUsedAt: formatOptionalTime(output.LastUsedAt), RevokedAt: formatOptionalTime(output.RevokedAt),
 	}
 }

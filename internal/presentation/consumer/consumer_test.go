@@ -107,15 +107,19 @@ func (c *fakeGroupClient) poll(context.Context) []Record {
 	return next
 }
 
-func (c *fakeGroupClient) commit(_ context.Context, offsets map[int32]int64) error {
+func (c *fakeGroupClient) commitOffsets(_ context.Context, offsets map[int32]int64) error {
 	c.commits = append(c.commits, offsets)
 	return c.commitErr
 }
 
-func (c *fakeGroupClient) pause(partitions []int32)       { c.paused = append(c.paused, partitions) }
-func (c *fakeGroupClient) rewind(offsets map[int32]int64) { c.rewound = append(c.rewound, offsets) }
-func (c *fakeGroupClient) resume(partitions []int32)      { c.resumed = append(c.resumed, partitions) }
-func (c *fakeGroupClient) allowRebalance()                { c.rebalance++ }
+func (c *fakeGroupClient) pause(partitions []int32) { c.paused = append(c.paused, partitions) }
+func (c *fakeGroupClient) rewindOffsets(offsets map[int32]int64) {
+	c.rewound = append(c.rewound, offsets)
+}
+func (c *fakeGroupClient) resumePartitions(partitions []int32) {
+	c.resumed = append(c.resumed, partitions)
+}
+func (c *fakeGroupClient) allowRebalance() { c.rebalance++ }
 func (c *fakeGroupClient) measureLag(context.Context) map[int32]int64 {
 	return map[int32]int64{0: 7}
 }
@@ -177,10 +181,10 @@ func TestGroupReader_Run_BackoffOnFakeClock(t *testing.T) {
 		if call <= 2 {
 			return BatchResult{PausedPartitions: []int32{0}}, nil
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}}
 	rig := newReaderRig(handler, batch, batch, batch)
-	if err := rig.reader.runWith(rig.ctx, rig.client); err != nil {
+	if err := rig.reader.consumeFrom(rig.ctx, rig.client); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	if !reflect.DeepEqual(rig.clock.waits, []time.Duration{time.Second, 2 * time.Second}) {
@@ -201,10 +205,10 @@ func TestGroupReader_Run_SkipsPoisonAfterRetries(t *testing.T) {
 				return BatchResult{}, errPlain
 			}
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}}
 	rig := newReaderRig(handler, records(0, 0, 1, 2))
-	_ = rig.reader.runWith(rig.ctx, rig.client)
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if len(rig.clock.waits) != plainRetries || rig.clock.waits[4] != 5*time.Second || len(handler.calls) != 1+plainRetries+3+1 {
 		t.Fatalf("waits %v calls %d", rig.clock.waits, len(handler.calls))
 	}
@@ -221,10 +225,10 @@ func TestGroupReader_Run_PausesDuringRecordByRecordPass(t *testing.T) {
 		if records[0].Partition == 1 && records[0].Offset == 1 {
 			return BatchResult{PausedPartitions: []int32{1}}, nil
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}}
 	rig := newReaderRig(handler, append(records(1, 0, 1, 2), records(0, 3)...))
-	_ = rig.reader.runWith(rig.ctx, rig.client)
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if !reflect.DeepEqual(rig.client.paused, [][]int32{{1}}) || rig.client.rewound[0][1] != 1 || rig.client.commits[0][1] != 1 || rig.client.commits[0][0] != 4 || rig.skips.count() != 0 {
 		t.Fatalf("paused %v rewound %v commits %v", rig.client.paused, rig.client.rewound, rig.client.commits)
 	}
@@ -235,12 +239,12 @@ func TestGroupReader_Run_IdleLagGateAndCancel(t *testing.T) {
 	rig := newReaderRig(handler, nil)
 	rig.clock.ticks <- time.Time{}
 	rig.reader.settings.Gate = fakeGate{}
-	_ = rig.reader.runWith(rig.ctx, rig.client)
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if len(handler.calls) < 1 || handler.calls[0] != nil || rig.lag.recorded[0] != 7 || len(rig.client.commits) != 0 {
 		t.Fatalf("calls %v lag %v", handler.calls, rig.lag.recorded)
 	}
 	rig.reader.settings.Gate = fakeGate{err: context.Canceled}
-	if err := rig.reader.runWith(context.Background(), rig.client); !errors.Is(err, context.Canceled) {
+	if err := rig.reader.consumeFrom(context.Background(), rig.client); !errors.Is(err, context.Canceled) {
 		t.Fatalf("gate error = %v", err)
 	}
 }
@@ -252,17 +256,17 @@ func TestGroupReader_Run_StopsRetryingWhenCanceled(t *testing.T) {
 		rig.client.cancel()
 		return BatchResult{}, errPlain
 	}
-	_ = rig.reader.runWith(rig.ctx, rig.client)
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if len(handler.calls) != 1 || len(rig.client.commits) != 0 || rig.skips.count() != 0 {
 		t.Fatalf("calls %d commits %v", len(handler.calls), rig.client.commits)
 	}
 }
 
 func TestGroupReader_Run_LogsCommitFailure(t *testing.T) {
-	handler := &scriptedHandler{respond: func(_ int, records []Record) (BatchResult, error) { return commitAll(records), nil }}
+	handler := &scriptedHandler{respond: func(_ int, records []Record) (BatchResult, error) { return commitEveryOffset(records), nil }}
 	rig := newReaderRig(handler, records(0, 0))
 	rig.client.commitErr = errPlain
-	_ = rig.reader.runWith(rig.ctx, rig.client)
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if !strings.Contains(rig.logs.String(), "committing offsets failed") {
 		t.Fatalf("logs = %s", rig.logs.String())
 	}
@@ -341,7 +345,7 @@ func runState(t *testing.T, client *fakeStateClient) ([]Record, *StateReader) {
 	client.cancel = cancel
 	var applied []Record
 	reader := NewStateReader(StateSettings{Topic: "catalog.watches"}, func(_ context.Context, records []Record) { applied = append(applied, records...) })
-	if err := reader.runWith(ctx, client); err != nil {
+	if err := reader.followFrom(ctx, client); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	return applied, reader
@@ -375,12 +379,12 @@ func TestStateReader_Run_CaughtUpAndErrors(t *testing.T) {
 	if err := reader.WaitUntilCaughtUp(waiting); !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait before catching up = %v", err)
 	}
-	_ = reader.runWith(ctx, client)
+	_ = reader.followFrom(ctx, client)
 	if err := reader.WaitUntilCaughtUp(context.Background()); err != nil {
 		t.Fatalf("caught up after idle poll: %v", err)
 	}
 	failing := &fakeStateClient{err: errPlain}
-	if err := NewStateReader(StateSettings{Topic: "catalog.watches"}, nil).runWith(context.Background(), failing); !errors.Is(err, errPlain) {
+	if err := NewStateReader(StateSettings{Topic: "catalog.watches"}, nil).followFrom(context.Background(), failing); !errors.Is(err, errPlain) {
 		t.Fatalf("listing error = %v", err)
 	}
 }
@@ -695,11 +699,11 @@ func TestTailReader_RemovesTenantID(t *testing.T) {
 func TestRecentKeys_EvictsOldest(t *testing.T) {
 	recent := newRecentKeys(2)
 	for _, key := range []string{"a", "b", "c"} {
-		if !recent.remember(key) {
+		if !recent.rememberKey(key) {
 			t.Fatalf("%s seen too early", key)
 		}
 	}
-	if !recent.remember("a") || recent.remember("c") {
+	if !recent.rememberKey("a") || recent.rememberKey("c") {
 		t.Fatal("eviction order wrong")
 	}
 }

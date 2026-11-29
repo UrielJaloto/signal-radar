@@ -19,12 +19,12 @@ type watchResponse struct {
 
 func toWatchResponse(output catalog.WatchOutput) watchResponse {
 	return watchResponse{
-		ID: output.ID, Name: output.Name, Query: output.Query, Sources: nonNilStrings(output.Sources), Languages: nonNilStrings(output.Languages),
+		ID: output.ID, Name: output.Name, Query: output.Query, Sources: ensureStrings(output.Sources), Languages: ensureStrings(output.Languages),
 		IsEnabled: output.IsEnabled, CreatedAt: output.CreatedAt, UpdatedAt: output.UpdatedAt,
 	}
 }
 
-func nonNilStrings(values []string) []string {
+func ensureStrings(values []string) []string {
 	if values == nil {
 		return []string{}
 	}

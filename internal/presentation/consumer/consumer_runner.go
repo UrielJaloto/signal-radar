@@ -47,10 +47,10 @@ type GroupReader struct {
 
 type groupClient interface {
 	poll(ctx context.Context) []Record
-	commit(ctx context.Context, offsets map[int32]int64) error
+	commitOffsets(ctx context.Context, offsets map[int32]int64) error
 	pause(partitions []int32)
-	rewind(offsets map[int32]int64)
-	resume(partitions []int32)
+	rewindOffsets(offsets map[int32]int64)
+	resumePartitions(partitions []int32)
 	allowRebalance()
 	measureLag(ctx context.Context) map[int32]int64
 }
@@ -74,15 +74,15 @@ func NewGroupReader(settings GroupSettings, handler BatchHandler, observers Read
 }
 
 func (r *GroupReader) Run(ctx context.Context) error {
-	client, err := r.connect()
+	client, err := r.connectClient()
 	if err != nil {
 		return err
 	}
 	defer client.client.Close()
-	return r.runWith(ctx, client)
+	return r.consumeFrom(ctx, client)
 }
 
-func (r *GroupReader) connect() (*franzGroupClient, error) {
+func (r *GroupReader) connectClient() (*franzGroupClient, error) {
 	options, err := buildClientOptions(r.settings.Client)
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func (r *GroupReader) revoke(_ context.Context, _ *kgo.Client, revoked map[strin
 	}
 }
 
-func (r *GroupReader) runWith(ctx context.Context, client groupClient) error {
+func (r *GroupReader) consumeFrom(ctx context.Context, client groupClient) error {
 	if r.settings.Gate != nil {
 		if err := r.settings.Gate.WaitUntilCaughtUp(ctx); err != nil {
 			return fmt.Errorf("waiting for %s gate: %w", r.settings.Topic, err)
@@ -133,7 +133,7 @@ func (g *groupRun) observe(ctx context.Context, lagTicks <-chan time.Time) {
 	}
 	select {
 	case <-g.resume:
-		g.client.resume(g.paused)
+		g.client.resumePartitions(g.paused)
 		g.paused, g.resume = nil, nil
 	default:
 	}
@@ -144,7 +144,7 @@ func (g *groupRun) processBatch(ctx context.Context, records []Record) {
 	if len(records) > 0 {
 		batchContext = g.reader.observers.Tracer.ExtractHeaders(ctx, records[0].Headers)
 	}
-	result, err := g.handleWithRetries(batchContext, records)
+	result, err := g.retryBatch(batchContext, records)
 	if err != nil && ctx.Err() != nil {
 		return
 	}
@@ -153,10 +153,10 @@ func (g *groupRun) processBatch(ctx context.Context, records []Record) {
 	}
 	commitContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
 	defer cancel()
-	g.apply(commitContext, records, result)
+	g.applyResult(commitContext, records, result)
 }
 
-func (g *groupRun) handleWithRetries(ctx context.Context, records []Record) (BatchResult, error) {
+func (g *groupRun) retryBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	result, err := g.reader.handler.HandleBatch(ctx, records)
 	for attempt := 1; err != nil && attempt <= plainRetries && g.wait(ctx, attempt); attempt++ {
 		result, err = g.reader.handler.HandleBatch(ctx, records)
@@ -199,9 +199,9 @@ func (g *groupRun) skip(ctx context.Context, record Record, err error) {
 		"topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err)
 }
 
-func (g *groupRun) apply(ctx context.Context, records []Record, result BatchResult) {
+func (g *groupRun) applyResult(ctx context.Context, records []Record, result BatchResult) {
 	if len(result.CommitOffsets) > 0 {
-		if err := g.client.commit(ctx, result.CommitOffsets); err != nil {
+		if err := g.client.commitOffsets(ctx, result.CommitOffsets); err != nil {
 			g.reader.observers.Logger.WarnContext(ctx, "committing offsets failed", "topic", g.reader.settings.Topic, "error", err)
 		}
 	}
@@ -223,7 +223,7 @@ func (g *groupRun) pause(records []Record, result BatchResult) {
 		}
 	}
 	g.client.pause(result.PausedPartitions)
-	g.client.rewind(rewind)
+	g.client.rewindOffsets(rewind)
 	g.failures++
 	g.resume = g.reader.clock.After(g.reader.settings.Backoff(g.failures))
 }
@@ -247,7 +247,7 @@ func (c *franzGroupClient) poll(ctx context.Context) []Record {
 	return collectRecords(c.client.PollRecords(pollContext, maximumPollRecords))
 }
 
-func (c *franzGroupClient) commit(ctx context.Context, offsets map[int32]int64) error {
+func (c *franzGroupClient) commitOffsets(ctx context.Context, offsets map[int32]int64) error {
 	var commitError error
 	c.client.CommitOffsetsSync(ctx, c.buildOffsets(offsets), func(_ *kgo.Client, _ *kmsg.OffsetCommitRequest, _ *kmsg.OffsetCommitResponse, err error) {
 		commitError = err
@@ -259,11 +259,11 @@ func (c *franzGroupClient) pause(partitions []int32) {
 	c.client.PauseFetchPartitions(map[string][]int32{c.topic: partitions})
 }
 
-func (c *franzGroupClient) rewind(offsets map[int32]int64) {
+func (c *franzGroupClient) rewindOffsets(offsets map[int32]int64) {
 	c.client.SetOffsets(c.buildOffsets(offsets))
 }
 
-func (c *franzGroupClient) resume(partitions []int32) {
+func (c *franzGroupClient) resumePartitions(partitions []int32) {
 	c.client.ResumeFetchPartitions(map[string][]int32{c.topic: partitions})
 }
 

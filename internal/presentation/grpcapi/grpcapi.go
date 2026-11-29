@@ -51,18 +51,18 @@ func NewServer(tlsConfig *tls.Config, logger *slog.Logger, options ...grpc.Serve
 }
 
 func logCall(logger *slog.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	return func(ctx context.Context, request any, information *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		response, err := handler(ctx, request)
-		logger.InfoContext(ctx, "grpc call served", "method", info.FullMethod, "code", status.Code(err).String())
+		logger.InfoContext(ctx, "grpc call served", "method", information.FullMethod, "code", status.Code(err).String())
 		return response, err
 	}
 }
 
 func recoverPanic(logger *slog.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (response any, err error) {
+	return func(ctx context.Context, request any, information *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (response any, err error) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				logger.ErrorContext(ctx, "grpc handler panicked", "method", info.FullMethod, "panic", recovered)
+				logger.ErrorContext(ctx, "grpc handler panicked", "method", information.FullMethod, "panic", recovered)
 				response, err = nil, status.Error(codes.Internal, internalMessage)
 			}
 		}()

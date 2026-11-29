@@ -51,7 +51,7 @@ func (r *StateReader) Run(ctx context.Context) error {
 		return fmt.Errorf("creating kafka state client for %s: %w", r.settings.Topic, err)
 	}
 	defer client.Close()
-	return r.runWith(ctx, &franzStateClient{client: client, topic: r.settings.Topic})
+	return r.followFrom(ctx, &franzStateClient{client: client, topic: r.settings.Topic})
 }
 
 func (r *StateReader) WaitUntilCaughtUp(ctx context.Context) error {
@@ -63,7 +63,7 @@ func (r *StateReader) WaitUntilCaughtUp(ctx context.Context) error {
 	}
 }
 
-func (r *StateReader) runWith(ctx context.Context, client stateClient) error {
+func (r *StateReader) followFrom(ctx context.Context, client stateClient) error {
 	pending, err := client.listPending(ctx)
 	if err != nil {
 		return fmt.Errorf("listing %s offsets: %w", r.settings.Topic, err)

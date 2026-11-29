@@ -47,7 +47,7 @@ func NewRuleChangeDecoder(decrypter SecretDecrypter) RuleChangeDecoder {
 func (h *AlertHandler) HandleBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	signals := decodeCounting(records, h.skips, decodeAlertSignal)
 	if len(signals) == 0 {
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}
 	_, err := h.evaluator.EvaluateBatch(ctx, signals)
 	return settleWhole(records, err)
@@ -56,7 +56,7 @@ func (h *AlertHandler) HandleBatch(ctx context.Context, records []Record) (Batch
 func (h *SpikeHandler) HandleBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	spikes := decodeCounting(records, h.skips, decodeSpike)
 	if len(spikes) == 0 {
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}
 	_, err := h.evaluator.EvaluateSpikes(ctx, spikes)
 	return settleWhole(records, err)

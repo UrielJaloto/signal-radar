@@ -134,7 +134,7 @@ func isPausing(err error) bool {
 	return errors.As(err, &outage) && outage.Unavailable()
 }
 
-func commitAll(records []Record) BatchResult {
+func commitEveryOffset(records []Record) BatchResult {
 	offsets := map[int32]int64{}
 	for _, record := range records {
 		offsets[record.Partition] = max(offsets[record.Partition], record.Offset+1)
@@ -155,7 +155,7 @@ func listPartitions(records []Record) []int32 {
 func settleWhole(records []Record, err error) (BatchResult, error) {
 	switch {
 	case err == nil:
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	case isPausing(err):
 		return BatchResult{PausedPartitions: listPartitions(records)}, nil
 	}

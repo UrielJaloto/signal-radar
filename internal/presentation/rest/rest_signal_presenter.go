@@ -51,7 +51,7 @@ type deliveryResponse struct {
 func toSignalResponse(view insight.SignalView) signalResponse {
 	return signalResponse{
 		ID: view.ID, Source: view.Source, URL: view.URL, Text: view.Text, Language: view.Language, Sentiment: view.Sentiment,
-		Topics: nonNilStrings(view.Topics), IsJobPosting: view.IsJobPosting, PublishedAt: view.PublishedAt,
+		Topics: ensureStrings(view.Topics), IsJobPosting: view.IsJobPosting, PublishedAt: view.PublishedAt,
 	}
 }
 
@@ -59,10 +59,10 @@ func toSummaryResponse(summary insight.SummaryResult) summaryResponse {
 	topics := convertItems(summary.TopTopics, func(count insight.TopicCount) topicCountResponse {
 		return topicCountResponse{Topic: count.Topic, Count: count.Count}
 	})
-	return summaryResponse{BySource: nonNilCounts(summary.BySource), BySentiment: nonNilCounts(summary.BySentiment), TopTopics: topics}
+	return summaryResponse{BySource: ensureCounts(summary.BySource), BySentiment: ensureCounts(summary.BySentiment), TopTopics: topics}
 }
 
-func nonNilCounts(counts map[string]int64) map[string]int64 {
+func ensureCounts(counts map[string]int64) map[string]int64 {
 	if counts == nil {
 		return map[string]int64{}
 	}

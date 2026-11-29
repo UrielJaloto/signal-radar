@@ -72,9 +72,9 @@ func (f *fakeBackends) ListDeliveries(_ context.Context, input deliverylog.ListI
 }
 
 type grpcRig struct {
-	backends *fakeBackends
-	logs     *bytes.Buffer
-	conn     *grpc.ClientConn
+	backends   *fakeBackends
+	logs       *bytes.Buffer
+	connection *grpc.ClientConn
 }
 
 func newGRPCRig(t *testing.T) *grpcRig {
@@ -87,14 +87,14 @@ func newGRPCRig(t *testing.T) *grpcRig {
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufnet",
+	connection, err := grpc.NewClient("passthrough:///bufnet",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatalf("client: %v", err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	rig.conn = conn
+	t.Cleanup(func() { _ = connection.Close() })
+	rig.connection = connection
 	return rig
 }
 
@@ -107,7 +107,7 @@ func callContext(t *testing.T) context.Context {
 
 func TestQueryServer_Search_Cases(t *testing.T) {
 	rig := newGRPCRig(t)
-	client := queryv1.NewSignalQueryServiceClient(rig.conn)
+	client := queryv1.NewSignalQueryServiceClient(rig.connection)
 	request := &queryv1.SearchRequest{
 		TenantId: "t-1", Query: "golang", Cursor: "c1", Limit: 5, From: encodeTimestamp(testInstant),
 		Filters: &queryv1.SignalFilters{WatchId: "w-1", Source: "bluesky", Topic: "go", Sentiment: queryv1.Sentiment_SENTIMENT_POSITIVE, IsJobPostingOnly: true},
@@ -133,7 +133,7 @@ func TestQueryServer_Search_Cases(t *testing.T) {
 func TestQueryServer_Search_DependencyUnavailable(t *testing.T) {
 	rig := newGRPCRig(t)
 	rig.backends.failure = fmt.Errorf("searching: %w", outageError{})
-	_, err := queryv1.NewSignalQueryServiceClient(rig.conn).Search(callContext(t), &queryv1.SearchRequest{TenantId: "t-1"})
+	_, err := queryv1.NewSignalQueryServiceClient(rig.connection).Search(callContext(t), &queryv1.SearchRequest{TenantId: "t-1"})
 	if status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), "store down") {
 		t.Fatalf("outage = %v", err)
 	}
@@ -141,7 +141,7 @@ func TestQueryServer_Search_DependencyUnavailable(t *testing.T) {
 
 func TestQueryServer_Summarize(t *testing.T) {
 	rig := newGRPCRig(t)
-	client := queryv1.NewSignalQueryServiceClient(rig.conn)
+	client := queryv1.NewSignalQueryServiceClient(rig.connection)
 	response, err := client.Summarize(callContext(t), &queryv1.SummarizeRequest{TenantId: "t-1", WatchId: "w-1", To: encodeTimestamp(testInstant)})
 	if err != nil || rig.backends.summarized != (indexing.SummaryInput{TenantID: "t-1", WatchID: "w-1", To: testInstant}) {
 		t.Fatalf("err %v, input %+v", err, rig.backends.summarized)
@@ -157,7 +157,7 @@ func TestQueryServer_Summarize(t *testing.T) {
 
 func TestTrendServer_ReadSeries_InvalidWindow(t *testing.T) {
 	rig := newGRPCRig(t)
-	client := trendv1.NewTrendServiceClient(rig.conn)
+	client := trendv1.NewTrendServiceClient(rig.connection)
 	response, err := client.ReadSeries(callContext(t), &trendv1.ReadSeriesRequest{TenantId: "t-1", WatchId: "w-1", Window: trendv1.Window_WINDOW_SIX_HOURS})
 	if err != nil || rig.backends.series.Window != trend.WindowSixHours || response.GetPoints()[0].GetCount() != 4 {
 		t.Fatalf("err %v, input %+v, response %v", err, rig.backends.series, response)
@@ -170,7 +170,7 @@ func TestTrendServer_ReadSeries_InvalidWindow(t *testing.T) {
 
 func TestDeliveryServer_ListDeliveries(t *testing.T) {
 	rig := newGRPCRig(t)
-	client := deliveryv1.NewDeliveryServiceClient(rig.conn)
+	client := deliveryv1.NewDeliveryServiceClient(rig.connection)
 	response, err := client.ListDeliveries(callContext(t), &deliveryv1.ListDeliveriesRequest{TenantId: "t-1", RuleId: "r-1", Cursor: "c", Limit: 3})
 	if err != nil || rig.backends.listed != (deliverylog.ListInput{TenantID: "t-1", RuleID: "r-1", Cursor: "c", Limit: 3}) {
 		t.Fatalf("err %v, input %+v", err, rig.backends.listed)
@@ -187,7 +187,7 @@ func TestDeliveryServer_ListDeliveries(t *testing.T) {
 
 func TestNewServer_RecoversPanic(t *testing.T) {
 	rig := newGRPCRig(t)
-	client := queryv1.NewSignalQueryServiceClient(rig.conn)
+	client := queryv1.NewSignalQueryServiceClient(rig.connection)
 	rig.backends.isPanicky = true
 	if _, err := client.Search(callContext(t), &queryv1.SearchRequest{TenantId: "t-1"}); status.Code(err) != codes.Internal {
 		t.Fatalf("panic = %v", err)
@@ -196,7 +196,7 @@ func TestNewServer_RecoversPanic(t *testing.T) {
 	if _, err := client.Search(callContext(t), &queryv1.SearchRequest{TenantId: "t-1"}); err != nil {
 		t.Fatalf("server not alive: %v", err)
 	}
-	health, err := healthv1.NewHealthClient(rig.conn).Check(callContext(t), &healthv1.HealthCheckRequest{})
+	health, err := healthv1.NewHealthClient(rig.connection).Check(callContext(t), &healthv1.HealthCheckRequest{})
 	if err != nil || health.GetStatus() != healthv1.HealthCheckResponse_SERVING {
 		t.Fatalf("health = %v %v", health, err)
 	}

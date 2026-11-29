@@ -245,7 +245,7 @@ func valueRecord(topic string, partition int32, value string) *kgo.Record {
 }
 
 func commitEverything(records []Record) (BatchResult, error) {
-	return commitAll(records), nil
+	return commitEveryOffset(records), nil
 }
 
 func TestGroupReader_CommitsAfterSuccess(t *testing.T) {
@@ -293,7 +293,7 @@ func TestGroupReader_PausesAndResumes(t *testing.T) {
 			pauses++
 			return BatchResult{PausedPartitions: []int32{0}}, nil
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}
 	reader, skips := newTestReader(t, topic, uniqueName("group"), handler, nil)
 	startReader(t, reader.Run)
@@ -310,7 +310,7 @@ func TestGroupReader_PausesOnlyFailedPartition(t *testing.T) {
 		if slices.ContainsFunc(records, func(record Record) bool { return record.Partition == 0 }) {
 			return BatchResult{PausedPartitions: []int32{0}}, nil
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}}
 	reader, _ := newTestReader(t, topic, group, handler, nil)
 	startReader(t, reader.Run)
@@ -333,7 +333,7 @@ func TestGroupReader_SkipsPoisonRecord(t *testing.T) {
 		if slices.ContainsFunc(records, func(record Record) bool { return string(record.Value) == "poison" }) {
 			return BatchResult{}, errPlain
 		}
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}}
 	reader, skips := newTestReader(t, topic, uniqueName("group"), handler, nil)
 	startReader(t, reader.Run)

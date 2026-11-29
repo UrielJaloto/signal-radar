@@ -28,7 +28,7 @@ func NewMatchHandler(matcher SignalMatcher, skips SkipRecorder) *MatchHandler {
 func (h *MatchHandler) HandleBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	signals := decodeCounting(records, h.skips, decodeRawSignal)
 	if len(signals) == 0 {
-		return commitAll(records), nil
+		return commitEveryOffset(records), nil
 	}
 	_, err := h.matcher.MatchBatch(ctx, signals)
 	return settleWhole(records, err)

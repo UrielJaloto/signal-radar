@@ -22,10 +22,10 @@ func NewArchiveHandler(archiver RecordArchiver) *ArchiveHandler {
 func (h *ArchiveHandler) HandleBatch(ctx context.Context, records []Record) (BatchResult, error) {
 	result := BatchResult{CommitOffsets: map[int32]int64{}}
 	if len(records) == 0 {
-		return result, h.archive(ctx, archiving.ArchiveInput{}, &result)
+		return result, h.archivePartition(ctx, archiving.ArchiveInput{}, &result)
 	}
 	for _, partition := range listPartitions(records) {
-		if err := h.archive(ctx, buildArchiveInput(records, partition), &result); err != nil {
+		if err := h.archivePartition(ctx, buildArchiveInput(records, partition), &result); err != nil {
 			return BatchResult{}, err
 		}
 	}
@@ -36,7 +36,7 @@ func (h *ArchiveHandler) RevokePartitions(partitions []int32) {
 	h.archiver.RevokePartitions(partitions)
 }
 
-func (h *ArchiveHandler) archive(ctx context.Context, input archiving.ArchiveInput, result *BatchResult) error {
+func (h *ArchiveHandler) archivePartition(ctx context.Context, input archiving.ArchiveInput, result *BatchResult) error {
 	offsets, err := h.archiver.ArchiveRecords(ctx, input)
 	if isPausing(err) {
 		if len(input.Records) > 0 {

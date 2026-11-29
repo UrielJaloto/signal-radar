@@ -88,13 +88,13 @@ func NewLiveHandler(dependencies LiveDependencies) *LiveHandler {
 }
 
 func (h *LiveHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	session, requester, isAdmitted := h.admit(writer, request)
+	session, requester, isAdmitted := h.admitRequest(writer, request)
 	if !isAdmitted {
 		return
 	}
 	subscription, err := h.dependencies.Subscriber.Subscribe(request.Context(), requester, live.SubscribeInput{WatchIDs: request.URL.Query()["watch_id"]})
 	if errors.Is(err, live.ErrTooManySubscriptions) {
-		h.refuse(writer, request)
+		h.refuseSocket(writer, request)
 		return
 	}
 	if err != nil {
@@ -102,15 +102,15 @@ func (h *LiveHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	defer h.dependencies.Subscriber.Unsubscribe(subscription)
-	conn, err := h.accept(writer, request)
+	conn, err := h.acceptSocket(writer, request)
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
-	h.stream(conn.CloseRead(request.Context()), conn, subscription, session)
+	h.streamEvents(conn.CloseRead(request.Context()), conn, subscription, session)
 }
 
-func (h *LiveHandler) admit(writer http.ResponseWriter, request *http.Request) (liveSession, actor.Actor, bool) {
+func (h *LiveHandler) admitRequest(writer http.ResponseWriter, request *http.Request) (liveSession, actor.Actor, bool) {
 	credential, isPresent := readCredential(request)
 	if !isPresent {
 		rejectUnauthenticated(writer)
@@ -142,22 +142,22 @@ func (h *LiveHandler) authenticate(ctx context.Context, credential liveCredentia
 	return session.Principal, err
 }
 
-func (h *LiveHandler) accept(writer http.ResponseWriter, request *http.Request) (*websocket.Conn, error) {
+func (h *LiveHandler) acceptSocket(writer http.ResponseWriter, request *http.Request) (*websocket.Conn, error) {
 	controller := http.NewResponseController(writer)
 	_ = controller.SetReadDeadline(time.Time{})
 	_ = controller.SetWriteDeadline(time.Time{})
 	return websocket.Accept(writer, request, &websocket.AcceptOptions{OriginPatterns: []string{h.dependencies.Settings.PublicHost}})
 }
 
-func (h *LiveHandler) refuse(writer http.ResponseWriter, request *http.Request) {
-	conn, err := h.accept(writer, request)
+func (h *LiveHandler) refuseSocket(writer http.ResponseWriter, request *http.Request) {
+	conn, err := h.acceptSocket(writer, request)
 	if err != nil {
 		return
 	}
 	_ = conn.Close(websocket.StatusTryAgainLater, "too many live connections")
 }
 
-func (h *LiveHandler) stream(ctx context.Context, conn *websocket.Conn, subscription live.Subscription, session liveSession) {
+func (h *LiveHandler) streamEvents(ctx context.Context, conn *websocket.Conn, subscription live.Subscription, session liveSession) {
 	pings, stopPings := h.dependencies.Tickers.NewTicker(h.dependencies.Settings.PingInterval)
 	defer stopPings()
 	checks, stopChecks := h.dependencies.Tickers.NewTicker(h.dependencies.Settings.ReauthorizeInterval)
@@ -168,34 +168,34 @@ func (h *LiveHandler) stream(ctx context.Context, conn *websocket.Conn, subscrip
 			_ = conn.Close(status, reason)
 			return
 		}
-		if err := current.next(ctx); err != nil {
+		if err := current.forwardNext(ctx); err != nil {
 			return
 		}
 	}
 }
 
-func (s *liveStream) next(ctx context.Context) error {
+func (s *liveStream) forwardNext(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.subscription.Done():
 		return nil
 	case payload := <-s.subscription.Events():
-		return s.send(ctx, func(bounded context.Context) error { return s.conn.Write(bounded, websocket.MessageText, payload) })
+		return s.sendFrame(ctx, func(bounded context.Context) error { return s.conn.Write(bounded, websocket.MessageText, payload) })
 	case <-s.pings:
-		return s.send(ctx, s.conn.Ping)
+		return s.sendFrame(ctx, s.conn.Ping)
 	case <-s.checks:
-		return s.reauthorize(ctx)
+		return s.reauthorizeCredential(ctx)
 	}
 }
 
-func (s *liveStream) send(ctx context.Context, write func(context.Context) error) error {
+func (s *liveStream) sendFrame(ctx context.Context, write func(context.Context) error) error {
 	bounded, cancel := context.WithTimeout(ctx, s.handler.dependencies.Settings.WriteTimeout)
 	defer cancel()
 	return write(bounded)
 }
 
-func (s *liveStream) reauthorize(ctx context.Context) error {
+func (s *liveStream) reauthorizeCredential(ctx context.Context) error {
 	if s.handler.isStillAuthorized(ctx, s.session) {
 		return nil
 	}
