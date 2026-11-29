@@ -159,7 +159,21 @@ func createTopic(t *testing.T, partitions int32, isCompacted bool) string {
 		t.Fatalf("kafka is down, run docker compose -f env/compose.yaml up -d --wait kafka: %v", err)
 	}
 	t.Cleanup(func() { _, _ = admin.DeleteTopics(context.Background(), topic) })
+	waitFor(t, func() bool { return hasLeaders(ctx, admin, topic, partitions) })
 	return topic
+}
+
+func hasLeaders(ctx context.Context, admin *kadm.Client, topic string, partitions int32) bool {
+	details, err := admin.ListTopics(ctx, topic)
+	if err != nil || details[topic].Err != nil || int32(len(details[topic].Partitions)) != partitions {
+		return false
+	}
+	for _, partition := range details[topic].Partitions {
+		if partition.Leader < 0 || partition.Err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func produce(t *testing.T, records ...*kgo.Record) {
