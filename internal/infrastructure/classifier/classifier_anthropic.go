@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	anthropicVersion   = "2023-06-01"
-	anthropicMaxTokens = 400
-	classificationTool = "record_classification"
+	anthropicVersion       = "2023-06-01"
+	anthropicMaximumTokens = 400
+	classificationTool     = "record_classification"
 )
 
 type AnthropicClient struct {
@@ -26,12 +26,12 @@ type anthropicTool struct {
 }
 
 type anthropicRequest struct {
-	Model      string            `json:"model"`
-	MaxTokens  int               `json:"max_tokens"`
-	System     string            `json:"system"`
-	Messages   []openAIMessage   `json:"messages"`
-	Tools      []anthropicTool   `json:"tools"`
-	ToolChoice map[string]string `json:"tool_choice"`
+	Model         string            `json:"model"`
+	MaximumTokens int               `json:"max_tokens"`
+	System        string            `json:"system"`
+	Messages      []openAIMessage   `json:"messages"`
+	Tools         []anthropicTool   `json:"tools"`
+	ToolChoice    map[string]string `json:"tool_choice"`
 }
 
 type anthropicResponse struct {
@@ -44,7 +44,7 @@ type anthropicResponse struct {
 
 func (c AnthropicClient) Classify(ctx context.Context, request enrichment.ClassificationRequest) (enrichment.ClassificationResponse, error) {
 	payload := anthropicRequest{
-		Model: c.settings.Model, MaxTokens: anthropicMaxTokens, System: systemPrompt,
+		Model: c.settings.Model, MaximumTokens: anthropicMaximumTokens, System: systemPrompt,
 		Messages:   []openAIMessage{{Role: "user", Content: buildUserContent(request)}},
 		Tools:      []anthropicTool{{Name: classificationTool, Description: "Record the classification of the post.", InputSchema: classificationSchema}},
 		ToolChoice: map[string]string{"type": "tool", "name": classificationTool},
@@ -52,7 +52,7 @@ func (c AnthropicClient) Classify(ctx context.Context, request enrichment.Classi
 	headers := http.Header{}
 	headers.Set("x-api-key", c.settings.APIKey)
 	headers.Set("anthropic-version", anthropicVersion)
-	answer, err := postJSON(ctx, c.settings.Client, c.settings.URL+"/messages", headers, payload)
+	answer, err := c.settings.postJSON(ctx, "/messages", headers, payload)
 	if err != nil {
 		return enrichment.ClassificationResponse{}, err
 	}

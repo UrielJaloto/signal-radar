@@ -18,7 +18,7 @@ var (
 		signal.SentimentNeutral:  queryv1.Sentiment_SENTIMENT_NEUTRAL,
 		signal.SentimentNegative: queryv1.Sentiment_SENTIMENT_NEGATIVE,
 	}
-	sentimentsFromWire = invertMapping(sentimentsToWire)
+	sentimentsFromWire = swapKeysAndValues(sentimentsToWire)
 )
 
 type QueryClient struct {
@@ -31,7 +31,7 @@ func NewQueryClient(connection grpc.ClientConnInterface, settings ClientSettings
 }
 
 func (c QueryClient) SearchSignals(ctx context.Context, request insight.SearchRequest) (insight.SearchResult, error) {
-	ctx, cancel := c.caller.withDeadline(ctx)
+	ctx, cancel := c.caller.applyDeadline(ctx)
 	defer cancel()
 	response, err := c.client.Search(ctx, toSearchRequest(request))
 	if err != nil {
@@ -49,10 +49,10 @@ func (c QueryClient) SearchSignals(ctx context.Context, request insight.SearchRe
 }
 
 func (c QueryClient) SummarizeSignals(ctx context.Context, request insight.SummaryRequest) (insight.SummaryResult, error) {
-	ctx, cancel := c.caller.withDeadline(ctx)
+	ctx, cancel := c.caller.applyDeadline(ctx)
 	defer cancel()
 	response, err := c.client.Summarize(ctx, &queryv1.SummarizeRequest{
-		TenantId: request.TenantID, WatchId: request.WatchID, From: toTimestamp(request.From), To: toTimestamp(request.To),
+		TenantId: request.TenantID, WatchId: request.WatchID, From: encodeTimestamp(request.From), To: encodeTimestamp(request.To),
 	})
 	if err != nil {
 		return insight.SummaryResult{}, c.caller.translateError(err, insight.ErrWatchNotFound)
@@ -72,7 +72,7 @@ func toSearchRequest(request insight.SearchRequest) *queryv1.SearchRequest {
 			WatchId: filters.WatchID, Source: filters.Source, Topic: filters.Topic,
 			Sentiment: sentimentsToWire[filters.Sentiment], IsJobPostingOnly: filters.IsJobPostingOnly,
 		},
-		From: toTimestamp(request.From), To: toTimestamp(request.To), Cursor: request.Cursor.EncodeNext(), Limit: int32(request.Limit),
+		From: encodeTimestamp(request.From), To: encodeTimestamp(request.To), Cursor: request.Cursor.EncodeNext(), Limit: int32(request.Limit),
 	}
 }
 
@@ -80,6 +80,6 @@ func toSignalView(wire *queryv1.Signal) insight.SignalView {
 	return insight.SignalView{
 		ID: wire.GetId(), Source: wire.GetSource(), URL: wire.GetUrl(), Text: wire.GetText(), Language: wire.GetLanguage(),
 		Sentiment: sentimentsFromWire[wire.GetSentiment()], Topics: wire.GetTopics(), IsJobPosting: wire.GetIsJobPosting(),
-		PublishedAt: fromTimestamp(wire.GetPublishedAt()),
+		PublishedAt: decodeTimestamp(wire.GetPublishedAt()),
 	}
 }

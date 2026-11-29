@@ -29,7 +29,7 @@ func NewDeliveryClient(connection grpc.ClientConnInterface, settings ClientSetti
 }
 
 func (c DeliveryClient) ListDeliveries(ctx context.Context, request insight.DeliveryRequest) (insight.DeliveryPage, error) {
-	ctx, cancel := c.caller.withDeadline(ctx)
+	ctx, cancel := c.caller.applyDeadline(ctx)
 	defer cancel()
 	response, err := c.client.ListDeliveries(ctx, &deliveryv1.ListDeliveriesRequest{
 		TenantId: request.TenantID, RuleId: request.RuleID, Cursor: request.Cursor.EncodeNext(), Limit: int32(request.Limit),
@@ -51,10 +51,10 @@ func (c DeliveryClient) ListDeliveries(ctx context.Context, request insight.Deli
 func toDeliveryView(wire *deliveryv1.Delivery) insight.DeliveryView {
 	view := insight.DeliveryView{
 		ID: wire.GetId(), Status: deliveryStatusesFromWire[wire.GetStatus()], Attempts: int(wire.GetAttempts()),
-		LastError: wire.GetLastError(), CreatedAt: fromTimestamp(wire.GetCreatedAt()),
+		LastError: wire.GetLastError(), CreatedAt: decodeTimestamp(wire.GetCreatedAt()),
 	}
 	if wire.GetStatus() == deliveryv1.DeliveryStatus_DELIVERY_STATUS_SUCCEEDED {
-		view.DeliveredAt = fromTimestamp(wire.GetLastAttemptAt())
+		view.DeliveredAt = decodeTimestamp(wire.GetLastAttemptAt())
 	}
 	return view
 }

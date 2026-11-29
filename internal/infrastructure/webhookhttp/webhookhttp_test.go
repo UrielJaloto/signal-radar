@@ -372,7 +372,7 @@ func TestHostLimiter_RatePerMinute(t *testing.T) {
 	clock := newFakeClock()
 	limiter := newHostLimiter(clock)
 	for index := range 60 {
-		release, err := limiter.acquire(t.Context(), "hooks.example.com")
+		release, err := limiter.acquireSendSlot(t.Context(), "hooks.example.com")
 		if err != nil {
 			t.Fatalf("send %d error = %v", index, err)
 		}
@@ -380,7 +380,7 @@ func TestHostLimiter_RatePerMinute(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		release, err := limiter.acquire(t.Context(), "hooks.example.com")
+		release, err := limiter.acquireSendSlot(t.Context(), "hooks.example.com")
 		if err == nil {
 			release()
 		}
@@ -403,13 +403,13 @@ func TestHostLimiter_RateWaitCanceled(t *testing.T) {
 	clock := newFakeClock()
 	limiter := newHostLimiter(clock)
 	for range 60 {
-		release, _ := limiter.acquire(t.Context(), "hooks.example.com")
+		release, _ := limiter.acquireSendSlot(t.Context(), "hooks.example.com")
 		release()
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := limiter.acquire(ctx, "hooks.example.com")
+		_, err := limiter.acquireSendSlot(ctx, "hooks.example.com")
 		done <- err
 	}()
 	waitFor(t, func() bool { return clock.countWaiters() == 1 })
@@ -417,7 +417,7 @@ func TestHostLimiter_RateWaitCanceled(t *testing.T) {
 	if err := <-done; !errors.Is(err, alerting.ErrHostBusy) {
 		t.Fatalf("error = %v", err)
 	}
-	if release, err := limiter.acquire(context.Background(), "other.example.com"); err != nil {
+	if release, err := limiter.acquireSendSlot(context.Background(), "other.example.com"); err != nil {
 		t.Fatalf("other host error = %v", err)
 	} else {
 		release()

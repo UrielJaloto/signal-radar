@@ -179,19 +179,19 @@ func TestPairReloader_KeepsCurrentOnBrokenRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reloader error = %v", err)
 	}
-	first, _ := pair.current()
+	first, _ := pair.loadCertificate()
 	clock.Advance(5 * time.Minute)
-	if same, err := pair.current(); err != nil || same != first {
+	if same, err := pair.loadCertificate(); err != nil || same != first {
 		t.Fatalf("unchanged files reloaded: %v", err)
 	}
 	_ = os.WriteFile(serverFiles.KeyFile, []byte("broken"), 0o600)
 	clock.Advance(5 * time.Minute)
-	if kept, err := pair.current(); err != nil || kept != first {
+	if kept, err := pair.loadCertificate(); err != nil || kept != first {
 		t.Fatalf("broken key replaced the pair: %v", err)
 	}
 	_ = os.Remove(serverFiles.KeyFile)
 	clock.Advance(5 * time.Minute)
-	if kept, err := pair.current(); err != nil || kept != first {
+	if kept, err := pair.loadCertificate(); err != nil || kept != first {
 		t.Fatalf("missing key replaced the pair: %v", err)
 	}
 }

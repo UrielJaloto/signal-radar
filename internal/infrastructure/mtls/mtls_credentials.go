@@ -43,7 +43,7 @@ func BuildMutualClientConfig(files TLSFiles, serverName string, clock nowReader)
 	}
 	return &tls.Config{
 		MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: serverName,
-		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return pair.current() },
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return pair.loadCertificate() },
 	}, nil
 }
 
@@ -58,7 +58,7 @@ func buildReloadingServerConfig(files TLSFiles, clock nowReader) (*tls.Config, *
 	}
 	return &tls.Config{
 		MinVersion:     tls.VersionTLS13,
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return pair.current() },
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return pair.loadCertificate() },
 	}, roots, nil
 }
 
@@ -74,13 +74,13 @@ type pairReloader struct {
 
 func newPairReloader(files TLSFiles, clock nowReader) (*pairReloader, error) {
 	pair := &pairReloader{files: files, clock: clock}
-	if _, err := pair.current(); err != nil {
+	if _, err := pair.loadCertificate(); err != nil {
 		return nil, err
 	}
 	return pair, nil
 }
 
-func (r *pairReloader) current() (*tls.Certificate, error) {
+func (r *pairReloader) loadCertificate() (*tls.Certificate, error) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	now := r.clock.Now()

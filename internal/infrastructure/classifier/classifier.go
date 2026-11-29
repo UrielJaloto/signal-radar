@@ -124,15 +124,15 @@ func decodeClassification(raw []byte, classifier string) (enrichment.Classificat
 	}, nil
 }
 
-func postJSON(ctx context.Context, client *http.Client, address string, headers http.Header, payload any) ([]byte, error) {
+func (s ClassifierSettings) postJSON(ctx context.Context, path string, headers http.Header, payload any) ([]byte, error) {
 	body, encodeError := json.Marshal(payload)
-	request, requestError := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(body))
+	request, requestError := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+path, bytes.NewReader(body))
 	if err := errors.Join(encodeError, requestError); err != nil {
 		return nil, fmt.Errorf("building classifier request: %w", err)
 	}
 	request.Header = headers
 	request.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(request)
+	response, err := s.Client.Do(request)
 	if err != nil {
 		return nil, &CallError{Cause: err}
 	}

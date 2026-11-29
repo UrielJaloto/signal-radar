@@ -82,15 +82,15 @@ func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, em
 }
 
 func (c *HackerNewsConnector) poll(ctx context.Context, run *hackerNewsRun) error {
-	var maxItem int64
-	if err := c.fetchJSON(ctx, "/maxitem.json", &maxItem); err != nil {
+	var newestItemID int64
+	if err := c.fetchJSON(ctx, "/maxitem.json", &newestItemID); err != nil {
 		return err
 	}
 	if run.position < 0 {
-		run.position = maxItem - hackerNewsFirstRun
+		run.position = newestItemID - hackerNewsFirstRun
 	}
 	ids := make([]int64, 0, hackerNewsTickLimit)
-	for id := run.position + 1; id <= maxItem && len(ids) < hackerNewsTickLimit; id++ {
+	for id := run.position + 1; id <= newestItemID && len(ids) < hackerNewsTickLimit; id++ {
 		ids = append(ids, id)
 	}
 	for index, fetched := range c.fetchItems(ctx, ids) {
@@ -118,7 +118,7 @@ func (c *HackerNewsConnector) handleItem(ctx context.Context, run *hackerNewsRun
 	if item == nil || item.IsDeleted || item.IsDead || !slices.Contains(hackerNewsTypes, item.Type) {
 		return false, nil
 	}
-	return false, c.emitter.EmitItem(ctx, run.emit, buildHackerNewsItem(item))
+	return false, c.emitter.EmitItem(ctx, run.emit, item.toSourceItem())
 }
 
 func (c *HackerNewsConnector) fetchItems(ctx context.Context, ids []int64) []fetchedItem {
@@ -154,7 +154,7 @@ func (c *HackerNewsConnector) fetchJSON(ctx context.Context, path string, target
 	return nil
 }
 
-func buildHackerNewsItem(item *hackerNewsItem) ingestion.SourceItem {
+func (item *hackerNewsItem) toSourceItem() ingestion.SourceItem {
 	id := strconv.FormatInt(item.ID, 10)
 	return ingestion.SourceItem{
 		ExternalID: id, URL: "https://news.ycombinator.com/item?id=" + id, AuthorHandle: item.Author,

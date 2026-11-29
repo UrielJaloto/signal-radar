@@ -26,7 +26,7 @@ func NewTrendClient(connection grpc.ClientConnInterface, settings ClientSettings
 }
 
 func (c TrendClient) ReadTrend(ctx context.Context, request insight.TrendRequest) ([]trend.Point, error) {
-	ctx, cancel := c.caller.withDeadline(ctx)
+	ctx, cancel := c.caller.applyDeadline(ctx)
 	defer cancel()
 	response, err := c.client.ReadSeries(ctx, &trendv1.ReadSeriesRequest{
 		TenantId: request.TenantID, WatchId: request.WatchID, Window: windowsToWire[request.Window],
@@ -36,7 +36,7 @@ func (c TrendClient) ReadTrend(ctx context.Context, request insight.TrendRequest
 	}
 	points := make([]trend.Point, 0, len(response.GetPoints()))
 	for _, wire := range response.GetPoints() {
-		points = append(points, trend.Point{Start: fromTimestamp(wire.GetStart()), Count: wire.GetCount()})
+		points = append(points, trend.Point{Start: decodeTimestamp(wire.GetStart()), Count: wire.GetCount()})
 	}
 	return points, nil
 }

@@ -86,11 +86,7 @@ func (p poller) PollEvery(ctx context.Context, poll func(context.Context) error)
 	ticks, stop := p.clock.NewTicker(p.interval)
 	defer stop()
 	for {
-		err := poll(ctx)
-		var failed *PollError
-		if errors.As(err, &failed) {
-			p.failures.RecordPollFailure(p.source)
-		} else if err != nil {
+		if err := p.runPoll(ctx, poll); err != nil {
 			return err
 		}
 		select {
@@ -99,6 +95,16 @@ func (p poller) PollEvery(ctx context.Context, poll func(context.Context) error)
 		case <-ticks:
 		}
 	}
+}
+
+func (p poller) runPoll(ctx context.Context, poll func(context.Context) error) error {
+	err := poll(ctx)
+	var failed *PollError
+	if errors.As(err, &failed) {
+		p.failures.RecordPollFailure(p.source)
+		return nil
+	}
+	return err
 }
 
 func fetchBody(ctx context.Context, client *http.Client, request *http.Request, limit int64) (*http.Response, []byte, error) {
@@ -119,20 +125,27 @@ func fetchBody(ctx context.Context, client *http.Client, request *http.Request, 
 
 func stripHTML(text string) string {
 	tokenizer := html.NewTokenizer(strings.NewReader(text))
-	var words []string
-	hiddenDepth := 0
-	for {
-		switch tokenizer.Next() {
-		case html.ErrorToken:
-			return strings.Join(words, " ")
-		case html.StartTagToken:
-			hiddenDepth += countHiddenTag(tokenizer)
-		case html.EndTagToken:
-			hiddenDepth = max(0, hiddenDepth-countHiddenTag(tokenizer))
-		case html.TextToken:
-			if hiddenDepth == 0 {
-				words = append(words, strings.Fields(string(tokenizer.Text()))...)
-			}
+	var visible visibleText
+	for kind := tokenizer.Next(); kind != html.ErrorToken; kind = tokenizer.Next() {
+		visible.consumeToken(kind, tokenizer)
+	}
+	return strings.Join(visible.words, " ")
+}
+
+type visibleText struct {
+	words       []string
+	hiddenDepth int
+}
+
+func (v *visibleText) consumeToken(kind html.TokenType, tokenizer *html.Tokenizer) {
+	switch kind {
+	case html.StartTagToken:
+		v.hiddenDepth += countHiddenTag(tokenizer)
+	case html.EndTagToken:
+		v.hiddenDepth = max(0, v.hiddenDepth-countHiddenTag(tokenizer))
+	case html.TextToken:
+		if v.hiddenDepth == 0 {
+			v.words = append(v.words, strings.Fields(string(tokenizer.Text()))...)
 		}
 	}
 }

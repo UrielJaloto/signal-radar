@@ -243,7 +243,7 @@ func TestJetstreamConnector_Stream_SwitchesURLAfterThreeFailures(t *testing.T) {
 		mutex.Lock()
 		dialed = append(dialed, url)
 		mutex.Unlock()
-		return dialWebsocket(ctx, url)
+		return openWebsocket(ctx, url)
 	}
 	results := collectItems(context.Background(), connector, "", 1)
 	advanceUntil(t, clock, time.Second, func() bool { return len(server.readQueries()) > 0 })

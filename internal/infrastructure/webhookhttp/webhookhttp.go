@@ -88,7 +88,7 @@ func (s *Sender) SendWebhook(ctx context.Context, request alerting.WebhookReques
 	if err != nil {
 		return fmt.Errorf("building webhook request: %w", err)
 	}
-	release, err := s.limiter.acquire(ctx, outgoing.URL.Hostname())
+	release, err := s.limiter.acquireSendSlot(ctx, outgoing.URL.Hostname())
 	if err != nil {
 		return err
 	}
@@ -129,8 +129,8 @@ func newHostLimiter(clock senderClock) *hostLimiter {
 	return &hostLimiter{hosts: map[string]*hostState{}, clock: clock}
 }
 
-func (l *hostLimiter) acquire(ctx context.Context, host string) (func(), error) {
-	state := l.stateFor(host)
+func (l *hostLimiter) acquireSendSlot(ctx context.Context, host string) (func(), error) {
+	state := l.findHostState(host)
 	select {
 	case state.slots <- struct{}{}:
 	case <-ctx.Done():
@@ -148,7 +148,7 @@ func (l *hostLimiter) acquire(ctx context.Context, host string) (func(), error) 
 	return release, nil
 }
 
-func (l *hostLimiter) stateFor(host string) *hostState {
+func (l *hostLimiter) findHostState(host string) *hostState {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	state, found := l.hosts[host]

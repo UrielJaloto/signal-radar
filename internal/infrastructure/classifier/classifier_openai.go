@@ -49,7 +49,7 @@ func (c OpenAIClient) Classify(ctx context.Context, request enrichment.Classific
 	if c.settings.APIKey != "" {
 		headers.Set("Authorization", "Bearer "+c.settings.APIKey)
 	}
-	answer, err := postJSON(ctx, c.settings.Client, c.settings.URL+"/chat/completions", headers, payload)
+	answer, err := c.settings.postJSON(ctx, "/chat/completions", headers, payload)
 	if err != nil {
 		return enrichment.ClassificationResponse{}, err
 	}

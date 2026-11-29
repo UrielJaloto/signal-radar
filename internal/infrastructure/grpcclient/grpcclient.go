@@ -41,7 +41,7 @@ type caller struct {
 	timeout time.Duration
 }
 
-func (c caller) withDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
+func (c caller) applyDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, c.timeout)
 }
 
@@ -55,21 +55,21 @@ func (c caller) translateError(err error, notFound error) error {
 	return fmt.Errorf("calling %s: %w", c.service, err)
 }
 
-func toTimestamp(value time.Time) *timestamppb.Timestamp {
+func encodeTimestamp(value time.Time) *timestamppb.Timestamp {
 	if value.IsZero() {
 		return nil
 	}
 	return timestamppb.New(value)
 }
 
-func fromTimestamp(value *timestamppb.Timestamp) time.Time {
+func decodeTimestamp(value *timestamppb.Timestamp) time.Time {
 	if value == nil {
 		return time.Time{}
 	}
 	return value.AsTime()
 }
 
-func invertMapping[K comparable, V comparable](mapping map[K]V) map[V]K {
+func swapKeysAndValues[K comparable, V comparable](mapping map[K]V) map[V]K {
 	inverted := make(map[V]K, len(mapping))
 	for key, value := range mapping {
 		inverted[value] = key

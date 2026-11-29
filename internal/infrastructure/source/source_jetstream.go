@@ -41,10 +41,10 @@ type JetstreamConnector struct {
 }
 
 type jetstreamEvent struct {
-	DID    string `json:"did"`
-	TimeUS int64  `json:"time_us"`
-	Kind   string `json:"kind"`
-	Commit struct {
+	DecentralizedID string `json:"did"`
+	TimeUS          int64  `json:"time_us"`
+	Kind            string `json:"kind"`
+	Commit          struct {
 		Operation  string `json:"operation"`
 		Collection string `json:"collection"`
 		RecordKey  string `json:"rkey"`
@@ -66,12 +66,12 @@ type streamState struct {
 
 func NewJetstreamConnector(settings JetstreamSettings, clock afterClock, backoff resilience.BackoffSettings, drops DropRecorder) *JetstreamConnector {
 	return &JetstreamConnector{
-		settings: settings, dialer: dialWebsocket, clock: clock, reconnector: NewReconnector(backoff, clock),
+		settings: settings, dialer: openWebsocket, clock: clock, reconnector: NewReconnector(backoff, clock),
 		emitter: itemEmitter{source: blueskySource, drops: drops},
 	}
 }
 
-func dialWebsocket(ctx context.Context, url string) (websocketConnection, error) {
+func openWebsocket(ctx context.Context, url string) (websocketConnection, error) {
 	connection, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
 		return nil, err
@@ -87,7 +87,7 @@ func (c *JetstreamConnector) Name() string {
 func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, ingestion.SourceItem) error) error {
 	state := &streamState{cursor: startCursor}
 	for {
-		c.streamConnection(ctx, state, emit)
+		c.readConnectionEvents(ctx, state, emit)
 		if state.emitError != nil {
 			return state.emitError
 		}
@@ -101,7 +101,7 @@ func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emi
 	}
 }
 
-func (c *JetstreamConnector) streamConnection(ctx context.Context, state *streamState, emit func(context.Context, ingestion.SourceItem) error) {
+func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *streamState, emit func(context.Context, ingestion.SourceItem) error) {
 	connection, err := c.dialer(ctx, buildJetstreamURL(c.settings.URLs[state.urlIndex], state.cursor))
 	if err != nil {
 		return
@@ -168,8 +168,8 @@ func decodePost(message []byte) (ingestion.SourceItem, bool) {
 		return ingestion.SourceItem{}, false
 	}
 	item := ingestion.SourceItem{
-		ExternalID: event.DID + "/" + commit.RecordKey, URL: "https://bsky.app/profile/" + event.DID + "/post/" + commit.RecordKey,
-		AuthorHandle: event.DID, Text: commit.Record.Text, Cursor: strconv.FormatInt(event.TimeUS, 10),
+		ExternalID: event.DecentralizedID + "/" + commit.RecordKey, URL: "https://bsky.app/profile/" + event.DecentralizedID + "/post/" + commit.RecordKey,
+		AuthorHandle: event.DecentralizedID, Text: commit.Record.Text, Cursor: strconv.FormatInt(event.TimeUS, 10),
 		PublishedAt: time.UnixMicro(event.TimeUS).UTC(),
 	}
 	if len(commit.Record.Languages) > 0 {

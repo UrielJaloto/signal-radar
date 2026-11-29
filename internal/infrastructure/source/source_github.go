@@ -47,7 +47,7 @@ type gitHubEvent struct {
 	Actor     struct {
 		Login string `json:"login"`
 	} `json:"actor"`
-	Repo struct {
+	Repository struct {
 		Name string `json:"name"`
 	} `json:"repo"`
 	Payload struct {
@@ -93,7 +93,7 @@ func (c *GitHubConnector) poll(ctx context.Context, emit func(context.Context, i
 		return &PollError{Source: gitHubSource, Cause: err}
 	}
 	for _, event := range slices.Backward(events) {
-		item, isWanted := buildGitHubItem(event)
+		item, isWanted := event.toSourceItem()
 		if !isWanted {
 			continue
 		}
@@ -118,7 +118,7 @@ func (c *GitHubConnector) fetchEvents(ctx context.Context) ([]gitHubEvent, error
 	if err != nil {
 		return nil, err
 	}
-	defer c.waitForRateLimit(ctx, response.Header)
+	defer c.awaitRateLimitReset(ctx, response.Header)
 	if response.StatusCode == http.StatusNotModified {
 		return nil, nil
 	}
@@ -130,7 +130,7 @@ func (c *GitHubConnector) fetchEvents(ctx context.Context) ([]gitHubEvent, error
 	return events, nil
 }
 
-func (c *GitHubConnector) waitForRateLimit(ctx context.Context, header http.Header) {
+func (c *GitHubConnector) awaitRateLimitReset(ctx context.Context, header http.Header) {
 	if header.Get("X-RateLimit-Remaining") != "0" {
 		return
 	}
@@ -144,7 +144,7 @@ func (c *GitHubConnector) waitForRateLimit(ctx context.Context, header http.Head
 	}
 }
 
-func buildGitHubItem(event gitHubEvent) (ingestion.SourceItem, bool) {
+func (event gitHubEvent) toSourceItem() (ingestion.SourceItem, bool) {
 	findLink, isKnown := gitHubEventLinks[event.Type]
 	if !isKnown {
 		return ingestion.SourceItem{}, false
@@ -153,11 +153,11 @@ func buildGitHubItem(event gitHubEvent) (ingestion.SourceItem, bool) {
 	if !isWanted {
 		return ingestion.SourceItem{}, false
 	}
-	title, address := event.Payload.Description, "https://github.com/"+event.Repo.Name
+	title, address := event.Payload.Description, "https://github.com/"+event.Repository.Name
 	if linked != nil {
 		title, address = cmp.Or(linked.Title, linked.Name), cmp.Or(linked.HTMLURL, address)
 	}
-	text := strings.TrimSuffix(event.Type+" "+event.Repo.Name+": "+title, ": ")
+	text := strings.TrimSuffix(event.Type+" "+event.Repository.Name+": "+title, ": ")
 	return ingestion.SourceItem{
 		ExternalID: event.ID, URL: address, AuthorHandle: event.Actor.Login, Text: text, PublishedAt: event.CreatedAt.UTC(),
 	}, true

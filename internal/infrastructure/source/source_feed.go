@@ -206,7 +206,7 @@ func (c *FeedConnector) decodeFeed(body []byte) ([]ingestion.SourceItem, error) 
 	}
 	items := make([]ingestion.SourceItem, 0, len(document.Channel.Items)+len(document.Entries))
 	for _, item := range document.Channel.Items {
-		items = append(items, c.buildItem(item.GUID, item.Link, item.Author, item.Title, item.Description, parseFeedTime(item.PublishedAt)))
+		items = append(items, c.buildItem(feedEntry{identifier: item.GUID, link: item.Link, author: item.Author, title: item.Title, body: item.Description, publishedAt: parseFeedTime(item.PublishedAt)}))
 	}
 	for _, entry := range document.Entries {
 		link := ""
@@ -214,18 +214,28 @@ func (c *FeedConnector) decodeFeed(body []byte) ([]ingestion.SourceItem, error) 
 			link = entry.Links[0].Href
 		}
 		published := parseFeedTime(cmp.Or(entry.PublishedAt, entry.UpdatedAt))
-		items = append(items, c.buildItem(entry.ID, link, entry.Author, entry.Title, cmp.Or(entry.Summary, entry.Content), published))
+		items = append(items, c.buildItem(feedEntry{identifier: entry.ID, link: link, author: entry.Author, title: entry.Title, body: cmp.Or(entry.Summary, entry.Content), publishedAt: published}))
 	}
 	return items, nil
 }
 
-func (c *FeedConnector) buildItem(identifier, link, author, title, body string, publishedAt time.Time) ingestion.SourceItem {
+type feedEntry struct {
+	identifier  string
+	link        string
+	author      string
+	title       string
+	body        string
+	publishedAt time.Time
+}
+
+func (c *FeedConnector) buildItem(entry feedEntry) ingestion.SourceItem {
+	publishedAt := entry.publishedAt
 	if publishedAt.IsZero() {
 		publishedAt = c.clock.Now().UTC()
 	}
 	return ingestion.SourceItem{
-		ExternalID: cmp.Or(identifier, link), URL: link, AuthorHandle: author,
-		Text: strings.TrimSpace(stripHTML(title) + "\n\n" + stripHTML(body)), PublishedAt: publishedAt,
+		ExternalID: cmp.Or(entry.identifier, entry.link), URL: entry.link, AuthorHandle: entry.author,
+		Text: strings.TrimSpace(stripHTML(entry.title) + "\n\n" + stripHTML(entry.body)), PublishedAt: publishedAt,
 	}
 }
 

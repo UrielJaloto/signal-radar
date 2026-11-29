@@ -111,11 +111,11 @@ func TestParseRetryAfter(t *testing.T) {
 }
 
 func TestPostJSON_Errors(t *testing.T) {
-	if _, err := postJSON(t.Context(), http.DefaultClient, "://bad", http.Header{}, struct{}{}); err == nil {
+	if _, err := (ClassifierSettings{URL: "://bad", Client: http.DefaultClient}).postJSON(t.Context(), "", http.Header{}, struct{}{}); err == nil {
 		t.Fatal("bad address succeeded")
 	}
 	var failed *CallError
-	if _, err := postJSON(t.Context(), http.DefaultClient, "http://127.0.0.1:1", http.Header{}, struct{}{}); !errors.As(err, &failed) || !failed.IsTransient() {
+	if _, err := (ClassifierSettings{URL: "http://127.0.0.1:1", Client: http.DefaultClient}).postJSON(t.Context(), "", http.Header{}, struct{}{}); !errors.As(err, &failed) || !failed.IsTransient() {
 		t.Fatalf("refused connection error = %v", err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -123,7 +123,7 @@ func TestPostJSON_Errors(t *testing.T) {
 		fmt.Fprint(writer, "short")
 	}))
 	defer server.Close()
-	if _, err := postJSON(t.Context(), http.DefaultClient, server.URL, http.Header{}, struct{}{}); !errors.As(err, &failed) || failed.Status != 0 {
+	if _, err := (ClassifierSettings{URL: server.URL, Client: http.DefaultClient}).postJSON(t.Context(), "", http.Header{}, struct{}{}); !errors.As(err, &failed) || failed.Status != 0 {
 		t.Fatalf("truncated body error = %v", err)
 	}
 }
