@@ -2,7 +2,6 @@ package rest
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -93,13 +92,3 @@ func readClientAddress(ctx context.Context) netip.Addr {
 func isLiveRequest(request *http.Request) bool {
 	return request.Method == http.MethodGet && request.URL.Path == "/v1/live"
 }
-
-func writeJSON(writer http.ResponseWriter, status int, body any) {
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(body)
-}
-
-type HandlerSet struct{}
-
-func (r *router) registerResources() {}
