@@ -123,7 +123,7 @@ func (p *Pages) serveRoute(route pageRoute) http.Handler {
 			rejectSession(writer, request, err)
 			return
 		}
-		requester, err := p.buildActor(request, session.Principal)
+		requester, err := buildActor(session.Principal, resolveRequestID(request, p.dependencies.IDs), readClientAddress(request))
 		if err != nil {
 			writeFailure(writer, err)
 			return
@@ -146,14 +146,22 @@ func (p *Pages) authenticate(request *http.Request) (authentication.SessionPrinc
 	return p.dependencies.Sessions.AuthenticateSession(request.Context(), cookie.Value)
 }
 
-func (p *Pages) buildActor(request *http.Request, principal authentication.Principal) (actor.Actor, error) {
-	requestID := request.Header.Get(requestIDHeader)
-	if requestID == "" {
-		requestID = p.dependencies.IDs.GenerateID()
+func resolveRequestID(request *http.Request, ids IDGenerator) string {
+	if requestID := request.Header.Get(requestIDHeader); requestID != "" {
+		return requestID
+	}
+	return ids.GenerateID()
+}
+
+func buildActor(principal authentication.Principal, requestID string, address netip.Addr) (actor.Actor, error) {
+	if principal.APIKeyID != "" {
+		return actor.NewKeyActor(actor.KeyInput{
+			TenantID: principal.TenantID, APIKeyID: principal.APIKeyID, RequestID: requestID, Scopes: principal.Scopes, ClientAddress: address,
+		})
 	}
 	return actor.NewUserActor(actor.UserInput{
 		TenantID: principal.TenantID, UserID: principal.UserID, Email: principal.Email, Role: principal.Role,
-		RequestID: requestID, ClientAddress: readClientAddress(request),
+		RequestID: requestID, ClientAddress: address,
 	})
 }
 

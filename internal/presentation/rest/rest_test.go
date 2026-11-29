@@ -151,6 +151,7 @@ func newTestRig() testRig {
 	rig.router = &router{dependencies: RouterDependencies{
 		Guards: GuardDependencies{Authenticator: rig.authenticator, KeyUses: rig.keyUses, Limiter: rig.limiter, LoginLimiter: rig.loginLimiter, Idempotency: rig.idempotency},
 		Logger: slog.New(slog.NewTextHandler(rig.logs, nil)), Clock: fixedClock{}, Settings: RouterSettings{RequestTimeout: time.Second},
+		Live:      http.NotFoundHandler(),
 		WrapRoute: func(_ string, handler http.Handler) http.Handler { return handler },
 	}, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
 	return rig
@@ -215,12 +216,12 @@ func keyActor(t *testing.T) actor.Actor {
 	return requester
 }
 
-func TestNewRouter_LiveRouteProtected(t *testing.T) {
+func TestNewRouter_LiveRouteAuthenticatesItself(t *testing.T) {
 	rig := newTestRig()
 	live := &capturedRequest{}
-	rig.router.dependencies.Live = live.handler(http.StatusOK, "")
+	rig.router.dependencies.Live = live.handler(http.StatusUnauthorized, "")
 	response := serve(rig.newHandler(), httptest.NewRequest(http.MethodGet, "/v1/live", nil))
-	if response.Code != http.StatusUnauthorized || live.count() != 0 || response.Header().Get("X-Request-ID") == "" {
+	if response.Code != http.StatusUnauthorized || live.count() != 1 || rig.authenticator.count() != 0 || response.Header().Get("X-Request-ID") == "" {
 		t.Fatalf("status = %d, live calls = %d", response.Code, live.count())
 	}
 	if !strings.Contains(rig.logs.String(), "request served") {

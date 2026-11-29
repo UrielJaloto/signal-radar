@@ -12,6 +12,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
+	"github.com/UrielJaloto/signal-radar/internal/services/live"
 	"github.com/UrielJaloto/signal-radar/internal/services/membership"
 	"github.com/UrielJaloto/signal-radar/internal/services/rulebook"
 	"github.com/UrielJaloto/signal-radar/internal/services/signin"
@@ -27,9 +28,9 @@ var failureRules = []struct {
 	status    int
 	sentinels []error
 }{
-	{status: http.StatusBadRequest, sentinels: []error{page.ErrInvalidLimit, page.ErrInvalidCursor, trend.ErrInvalidWindow, insight.ErrInvalidPeriod}},
-	{status: http.StatusForbidden, sentinels: []error{catalog.ErrForbidden, insight.ErrForbidden, rulebook.ErrForbidden, access.ErrForbidden, membership.ErrForbidden}},
-	{status: http.StatusNotFound, sentinels: []error{catalog.ErrWatchNotFound, insight.ErrWatchNotFound}},
+	{status: http.StatusBadRequest, sentinels: []error{page.ErrInvalidLimit, page.ErrInvalidCursor, trend.ErrInvalidWindow, insight.ErrInvalidPeriod, live.ErrTooManyWatches}},
+	{status: http.StatusForbidden, sentinels: []error{catalog.ErrForbidden, insight.ErrForbidden, rulebook.ErrForbidden, access.ErrForbidden, membership.ErrForbidden, live.ErrForbidden}},
+	{status: http.StatusNotFound, sentinels: []error{catalog.ErrWatchNotFound, insight.ErrWatchNotFound, live.ErrWatchNotFound}},
 	{status: http.StatusServiceUnavailable, sentinels: []error{signin.ErrProviderUnavailable}},
 }
 

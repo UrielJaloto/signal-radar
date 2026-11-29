@@ -60,7 +60,7 @@ func (h *LoginHandler) FinishLogin(writer http.ResponseWriter, request *http.Req
 	query := request.URL.Query()
 	session, err := h.logins.CompleteLogin(request.Context(), authentication.LoginInput{
 		Code: query.Get("code"), State: query.Get("state"), LoginCookie: cookie.Value,
-		RequestID: h.resolveRequestID(request), ClientAddress: readClientAddress(request),
+		RequestID: resolveRequestID(request, h.ids), ClientAddress: readClientAddress(request),
 	})
 	if err != nil {
 		writeLoginFailure(writer, err)
@@ -104,13 +104,6 @@ func (h *LoginHandler) resolveLogoutURL(session signin.Session) string {
 		return loginPath
 	}
 	return logoutURL
-}
-
-func (h *LoginHandler) resolveRequestID(request *http.Request) string {
-	if requestID := request.Header.Get(requestIDHeader); requestID != "" {
-		return requestID
-	}
-	return h.ids.GenerateID()
 }
 
 func hasCSRFToken(writer http.ResponseWriter, request *http.Request, expected string) bool {

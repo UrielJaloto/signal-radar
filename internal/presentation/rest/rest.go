@@ -47,7 +47,7 @@ type router struct {
 
 func NewRouter(dependencies RouterDependencies) http.Handler {
 	r := &router{dependencies: dependencies, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
-	r.serveMux.Handle(livePattern, dependencies.WrapRoute(livePattern, r.protect(livePattern, dependencies.Live)))
+	r.serveMux.Handle(livePattern, dependencies.WrapRoute(livePattern, dependencies.Live))
 	r.registerResources()
 	var handler http.Handler = r.serveMux
 	for _, wrap := range []func(http.Handler) http.Handler{
