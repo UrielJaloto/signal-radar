@@ -1,0 +1,8 @@
+{{if .Points}}<svg class="trend-chart" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Signals per bucket" data-left="{{.Left}}" data-right="{{.Right}}" data-top="{{.Top}}" data-bottom="{{.Bottom}}" data-counts="{{.Counts}}">
+<line class="axis" x1="{{.Left}}" y1="{{.Top}}" x2="{{.Left}}" y2="{{.Bottom}}"/>
+<line class="axis" x1="{{.Left}}" y1="{{.Bottom}}" x2="{{.Right}}" y2="{{.Bottom}}"/>
+<polyline class="trend-line" points="{{.Points}}"/>
+<text class="label" x="{{.Left}}" y="{{.Top}}" dx="4" dy="-6">{{.Peak}}</text>
+<text class="label" x="{{.Left}}" y="{{.Bottom}}" dy="16">{{index .TimeLabels 0}}</text>
+<text class="label label-end" x="{{.Right}}" y="{{.Bottom}}" dy="16">{{index .TimeLabels 1}}</text>
+</svg>{{else}}<p class="chart-empty">No signals in this window yet.</p>{{end}}

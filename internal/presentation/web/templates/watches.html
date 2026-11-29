@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>Watches</h1>
+<table>
+<thead><tr><th>Name</th><th>Query</th><th>Sources</th><th>Languages</th><th>Status</th></tr></thead>
+<tbody>
+{{range .Data.Watches}}<tr>
+<td><a href="/watches/{{.ID}}">{{.Name}}</a></td>
+<td>{{.Query}}</td>
+<td>{{template "list" .Sources}}</td>
+<td>{{template "list" .Languages}}</td>
+<td>{{if .IsEnabled}}enabled{{else}}paused{{end}}</td>
+</tr>{{else}}<tr><td colspan="5" class="empty">No watches yet.</td></tr>{{end}}
+</tbody>
+</table>
+{{if .Data.NextCursor}}<a class="next" href="/watches?cursor={{.Data.NextCursor}}">Next page</a>{{end}}
+<h2>New watch</h2>
+<form class="stack" data-api="/v1/watches" data-method="POST">
+<label>Name <input name="name" required maxlength="80"></label>
+<label>Query <input name="query" required maxlength="256"></label>
+<label>Sources <input name="sources" data-list placeholder="bluesky, hackernews"></label>
+<label>Languages <input name="languages" data-list placeholder="en, pt"></label>
+<button type="submit">Create watch</button>
+<p class="status" data-form-status></p>
+</form>
+{{end}}

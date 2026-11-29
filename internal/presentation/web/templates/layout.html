@@ -1,0 +1,42 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{.CSRFToken}}">
+<title>{{.Title}} · Signal Radar</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script src="{{asset "forms.js"}}" defer></script>
+<script src="{{asset "feed.js"}}" defer></script>
+<script src="{{asset "chart.js"}}" defer></script>
+</head>
+<body>
+<header class="topbar">
+<a class="brand" href="/">Signal Radar</a>
+<nav>
+<a href="/">Feed</a>
+<a href="/watches">Watches</a>
+<a href="/search">Search</a>
+<a href="/alerts">Alerts</a>
+<a href="/settings">Settings</a>
+</nav>
+<form class="logout" method="post" action="/auth/logout">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<span class="who">{{.Email}} · {{.Role}}</span>
+<button type="submit">Sign out</button>
+</form>
+</header>
+<main>
+<noscript><p class="notice">Reading works without JavaScript. Creating, editing and deleting need it.</p></noscript>
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}
+
+{{define "signal"}}<li class="signal">
+<p class="signal-meta"><span class="source">{{.Source}}</span> <time datetime="{{.PublishedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.PublishedAt.UTC.Format "2006-01-02 15:04"}}</time>{{if .Sentiment}} <span class="tag">{{.Sentiment}}</span>{{end}}{{range .Topics}} <span class="tag">{{.}}</span>{{end}}{{if .IsJobPosting}} <span class="tag tag-job">job</span>{{end}}</p>
+<p class="signal-text">{{.Text}}</p>
+{{if .URL}}<a class="signal-link" href="{{.URL}}" rel="noopener noreferrer">Open source</a>{{end}}
+</li>{{end}}
+
+{{define "list"}}{{range $index, $item := .}}{{if $index}}, {{end}}{{$item}}{{end}}{{end}}

@@ -1,0 +1,28 @@
+{{define "content"}}
+{{with .Data.Watch}}
+<h1>{{.Name}}</h1>
+<p class="lead">Query <code>{{.Query}}</code> · sources {{template "list" .Sources}} · {{if .IsEnabled}}enabled{{else}}paused{{end}}</p>
+<nav class="tabs">
+<a href="/watches/{{.ID}}?window=1h">1 hour</a>
+<a href="/watches/{{.ID}}?window=6h">6 hours</a>
+<a href="/watches/{{.ID}}?window=24h">24 hours</a>
+</nav>
+{{end}}
+<section class="chart" aria-label="Trend over {{.Data.Window}}">{{.Data.Chart}}</section>
+{{with .Data.Watch}}
+<h2>Arriving now</h2>
+<ol id="feed" class="signals" data-watch-id="{{.ID}}"><li class="empty">Waiting for new signals.</li></ol>
+<h2>Edit</h2>
+<form class="stack" data-api="/v1/watches/{{.ID}}" data-method="PATCH">
+<label>Name <input name="name" value="{{.Name}}" maxlength="80"></label>
+<label>Query <input name="query" value="{{.Query}}" maxlength="256"></label>
+<label class="check"><input type="checkbox" name="is_enabled"{{if .IsEnabled}} checked{{end}}> Enabled</label>
+<button type="submit">Save</button>
+<p class="status" data-form-status></p>
+</form>
+<form class="danger" data-api="/v1/watches/{{.ID}}" data-method="DELETE" data-redirect="/watches">
+<button type="submit">Delete watch</button>
+<p class="status" data-form-status></p>
+</form>
+{{end}}
+{{end}}

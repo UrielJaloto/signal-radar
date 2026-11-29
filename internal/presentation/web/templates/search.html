@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Search</h1>
+<form class="inline" method="get" action="/search">
+<label>Text <input type="search" name="q" value="{{.Data.Query}}"></label>
+<button type="submit">Search</button>
+</form>
+<ol class="signals">
+{{range .Data.Signals}}{{template "signal" .}}{{else}}<li class="empty">No matching signals.</li>{{end}}
+</ol>
+{{if .Data.NextCursor}}<a class="next" href="/search?q={{.Data.Query}}&amp;cursor={{.Data.NextCursor}}">Next page</a>{{end}}
+{{end}}

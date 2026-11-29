@@ -1,0 +1,40 @@
+{{define "content"}}
+<h1>Settings</h1>
+<h2>API keys</h2>
+<table>
+<thead><tr><th>Name</th><th>Scopes</th><th>Created</th><th>Last used</th><th>Action</th></tr></thead>
+<tbody>
+{{range .Data.Keys}}<tr>
+<td>{{.Name}}</td>
+<td>{{template "list" .Scopes}}</td>
+<td>{{.CreatedAt.UTC.Format "2006-01-02"}}</td>
+<td>{{if .LastUsedAt.IsZero}}never{{else}}{{.LastUsedAt.UTC.Format "2006-01-02 15:04"}}{{end}}</td>
+<td>{{if .RevokedAt.IsZero}}<form data-api="/v1/api-keys/{{.ID}}" data-method="DELETE"><button type="submit">Revoke</button><span class="status" data-form-status></span></form>{{else}}revoked{{end}}</td>
+</tr>{{else}}<tr><td colspan="5" class="empty">No API keys yet.</td></tr>{{end}}
+</tbody>
+</table>
+<form class="stack" data-api="/v1/api-keys" data-method="POST">
+<label>Name <input name="name" required maxlength="80"></label>
+<label>Scopes <input name="scopes" data-list required placeholder="watches:read, signals:read"></label>
+<button type="submit">Issue key</button>
+<p class="status" data-form-status></p>
+</form>
+<h2>Members</h2>
+<table>
+<thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+<tbody>
+{{range .Data.Members}}<tr>
+<td>{{.Email}}</td>
+<td>{{.Role}}</td>
+<td>{{.Status}}</td>
+<td><form data-api="/v1/members/{{.Email}}" data-method="DELETE"><button type="submit">Remove</button><span class="status" data-form-status></span></form></td>
+</tr>{{end}}
+</tbody>
+</table>
+<form class="stack" data-api="/v1/members" data-method="POST">
+<label>Email <input type="email" name="email" required></label>
+<label>Role <select name="role"><option value="viewer">viewer</option><option value="editor">editor</option><option value="owner">owner</option></select></label>
+<button type="submit">Invite</button>
+<p class="status" data-form-status></p>
+</form>
+{{end}}

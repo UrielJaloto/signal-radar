@@ -1,0 +1,12 @@
+{{define "content"}}
+<h1>Live feed</h1>
+<form class="inline" method="get" action="/">
+<label>Watch
+<select name="watch_id">{{range .Data.Watches}}<option value="{{.ID}}"{{if eq .ID $.Data.WatchID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+</label>
+<button type="submit">Show</button>
+</form>
+<ol id="feed" class="signals" data-watch-id="{{.Data.WatchID}}">
+{{range .Data.Signals}}{{template "signal" .}}{{else}}<li class="empty">No signals yet. New ones appear here as they arrive.</li>{{end}}
+</ol>
+{{end}}
