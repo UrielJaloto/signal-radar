@@ -17,13 +17,9 @@ type TLSFiles struct {
 }
 
 func BuildClientConfig(files TLSFiles) (*tls.Config, error) {
-	authority, err := os.ReadFile(files.CAFile)
+	roots, err := readAuthority(files.CAFile)
 	if err != nil {
-		return nil, fmt.Errorf("reading ca file: %w", err)
-	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(authority) {
-		return nil, ErrInvalidCertificateAuthority
+		return nil, err
 	}
 	config := &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	if files.CertificateFile == "" {
@@ -35,4 +31,16 @@ func BuildClientConfig(files TLSFiles) (*tls.Config, error) {
 	}
 	config.Certificates = []tls.Certificate{pair}
 	return config, nil
+}
+
+func readAuthority(caFile string) (*x509.CertPool, error) {
+	authority, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading ca file: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(authority) {
+		return nil, ErrInvalidCertificateAuthority
+	}
+	return roots, nil
 }
