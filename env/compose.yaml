@@ -1,5 +1,17 @@
 name: radar
 
+x-radar-app: &radar-app
+  profiles: ["app"]
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  extra_hosts:
+    - "kubernetes.docker.internal:host-gateway"
+
 services:
   kafka:
     image: apache/kafka:4.1.0@sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f
@@ -258,3 +270,245 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+
+  radar-provision:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-provision
+    image: radar-provision:dev
+    restart: "no"
+    env_file: secrets/env/radar-provision.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_ADMIN_DATABASE_URL: postgres://radar_provision@postgres:5432/radar?sslmode=verify-full
+      RADAR_MINIO_URL: https://minio:9000
+    volumes:
+      - ./secrets/tls/radar-provision:/etc/radar/tls:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  radar-api:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-api
+    image: radar-api:dev
+    env_file: secrets/env/radar-api.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_HTTP_ADDR: ":8080"
+      RADAR_PUBLIC_URL: http://localhost:8080
+      RADAR_DATABASE_URL: postgres://radar_api@postgres:5432/radar?sslmode=verify-full
+      RADAR_REDIS_URL: rediss://redis:6379
+      RADAR_OIDC_ISSUER_URL: https://kubernetes.docker.internal:18443/realms/radar
+      RADAR_QUERY_GRPC_TARGET: radar-index:9443
+      RADAR_TREND_GRPC_TARGET: radar-match:9443
+      RADAR_DELIVERY_GRPC_TARGET: radar-alert:9443
+    volumes:
+      - ./secrets/tls/radar-api:/etc/radar/tls:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  radar-ingest:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-ingest
+    image: radar-ingest:dev
+    env_file: secrets/env/radar-ingest.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_REDIS_URL: rediss://redis:6379
+    volumes:
+      - ./secrets/tls/radar-ingest:/etc/radar/tls:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  radar-match:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-match
+    image: radar-match:dev
+    env_file: secrets/env/radar-match.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_REDIS_URL: rediss://redis:6379
+      RADAR_GRPC_ADDR: ":9443"
+    volumes:
+      - ./secrets/tls/radar-match:/etc/radar/tls:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  radar-enrich:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-enrich
+    image: radar-enrich:dev
+    env_file: secrets/env/radar-enrich.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_REDIS_URL: rediss://redis:6379
+      RADAR_CLASSIFIER_URL: https://llama:8081/v1
+    volumes:
+      - ./secrets/tls/radar-enrich:/etc/radar/tls:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      llama:
+        condition: service_healthy
+
+  radar-index:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-index
+    image: radar-index:dev
+    env_file: secrets/env/radar-index.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_DATABASE_URL: postgres://radar_index@postgres:5432/radar?sslmode=verify-full
+      RADAR_GRPC_ADDR: ":9443"
+    volumes:
+      - ./secrets/tls/radar-index:/etc/radar/tls:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+
+  radar-alert:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-alert
+    image: radar-alert:dev
+    env_file: secrets/env/radar-alert.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_DATABASE_URL: postgres://radar_alert@postgres:5432/radar?sslmode=verify-full
+      RADAR_GRPC_ADDR: ":9443"
+      RADAR_WEBHOOK_CA_FILE: /etc/radar/tls/ca.crt
+    volumes:
+      - ./secrets/tls/radar-alert:/etc/radar/tls:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+
+  radar-archive:
+    <<: *radar-app
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        EXECUTABLE: radar-archive
+    image: radar-archive:dev
+    env_file: secrets/env/radar-archive.env
+    environment:
+      RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+      RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+      RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+      RADAR_PROBE_ADDR: ":9090"
+      RADAR_KAFKA_BROKERS: kafka:9093
+      RADAR_OBJECT_STORE_URL: https://minio:9000
+      AWS_SHARED_CREDENTIALS_FILE: /etc/radar/minio/credentials
+    volumes:
+      - ./secrets/tls/radar-archive:/etc/radar/tls:ro
+      - ./secrets/minio/credentials:/etc/radar/minio/credentials:ro
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6fab63852916c294cc8a2f1515079c4ca40248193eea8868ae742134335b989b
+    profiles: ["app"]
+    ports:
+      - "8081:8081"
+    environment:
+      LLAMA_API_KEY: ${RADAR_LLAMA_API_KEY:?run terraform -chdir=env/terraform/secrets apply}
+    volumes:
+      - ./secrets/tls/llama:/certs:ro
+      - ${RADAR_MODEL_PATH:-./models/model.gguf}:/models/model.gguf:ro
+    command:
+      - --model
+      - /models/model.gguf
+      - --host
+      - 0.0.0.0
+      - --ctx-size
+      - "4096"
+      - --parallel
+      - "4"
+      - --port
+      - "8081"
+      - --ssl-cert-file
+      - /certs/tls.crt
+      - --ssl-key-file
+      - /certs/tls.key
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--cacert", "/certs/ca.crt", "https://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s

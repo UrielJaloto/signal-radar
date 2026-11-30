@@ -39,7 +39,7 @@ locals {
   }
 
   credentials = toset(concat(
-    ["postgres/owner", "minio/root", "minio/radar_archive", "keycloak/admin", "keycloak/radar-dashboard"],
+    ["postgres/owner", "minio/root", "minio/radar_archive", "keycloak/admin", "keycloak/radar-dashboard", "llama/api-key"],
     [for login in local.database_logins : "postgres/${login}"],
     [for user in local.kafka_users : "kafka/${user}"],
     [for user in concat(keys(local.redis_users), ["radar_admin"]) : "redis/${user}"],
@@ -73,7 +73,9 @@ locals {
     })
     "radar-ingest" = merge(local.kafka_environment.radar_ingest, local.redis_environment.radar_ingest)
     "radar-match"  = merge(local.kafka_environment.radar_match, local.redis_environment.radar_match)
-    "radar-enrich" = merge(local.kafka_environment.radar_enrich, local.redis_environment.radar_enrich)
+    "radar-enrich" = merge(local.kafka_environment.radar_enrich, local.redis_environment.radar_enrich, {
+      RADAR_CLASSIFIER_API_KEY = local.passwords["llama/api-key"]
+    })
     "radar-index" = merge(local.kafka_environment.radar_index, {
       RADAR_DATABASE_PASSWORD = local.passwords["postgres/radar_index"]
     })
@@ -98,6 +100,7 @@ locals {
       RADAR_KEYCLOAK_ADMIN_PASSWORD = local.passwords["keycloak/admin"]
       RADAR_OIDC_CLIENT_SECRET      = local.passwords["keycloak/radar-dashboard"]
       RADAR_REDIS_ADMIN_PASSWORD    = local.passwords["redis/radar_admin"]
+      RADAR_LLAMA_API_KEY           = local.passwords["llama/api-key"]
     },
     { for login in local.database_logins : "RADAR_POSTGRES_${upper(login)}_PASSWORD" => local.passwords["postgres/${login}"] },
     { for user in local.kafka_users : "RADAR_KAFKA_${upper(user)}_PASSWORD" => local.passwords["kafka/${user}"] },
