@@ -1,3 +1,128 @@
 package main
 
-func main() {}
+import (
+	"context"
+	"crypto/tls"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	trendv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/trend/v1"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/config"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/httpserver"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/kafka"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/logging"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/metrics"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/mtls"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/redis"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/schedule"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/state"
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/tracing"
+	"github.com/UrielJaloto/signal-radar/internal/presentation/cli"
+	"github.com/UrielJaloto/signal-radar/internal/presentation/consumer"
+	"github.com/UrielJaloto/signal-radar/internal/presentation/grpcapi"
+	"github.com/UrielJaloto/signal-radar/internal/presentation/probe"
+	"github.com/UrielJaloto/signal-radar/internal/services/lifecycle"
+	"github.com/UrielJaloto/signal-radar/internal/services/matching"
+	"github.com/UrielJaloto/signal-radar/internal/services/trending"
+)
+
+const (
+	executable       = "radar-match"
+	exitFailure      = 1
+	exitInvalidUsage = 2
+	spikeInterval    = time.Minute
+	readinessTimeout = 2 * time.Second
+)
+
+var backoff = resilience.BackoffSettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	settings, err := config.LoadMatchSettings(config.NewReader(os.LookupEnv))
+	exitOnError(err, exitInvalidUsage)
+	systemClock, registry, shutdown := clock.NewClock(), metrics.NewRegistry(), state.NewShutdownState()
+	logger := logging.NewLogger(logging.LoggerSettings{Writer: os.Stdout, Level: settings.Common.LogLevel, Executable: executable, ReadSpanIDs: tracing.ReadSpanIDs})
+	clientTLS, err := mtls.BuildClientConfig(mtls.TLSFiles(settings.TLS))
+	exitOnError(err, exitFailure)
+	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
+	exitOnError(err, exitFailure)
+	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS,
+	})
+	exitOnError(err, exitFailure)
+	cache, err := redis.NewConnection(redis.ConnectionSettings{
+		URL: settings.Redis.URL, Username: settings.Redis.Username, Password: settings.Redis.Password, TLS: clientTLS,
+		DialTimeout: settings.Redis.DialTimeout, CommandTimeout: settings.Redis.CommandTimeout, PoolSize: settings.Redis.PoolSize,
+	})
+	exitOnError(err, exitFailure)
+	topics, producer, recorder := kafka.NewTopicNames(settings.Kafka.TopicPrefix), kafka.NewProducer(connection, tracing.NewPropagator()), metrics.NewConsumerRecorder(registry)
+	trends := redis.NewTrendStore(cache, systemClock)
+	matcher := matching.NewService(kafka.NewMatchedPublisher(producer, topics), trends, state.NewWatchStore(), systemClock)
+	spikes := trending.NewService(trends, metrics.NewCountingSpikePublisher(kafka.NewSpikePublisher(producer, topics), recorder), systemClock)
+	resources := []lifecycle.Resource{connection, cache}
+	runner := lifecycle.NewService(lifecycle.RunDependencies{
+		Resources: append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
+		Components: append(buildConsumers(settings, clientTLS, matcher, recorder, logger),
+			schedule.NewTickerJob(schedule.TickerSettings{Name: "publish-spikes", Interval: spikeInterval, Work: publishWith(spikes), Clock: systemClock, Logger: logger}),
+			buildTrendServer(settings, spikes, logger),
+			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
+		),
+		ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
+		ShutdownTimeout:   settings.Common.ShutdownTimeout, Backoff: backoff.CalculateDelay, Clock: systemClock,
+	})
+	os.Exit(cli.NewController(os.Stderr, cli.NewRunCommand(runner)).Run(ctx, os.Args[1:]))
+}
+
+func buildConsumers(settings config.MatchSettings, clientTLS *tls.Config, matcher *matching.Service, recorder metrics.ConsumerRecorder, logger *slog.Logger) []lifecycle.Component {
+	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
+	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
+	watches := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Watches}, consumer.WatchChangeDecoder{}.FollowWatches(matcher, recorder))
+	reader := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: watches},
+		consumer.NewMatchHandler(matcher, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+	return []lifecycle.Component{schedule.NewTask("watches", watches.Run), schedule.NewTask("consumer", reader.Run)}
+}
+
+func buildTrendServer(settings config.MatchSettings, spikes *trending.Service, logger *slog.Logger) lifecycle.Component {
+	serverTLS, err := mtls.BuildServerConfig(mtls.TLSFiles(settings.TLS), clock.NewClock())
+	exitOnError(err, exitFailure)
+	server := grpcapi.NewServer(serverTLS, logger, tracing.BuildGRPCServerOption())
+	trendv1.RegisterTrendServiceServer(server, grpcapi.NewTrendServer(spikes))
+	runner := httpserver.NewGRPCRunner(clock.NewClock(), settings.Common.ShutdownTimeout)
+	return schedule.NewTask("grpc", func(ctx context.Context) error { return runner.ListenAndRun(ctx, server, settings.GRPCAddress) })
+}
+
+func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
+	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
+	exitOnError(err, exitFailure)
+	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
+	for _, resource := range resources {
+		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
+	}
+	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks})
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return schedule.NewTask("probe", func(ctx context.Context) error {
+		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	})
+}
+
+func publishWith(spikes *trending.Service) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := spikes.PublishSpikes(ctx)
+		return err
+	}
+}
+
+func exitOnError(err error, code int) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(code)
+	}
+}
