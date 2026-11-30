@@ -77,7 +77,7 @@ services:
           variable="RADAR_KAFKA_$${user^^}_PASSWORD"
           scram+=(--add-scram "SCRAM-SHA-512=[name=$$user,password=$${!variable}]")
         done
-        /opt/kafka/bin/kafka-storage.sh format --ignore-formatted --standalone \
+        [ -f /var/lib/kafka/data/meta.properties ] || /opt/kafka/bin/kafka-storage.sh format --standalone \
           --cluster-id "$$(/opt/kafka/bin/kafka-storage.sh random-uuid)" \
           --config "$$work/server.properties" "$${scram[@]}"
         exec /opt/kafka/bin/kafka-server-start.sh "$$work/server.properties"
