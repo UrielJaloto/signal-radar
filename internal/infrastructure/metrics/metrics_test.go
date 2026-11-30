@@ -106,7 +106,7 @@ func TestConsumerRecorder_RecordLag(t *testing.T) {
 
 func TestConsumerRecorder_Counters(t *testing.T) {
 	recorder := NewConsumerRecorder(prometheus.NewRegistry())
-	recorder.CountSkipped("signals.raw", "unsupported_version")
+	recorder.RecordSkipped("signals.raw", "unsupported_version")
 	recorder.ObserveBatchDuration("signals.raw", time.Second)
 	recorder.CountPause("signals.matched", "dependency_unavailable")
 	recorder.CountDeadLettered()

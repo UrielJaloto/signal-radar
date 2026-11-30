@@ -10,7 +10,10 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
 )
 
-const livePattern = "GET /v1/live"
+const (
+	livePattern = "GET /v1/live"
+	sitePattern = "/"
+)
 
 type nowReader interface {
 	Now() time.Time
@@ -33,6 +36,7 @@ type RouterDependencies struct {
 	Guards    GuardDependencies
 	Handlers  HandlerSet
 	Live      http.Handler
+	Site      http.Handler
 	Logger    *slog.Logger
 	Clock     nowReader
 	Settings  RouterSettings
@@ -48,6 +52,7 @@ type router struct {
 func NewRouter(dependencies RouterDependencies) http.Handler {
 	r := &router{dependencies: dependencies, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
 	r.serveMux.Handle(livePattern, dependencies.WrapRoute(livePattern, dependencies.Live))
+	r.serveMux.Handle(sitePattern, dependencies.WrapRoute(sitePattern, dependencies.Site))
 	r.registerResources()
 	var handler http.Handler = r.serveMux
 	for _, wrap := range []func(http.Handler) http.Handler{

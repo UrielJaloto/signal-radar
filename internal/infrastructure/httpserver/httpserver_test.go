@@ -224,3 +224,14 @@ func TestGRPCRunner_Run_ServeFailure(t *testing.T) {
 		t.Fatalf("error = %v, want %v", err, errServe)
 	}
 }
+
+func TestGRPCRunner_ListenAndRun_Cases(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := NewGRPCRunner(fakeClock{}, shutdownTimeout).ListenAndRun(ctx, &gracefulServer{stopped: make(chan struct{})}, "127.0.0.1:0"); err != nil {
+		t.Fatalf("listen = %v", err)
+	}
+	if err := NewGRPCRunner(fakeClock{}, shutdownTimeout).ListenAndRun(ctx, failingServer{}, "256.0.0.1:1"); err == nil {
+		t.Fatal("invalid address accepted")
+	}
+}

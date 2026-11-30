@@ -33,7 +33,7 @@ func NewConsumerRecorder(registry prometheus.Registerer) ConsumerRecorder {
 	}
 }
 
-func (r ConsumerRecorder) CountSkipped(topic, reason string) {
+func (r ConsumerRecorder) RecordSkipped(topic, reason string) {
 	r.skipped.WithLabelValues(topic, reason).Inc()
 }
 

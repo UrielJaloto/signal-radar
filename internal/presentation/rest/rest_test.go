@@ -152,6 +152,7 @@ func newTestRig() testRig {
 		Guards: GuardDependencies{Authenticator: rig.authenticator, KeyUses: rig.keyUses, Limiter: rig.limiter, LoginLimiter: rig.loginLimiter, Idempotency: rig.idempotency},
 		Logger: slog.New(slog.NewTextHandler(rig.logs, nil)), Clock: fixedClock{}, Settings: RouterSettings{RequestTimeout: time.Second},
 		Live:      http.NotFoundHandler(),
+		Site:      http.NotFoundHandler(),
 		WrapRoute: func(_ string, handler http.Handler) http.Handler { return handler },
 	}, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
 	return rig

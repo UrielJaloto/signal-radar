@@ -159,3 +159,10 @@ func formatURL(address *url.URL) string {
 	}
 	return address.String()
 }
+
+func (t TracingSettings) FormatEndpoint() string {
+	if t.Endpoint == nil {
+		return ""
+	}
+	return t.Endpoint.String()
+}

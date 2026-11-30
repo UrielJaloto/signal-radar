@@ -129,6 +129,7 @@ type ProvisionSettings struct {
 	MinimumInsyncReplicas int
 	AdminDatabase         DatabaseSettings
 	MinIO                 MinIOSettings
+	ObjectStore           ObjectStoreSettings
 }
 
 func LoadIngestSettings(reader *Reader) (IngestSettings, error) {
@@ -187,6 +188,7 @@ func LoadProvisionSettings(reader *Reader) (ProvisionSettings, error) {
 		MinimumInsyncReplicas: reader.ReadInteger("RADAR_KAFKA_MIN_INSYNC_REPLICAS", IntegerRule{Fallback: 1, Minimum: 1, Maximum: 3}),
 		AdminDatabase:         readDatabaseSettings(reader, "RADAR_ADMIN_"),
 		MinIO:                 readMinIOSettings(reader),
+		ObjectStore:           readObjectStoreSettings(reader),
 	}
 	return settings, reader.ValidateValues()
 }

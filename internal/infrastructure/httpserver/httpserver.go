@@ -107,3 +107,11 @@ func (r GRPCRunner) Run(ctx context.Context, server GRPCServer, listener net.Lis
 	}
 	return <-served
 }
+
+func (r GRPCRunner) ListenAndRun(ctx context.Context, server GRPCServer, address string) error {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	return r.Run(ctx, server, listener)
+}
