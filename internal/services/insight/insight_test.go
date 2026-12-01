@@ -121,6 +121,8 @@ func TestService_Search_Cases(t *testing.T) {
 		{name: "empty query", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: from, To: to}},
 		{name: "invalid query", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{Query: "a", From: from, To: to}, err: watch.ErrInvalidQuery},
 		{name: "limit 101", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: from, To: to, Limit: 101}, err: page.ErrInvalidLimit},
+		{name: "open period", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{}},
+		{name: "only from", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: from}},
 		{name: "from after to", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: to, To: from}, err: ErrInvalidPeriod},
 		{name: "91 days", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: from, To: from.Add(91 * 24 * time.Hour)}, err: ErrInvalidPeriod},
 		{name: "reader down", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SearchInput{From: from, To: to}, readerError: unavailableError{}, err: unavailableError{}},

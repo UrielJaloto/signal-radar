@@ -172,6 +172,9 @@ func (s *Service) validateRule(ctx context.Context, tenantID, ruleID string) err
 }
 
 func validatePeriod(from, to time.Time) error {
+	if from.IsZero() || to.IsZero() {
+		return nil
+	}
 	if !from.Before(to) || to.Sub(from) > maximumPeriod {
 		return ErrInvalidPeriod
 	}
