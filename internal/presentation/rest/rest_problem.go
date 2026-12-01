@@ -113,5 +113,9 @@ func writeProblem(writer http.ResponseWriter, request *http.Request, problem Pro
 }
 
 func writeError(writer http.ResponseWriter, request *http.Request, err error) {
-	writeProblem(writer, request, resolveProblem(err))
+	problem := resolveProblem(err)
+	if problem.Status >= http.StatusInternalServerError {
+		recordFailure(request.Context(), err)
+	}
+	writeProblem(writer, request, problem)
 }

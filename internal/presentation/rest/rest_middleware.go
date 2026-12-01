@@ -81,12 +81,18 @@ func generateRequestID() string {
 
 func (r *router) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		started := r.dependencies.Clock.Now()
+		started, failure := r.dependencies.Clock.Now(), &failureRecord{}
 		recorder := &statusWriter{ResponseWriter: writer, status: http.StatusOK}
-		next.ServeHTTP(recorder, request)
-		r.dependencies.Logger.InfoContext(request.Context(), "request served",
+		next.ServeHTTP(recorder, request.WithContext(context.WithValue(request.Context(), failureKey, failure)))
+		attributes := []any{
 			"method", request.Method, "path", request.URL.Path, "status", recorder.status,
-			"duration", r.dependencies.Clock.Now().Sub(started), "request_id", readRequestID(request.Context()))
+			"duration", r.dependencies.Clock.Now().Sub(started), "request_id", readRequestID(request.Context()),
+		}
+		if cause := failure.Cause(); cause != nil {
+			r.dependencies.Logger.ErrorContext(request.Context(), "request failed", append(attributes, "error", cause.Error())...)
+			return
+		}
+		r.dependencies.Logger.InfoContext(request.Context(), "request served", attributes...)
 	})
 }
 

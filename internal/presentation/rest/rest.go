@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
@@ -77,7 +78,25 @@ const (
 	requestIDKey contextKey = iota
 	actorKey
 	clientAddressKey
+	failureKey
 )
+
+type failureRecord struct {
+	cause atomic.Pointer[error]
+}
+
+func recordFailure(ctx context.Context, err error) {
+	if record, isTracked := ctx.Value(failureKey).(*failureRecord); isTracked {
+		record.cause.Store(&err)
+	}
+}
+
+func (r *failureRecord) Cause() error {
+	if cause := r.cause.Load(); cause != nil {
+		return *cause
+	}
+	return nil
+}
 
 func readRequestID(ctx context.Context) string {
 	requestID, _ := ctx.Value(requestIDKey).(string)

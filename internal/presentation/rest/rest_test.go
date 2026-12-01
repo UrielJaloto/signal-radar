@@ -230,6 +230,29 @@ func TestNewRouter_LiveRouteAuthenticatesItself(t *testing.T) {
 	}
 }
 
+func TestNewRouter_LogsTheCauseOfServerErrors(t *testing.T) {
+	rig := newTestRig()
+	rig.router.dependencies.Site = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writeError(writer, request, errPlain)
+	})
+	response := serve(rig.newHandler(), httptest.NewRequest(http.MethodGet, "/", nil))
+	logs := rig.logs.String()
+	if response.Code != http.StatusInternalServerError || !strings.Contains(logs, "request failed") || !strings.Contains(logs, errPlain.Error()) {
+		t.Fatalf("status = %d, logs = %s", response.Code, logs)
+	}
+	if strings.Contains(response.Body.String(), errPlain.Error()) {
+		t.Fatalf("cause leaked to the client: %s", response.Body.String())
+	}
+}
+
+func TestWriteError_UntrackedRequestStillAnswers(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writeError(recorder, httptest.NewRequest(http.MethodGet, "/", nil), errPlain)
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+}
+
 func TestWriteJSON(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	writeJSON(recorder, http.StatusCreated, map[string]string{"id": "1"})
