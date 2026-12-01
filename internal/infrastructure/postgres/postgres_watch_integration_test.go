@@ -72,6 +72,21 @@ func TestWatchRepository_SaveWatch_RoundTrip(t *testing.T) {
 	assertEqual(t, found, saved)
 }
 
+func TestWatchRepository_FindWatch_OutsideTransaction(t *testing.T) {
+	_, database := prepareCatalog(t)
+	saved := buildFixtureWatch(t, tenantA, 1, "Go jobs")
+	saveFixtureWatches(t, database, saved)
+	repository := NewWatchRepository(database)
+	found, isFound, err := repository.FindWatch(context.Background(), tenantA, saved.ID())
+	if err != nil || !isFound {
+		t.Fatalf("find without transaction: found = %t, err = %v", isFound, err)
+	}
+	assertEqual(t, found, saved)
+	if _, isFound, err := repository.FindWatch(context.Background(), tenantB, saved.ID()); err != nil || isFound {
+		t.Fatalf("other tenant: found = %t, err = %v", isFound, err)
+	}
+}
+
 func TestWatchRepository_DuplicateName(t *testing.T) {
 	_, database := prepareCatalog(t)
 	saveFixtureWatches(t, database, buildFixtureWatch(t, tenantA, 1, "Go Jobs"))

@@ -35,7 +35,7 @@ func (r WatchRepository) SaveWatch(ctx context.Context, saved watch.Watch) error
 }
 
 func (r WatchRepository) FindWatch(ctx context.Context, tenantID, id string) (watch.Watch, bool, error) {
-	return findOne(ctx, r.database, rowQuery{statement: findWatchStatement, arguments: []any{tenantID, id}}, scanWatch)
+	return findInTenant(ctx, r.database, tenantID, rowQuery{statement: findWatchStatement, arguments: []any{tenantID, id}}, scanWatch)
 }
 
 func (r WatchRepository) ListWatches(ctx context.Context, tenantID string, cursor page.Cursor, limit page.Limit) ([]watch.Watch, page.Cursor, error) {

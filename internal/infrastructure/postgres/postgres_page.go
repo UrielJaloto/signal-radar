@@ -44,6 +44,17 @@ func findOne[T any](ctx context.Context, database *Database, query rowQuery, sca
 	return found[0], true, nil
 }
 
+func findInTenant[T any](ctx context.Context, database *Database, tenantID string, query rowQuery, scan rowScanner[T]) (T, bool, error) {
+	var value T
+	var isFound bool
+	err := NewTransactionRunner(database).Run(ctx, tenantID, func(scoped context.Context) error {
+		var err error
+		value, isFound, err = findOne(scoped, database, query, scan)
+		return err
+	})
+	return value, isFound, err
+}
+
 func listPage[T any](ctx context.Context, database *Database, query pageQuery, scan rowScanner[T]) ([]T, page.Cursor, error) {
 	cursorTime, cursorID := readCursorArguments(query.cursor)
 	rows, _ := selectQuerier(ctx, database).Query(ctx, query.statement, query.tenantID, cursorTime, cursorID, int(query.limit)+1)

@@ -84,6 +84,19 @@ func TestRuleRepository_SaveRule_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestRuleRepository_FindRule_OutsideTransaction(t *testing.T) {
+	fixture := prepareRules(t)
+	rule, change := buildFixtureRule(t, tenantA, buildFixtureID(1), 10)
+	if err := fixture.saveRule(rule, change); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	found, isFound, err := fixture.repository.FindRule(context.Background(), tenantA, rule.ID())
+	if err != nil || !isFound {
+		t.Fatalf("find without transaction: found = %t, err = %v", isFound, err)
+	}
+	assertEqual(t, found, rule)
+}
+
 func TestRuleRepository_SaveRule_UnknownWatch(t *testing.T) {
 	fixture := prepareRules(t)
 	rule, change := buildFixtureRule(t, tenantA, buildFixtureID(404), 10)

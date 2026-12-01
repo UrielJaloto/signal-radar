@@ -58,7 +58,7 @@ func (r RuleRepository) DeleteRule(ctx context.Context, tenantID, id string, cha
 }
 
 func (r RuleRepository) FindRule(ctx context.Context, tenantID, id string) (alert.Rule, bool, error) {
-	return findOne(ctx, r.database, rowQuery{statement: findRuleStatement, arguments: []any{tenantID, id}}, r.scanRule)
+	return findInTenant(ctx, r.database, tenantID, rowQuery{statement: findRuleStatement, arguments: []any{tenantID, id}}, r.scanRule)
 }
 
 func (r RuleRepository) ListRules(ctx context.Context, tenantID string, cursor page.Cursor, limit page.Limit) ([]alert.Rule, page.Cursor, error) {
