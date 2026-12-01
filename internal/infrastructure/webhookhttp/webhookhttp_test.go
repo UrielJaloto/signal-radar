@@ -177,6 +177,32 @@ func TestGuardedDialer_Errors(t *testing.T) {
 	}
 }
 
+func TestGuardedDialer_TriesTheNextAddressWhenOneRefuses(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	refusing, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	_ = refusing.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	allowed := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	dialer := &guardedDialer{guard: NewGuard(allowed), lookupHost: resolveTo("10.0.0.1", "127.0.0.2", "127.0.0.1"), dialer: &net.Dialer{}}
+	connection, err := dialer.DialContext(t.Context(), "tcp", "hooks.example.com:"+port)
+	if err != nil {
+		t.Fatalf("dial = %v, want the third address", err)
+	}
+	_ = connection.Close()
+	dialer.lookupHost = resolveTo("10.0.0.1", "127.0.0.2")
+	_, err = dialer.DialContext(t.Context(), "tcp", "hooks.example.com:"+port)
+	if !errors.Is(err, ErrBlockedDestination) || !strings.Contains(err.Error(), "127.0.0.2") {
+		t.Fatalf("all failing error = %v, want the refusal and the dial failure", err)
+	}
+}
+
 func TestNewSender_AuthorityErrors(t *testing.T) {
 	clock := newFakeClock()
 	if _, err := NewSender(SenderSettings{CAFile: filepath.Join(t.TempDir(), "missing.pem")}, clock); err == nil {

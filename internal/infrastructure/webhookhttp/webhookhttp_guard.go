@@ -2,6 +2,7 @@ package webhookhttp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -46,11 +47,20 @@ func (d *guardedDialer) DialContext(ctx context.Context, network, address string
 	if err != nil {
 		return nil, fmt.Errorf("resolving webhook host: %w", err)
 	}
-	refusal := fmt.Errorf("%w: %s resolves to no address", ErrBlockedDestination, host)
+	var failures []error
 	for _, candidate := range candidates {
-		if refusal = d.guard.CheckAddress(candidate); refusal == nil {
-			return d.dialer.DialContext(ctx, network, net.JoinHostPort(candidate.Unmap().String(), port))
+		if refusal := d.guard.CheckAddress(candidate); refusal != nil {
+			failures = append(failures, refusal)
+			continue
 		}
+		connection, err := d.dialer.DialContext(ctx, network, net.JoinHostPort(candidate.Unmap().String(), port))
+		if err == nil {
+			return connection, nil
+		}
+		failures = append(failures, err)
 	}
-	return nil, refusal
+	if len(failures) == 0 {
+		return nil, fmt.Errorf("%w: %s resolves to no address", ErrBlockedDestination, host)
+	}
+	return nil, errors.Join(failures...)
 }
