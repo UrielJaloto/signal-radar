@@ -58,6 +58,18 @@ func TestNewWatch_Cases(t *testing.T) {
 	}
 }
 
+func TestNewWatch_OmittedSourcesMeanEverySource(t *testing.T) {
+	input := validWatchInput()
+	input.Sources = nil
+	watch, err := NewWatch(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"bluesky", "feed", "github", "hackernews"}; !slices.Equal(watch.Sources(), want) {
+		t.Fatalf("sources = %v, want %v", watch.Sources(), want)
+	}
+}
+
 func elevenLanguages() []string {
 	return []string{"aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii", "jj", "kk"}
 }

@@ -56,6 +56,9 @@ type WatchSnapshot struct {
 }
 
 func NewWatch(input WatchInput) (Watch, error) {
+	if input.Sources == nil {
+		input.Sources = slices.Clone(knownSources)
+	}
 	return RestoreWatch(WatchSnapshot{WatchInput: input, UpdatedAt: input.CreatedAt})
 }
 
