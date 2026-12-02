@@ -178,7 +178,7 @@ func TestResilientClassifier_BreakerOpen(t *testing.T) {
 		_, _ = classifier.Classify(context.Background(), sampleRequest)
 	}
 	_, err := classifier.Classify(context.Background(), sampleRequest)
-	if !errors.Is(err, enrichment.ErrClassifierUnavailable) || captured.count() != 10 {
+	if !errors.Is(err, enrichment.ErrClassifierUnavailable) || captured.count() != 10 || classifier.BreakerState() != "open" {
 		t.Fatalf("error = %v, calls = %d", err, captured.count())
 	}
 }

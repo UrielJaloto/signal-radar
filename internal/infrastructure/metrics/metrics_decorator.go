@@ -67,7 +67,15 @@ func NewTimingClassifier(next enrichment.Classifier, recorder ClassifierRecorder
 func (c TimingClassifier) Classify(ctx context.Context, request enrichment.ClassificationRequest) (enrichment.ClassificationResponse, error) {
 	timer := prometheus.NewTimer(c.recorder.duration.WithLabelValues())
 	defer timer.ObserveDuration()
-	return c.next.Classify(ctx, request)
+	response, err := c.next.Classify(ctx, request)
+	if reader, isReader := c.next.(breakerStateReader); isReader {
+		c.recorder.RecordBreakerState(reader.BreakerState())
+	}
+	return response, err
+}
+
+type breakerStateReader interface {
+	BreakerState() string
 }
 
 func NewCountingWebhookSender(next alerting.WebhookSender, recorder DeliveryRecorder) CountingWebhookSender {

@@ -172,6 +172,20 @@ func TestTimingClassifier_Records(t *testing.T) {
 	}
 }
 
+type openBreakerClassifier struct{ stageDoubles }
+
+func (openBreakerClassifier) BreakerState() string {
+	return "open"
+}
+
+func TestTimingClassifier_RecordsBreakerState(t *testing.T) {
+	recorder := NewClassifierRecorder(prometheus.NewRegistry())
+	_, _ = NewTimingClassifier(openBreakerClassifier{}, recorder).Classify(context.Background(), enrichment.ClassificationRequest{})
+	if state := testutil.ToFloat64(recorder.breakerState.WithLabelValues()); state != 2 {
+		t.Fatalf("breaker state = %v, want 2", state)
+	}
+}
+
 func TestCountingWebhookSender_Cases(t *testing.T) {
 	recorder := NewDeliveryRecorder(prometheus.NewRegistry())
 	_ = NewCountingWebhookSender(stageDoubles{}, recorder).SendWebhook(context.Background(), alerting.WebhookRequest{})

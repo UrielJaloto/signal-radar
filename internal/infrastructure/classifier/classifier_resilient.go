@@ -73,6 +73,10 @@ func (c *ResilientClassifier) Classify(ctx context.Context, request enrichment.C
 	return response, nil
 }
 
+func (c *ResilientClassifier) BreakerState() string {
+	return c.breaker.State()
+}
+
 func newRetryDecider() func(error) resilience.RetryDecision {
 	invalidAnswers := 0
 	return func(err error) resilience.RetryDecision {
