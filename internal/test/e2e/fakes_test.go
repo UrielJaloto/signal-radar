@@ -195,8 +195,9 @@ func defaultAnswer(string) string {
 }
 
 func (f *classifierServer) serve(writer http.ResponseWriter, request *http.Request) {
+	text := f.recordCall(request)
 	f.waitWhileHeld(request.Context())
-	f.answerRequest(writer, request)
+	f.answerRequest(writer, text)
 }
 
 func (f *classifierServer) waitWhileHeld(ctx context.Context) {
@@ -215,32 +216,38 @@ func (f *classifierServer) waitWhileHeld(ctx context.Context) {
 	}
 }
 
-func (f *classifierServer) answerRequest(writer http.ResponseWriter, request *http.Request) {
+func (f *classifierServer) recordCall(request *http.Request) string {
 	var body struct {
 		Messages []struct {
 			Content string `json:"content"`
 		} `json:"messages"`
 	}
 	_ = json.NewDecoder(request.Body).Decode(&body)
-	f.mutex.Lock()
-	defer f.mutex.Unlock()
-	f.calls++
 	var content struct {
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal([]byte(body.Messages[len(body.Messages)-1].Content), &content)
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.calls++
 	f.texts = append(f.texts, content.Text)
+	return content.Text
+}
+
+func (f *classifierServer) answerRequest(writer http.ResponseWriter, text string) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
 	if clock.NewClock().Now().Before(f.failUntil) {
 		f.failedCalls++
 		writer.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if f.refusedTerm != "" && strings.Contains(content.Text, f.refusedTerm) {
+	if f.refusedTerm != "" && strings.Contains(text, f.refusedTerm) {
 		f.failedCalls++
 		writer.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	encoded, _ := json.Marshal(f.answer(content.Text))
+	encoded, _ := json.Marshal(f.answer(text))
 	fmt.Fprintf(writer, `{"choices":[{"message":{"content":%s}}]}`, encoded)
 }
 
