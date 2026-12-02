@@ -187,9 +187,8 @@ func createKeycloakUser(t *testing.T, email, password string) {
 	})
 }
 
-func loginThroughKeycloak(t *testing.T, jar http.CookieJar, email, password string) *http.Client {
+func loginThroughKeycloak(t *testing.T, client *http.Client, email, password string) {
 	t.Helper()
-	client := &http.Client{Jar: jar, Transport: &http.Transport{TLSClientConfig: suite.certificates.clientConfig()}, Timeout: 15 * time.Second}
 	page, err := client.Get(publicURL + "/auth/login")
 	if err != nil {
 		t.Fatalf("login page: %v", err)
@@ -204,7 +203,6 @@ func loginThroughKeycloak(t *testing.T, jar http.CookieJar, email, password stri
 		t.Fatalf("login: %v %v", err, response)
 	}
 	_ = response.Body.Close()
-	return client
 }
 
 func readBody(t *testing.T, response *http.Response) string {

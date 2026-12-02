@@ -69,6 +69,8 @@ func (f *jetstreamServer) PushFrame(frame string) {
 	f.posts <- frame
 }
 
+const hackerNewsHistory = 1000
+
 type hackerNewsServer struct {
 	server  *httptest.Server
 	mutex   sync.Mutex
@@ -77,7 +79,7 @@ type hackerNewsServer struct {
 }
 
 func startHackerNews() *hackerNewsServer {
-	fake := &hackerNewsServer{maxItem: 1000, items: map[int64]string{}}
+	fake := &hackerNewsServer{maxItem: hackerNewsHistory, items: map[int64]string{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	return fake
 }
@@ -91,7 +93,10 @@ func (f *hackerNewsServer) serve(writer http.ResponseWriter, request *http.Reque
 	}
 	id, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/item/"), ".json"), 10, 64)
 	body, isKnown := f.items[id]
-	if !isKnown {
+	switch {
+	case !isKnown && id > 0 && id <= hackerNewsHistory:
+		body = fmt.Sprintf(`{"id":%d,"type":"comment","by":"e2e","time":1}`, id)
+	case !isKnown:
 		body = "null"
 	}
 	fmt.Fprint(writer, body)
@@ -130,7 +135,7 @@ func (f *gitHubServer) PushIssue(title string) {
 	defer f.mutex.Unlock()
 	id := strconv.Itoa(len(f.events) + 1)
 	event := map[string]any{
-		"id": id, "type": "IssuesEvent", "repo": map[string]any{"name": "e2e/radar"},
+		"id": id, "type": "IssuesEvent", "repo": map[string]any{"name": "e2e/radar"}, "actor": map[string]any{"login": "e2e"},
 		"payload":    map[string]any{"action": "opened", "issue": map[string]any{"title": title, "html_url": "https://github.com/e2e/radar/issues/" + id}},
 		"created_at": clock.NewClock().Now().UTC().Format(time.RFC3339),
 	}
@@ -174,6 +179,9 @@ type classifierServer struct {
 	calls       int
 	failedCalls int
 	texts       []string
+	refusedTerm string
+	held        chan struct{}
+	pending     int
 }
 
 func startClassifier() *classifierServer {
@@ -187,6 +195,27 @@ func defaultAnswer(string) string {
 }
 
 func (f *classifierServer) serve(writer http.ResponseWriter, request *http.Request) {
+	f.waitWhileHeld(request.Context())
+	f.answerRequest(writer, request)
+}
+
+func (f *classifierServer) waitWhileHeld(ctx context.Context) {
+	f.mutex.Lock()
+	held := f.held
+	if held != nil {
+		f.pending++
+	}
+	f.mutex.Unlock()
+	if held == nil {
+		return
+	}
+	select {
+	case <-held:
+	case <-ctx.Done():
+	}
+}
+
+func (f *classifierServer) answerRequest(writer http.ResponseWriter, request *http.Request) {
 	var body struct {
 		Messages []struct {
 			Content string `json:"content"`
@@ -196,16 +225,21 @@ func (f *classifierServer) serve(writer http.ResponseWriter, request *http.Reque
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	f.calls++
-	if clock.NewClock().Now().Before(f.failUntil) {
-		f.failedCalls++
-		writer.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
 	var content struct {
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal([]byte(body.Messages[len(body.Messages)-1].Content), &content)
 	f.texts = append(f.texts, content.Text)
+	if clock.NewClock().Now().Before(f.failUntil) {
+		f.failedCalls++
+		writer.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if f.refusedTerm != "" && strings.Contains(content.Text, f.refusedTerm) {
+		f.failedCalls++
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	encoded, _ := json.Marshal(f.answer(content.Text))
 	fmt.Fprintf(writer, `{"choices":[{"message":{"content":%s}}]}`, encoded)
 }
@@ -224,6 +258,49 @@ func (f *classifierServer) FailFor(duration time.Duration) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	f.failUntil = clock.NewClock().Now().Add(duration)
+}
+
+func (f *classifierServer) Hold() func() {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	held := make(chan struct{})
+	f.held, f.pending = held, 0
+	return func() {
+		f.mutex.Lock()
+		defer f.mutex.Unlock()
+		f.held = nil
+		close(held)
+	}
+}
+
+func (f *classifierServer) Pending() int {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	return f.pending
+}
+
+func (f *classifierServer) ForgetCalls() {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.texts, f.calls = nil, 0
+}
+
+func (f *classifierServer) CallsPerText(term string) map[string]int {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	counts := map[string]int{}
+	for _, text := range f.texts {
+		if strings.Contains(text, term) {
+			counts[text]++
+		}
+	}
+	return counts
+}
+
+func (f *classifierServer) RefuseTerm(term string) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.refusedTerm = term
 }
 
 func (f *classifierServer) Calls() int {

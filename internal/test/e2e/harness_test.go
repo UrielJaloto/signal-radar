@@ -131,14 +131,38 @@ func tls12Listen(address string, config *tls.Config) (net.Listener, error) {
 }
 
 type StackOptions struct {
-	Sources string
+	Sources  string
+	Settings map[string]map[string]string
 }
 
 type process struct {
-	name    string
-	command *exec.Cmd
-	output  *lockedBuffer
-	probe   string
+	name     string
+	command  *exec.Cmd
+	output   *lockedBuffer
+	probe    string
+	exited   chan struct{}
+	exitCode int
+}
+
+func (p *process) wait() {
+	_ = p.command.Wait()
+	p.exitCode = p.command.ProcessState.ExitCode()
+	close(p.exited)
+}
+
+func (p *process) Signal(signal syscall.Signal) {
+	_ = p.command.Process.Signal(signal)
+}
+
+func (p *process) AwaitExit(bound time.Duration) (int, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
+	defer cancel()
+	select {
+	case <-p.exited:
+		return p.exitCode, true
+	case <-ctx.Done():
+		return 0, false
+	}
 }
 
 type Stack struct {
@@ -150,12 +174,13 @@ type Stack struct {
 	Classifier *classifierServer
 	Receiver   *webhookReceiver
 	processes  []*process
+	options    StackOptions
 	t          *testing.T
 }
 
 func newStack(t *testing.T, options StackOptions) *Stack {
 	t.Helper()
-	stack := &Stack{ID: newRunID(t), Receiver: suite.receiver, t: t}
+	stack := &Stack{ID: newRunID(t), Receiver: suite.receiver, options: options, t: t}
 	clearRedisKeys(t)
 	createDatabase(t, stack.databaseName())
 	t.Cleanup(func() { deleteRunResources(t, stack) })
@@ -201,6 +226,17 @@ func (s *Stack) runProvision(t *testing.T) {
 	}
 }
 
+func (s *Stack) RunCommand(t *testing.T, options StackOptions, name string, arguments ...string) string {
+	t.Helper()
+	command := exec.Command(filepath.Join(suite.binaries, name), arguments...)
+	command.Env = s.environment(t, name, "127.0.0.1:19199", options)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, arguments, err, output)
+	}
+	return string(output)
+}
+
 func (s *Stack) start(t *testing.T, name, probe string, options StackOptions) {
 	t.Helper()
 	output := &lockedBuffer{}
@@ -209,7 +245,31 @@ func (s *Stack) start(t *testing.T, name, probe string, options StackOptions) {
 	if err := command.Start(); err != nil {
 		t.Fatalf("starting %s: %v", name, err)
 	}
-	s.processes = append(s.processes, &process{name: name, command: command, output: output, probe: probe})
+	started := &process{name: name, command: command, output: output, probe: probe, exited: make(chan struct{})}
+	go started.wait()
+	s.processes = append(s.processes, started)
+}
+
+func (s *Stack) Process(name string) *process {
+	for _, running := range s.processes {
+		if running.name == name {
+			return running
+		}
+	}
+	return nil
+}
+
+func (s *Stack) Restart(t *testing.T, name string) {
+	t.Helper()
+	previous := s.Process(name)
+	command := exec.Command(filepath.Join(suite.binaries, name))
+	command.Env, command.Stdout, command.Stderr = s.environment(t, name, previous.probe, s.options), previous.output, previous.output
+	if err := command.Start(); err != nil {
+		t.Fatalf("restarting %s: %v", name, err)
+	}
+	previous.command, previous.exited = command, make(chan struct{})
+	go previous.wait()
+	s.awaitProcess(t, previous)
 }
 
 func (s *Stack) stop() {
@@ -226,35 +286,38 @@ func (s *Stack) stop() {
 }
 
 func stopProcess(running *process) {
-	_ = running.command.Process.Signal(syscall.SIGTERM)
-	exited := make(chan struct{})
-	go func() {
-		_ = running.command.Wait()
-		close(exited)
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
-	defer cancel()
-	select {
-	case <-exited:
-	case <-ctx.Done():
+	running.Signal(syscall.SIGTERM)
+	if _, hasExited := running.AwaitExit(stopBound); !hasExited {
 		_ = running.command.Process.Kill()
-		<-exited
+		<-running.exited
 	}
 }
 
 func (s *Stack) awaitReadiness(t *testing.T) {
 	t.Helper()
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: suite.certificates.clientConfig()}, Timeout: 2 * time.Second}
 	for _, running := range s.processes {
-		eventually(t, readinessBound, running.name+" never became ready", func() bool {
-			response, err := client.Get("https://" + running.probe + "/readyz")
-			if err != nil {
-				return false
-			}
-			_ = response.Body.Close()
-			return response.StatusCode == http.StatusOK
-		})
+		s.awaitProcess(t, running)
 	}
+}
+
+func (s *Stack) awaitProcess(t *testing.T, running *process) {
+	t.Helper()
+	eventually(t, readinessBound, running.name+" never became ready", func() bool {
+		return readProbe(running.probe, "/readyz") == http.StatusOK
+	})
+}
+
+func probeClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: suite.certificates.clientConfig()}, Timeout: 2 * time.Second}
+}
+
+func readProbe(probe, path string) int {
+	response, err := probeClient().Get("https://" + probe + path)
+	if err != nil {
+		return 0
+	}
+	_ = response.Body.Close()
+	return response.StatusCode
 }
 
 func (s *Stack) environment(t *testing.T, name, probe string, options StackOptions) []string {
@@ -272,6 +335,9 @@ func (s *Stack) environment(t *testing.T, name, probe string, options StackOptio
 		values[key] = value
 	}
 	for key, value := range s.executableSettings(name, options) {
+		values[key] = value
+	}
+	for key, value := range options.Settings[name] {
 		values[key] = value
 	}
 	environment := os.Environ()
@@ -292,7 +358,7 @@ func (s *Stack) executableSettings(name string, options StackOptions) map[string
 	return map[string]map[string]string{
 		"radar-provision": {"RADAR_ADMIN_DATABASE_URL": database("radar_provision"), "RADAR_MINIO_URL": "https://minio:9000", "RADAR_OBJECT_STORE_BUCKET": s.bucketName()},
 		"radar-api": {
-			"RADAR_HTTP_ADDR": apiAddress, "RADAR_PUBLIC_URL": publicURL, "RADAR_DATABASE_URL": database("radar_api"), "RADAR_REDIS_URL": "rediss://redis:6379",
+			"RADAR_HTTP_ADDR": apiAddress, "RADAR_PUBLIC_URL": publicURL, "RADAR_TRUSTED_PROXY_CIDRS": "127.0.0.1/32,::1/128", "RADAR_DATABASE_URL": database("radar_api"), "RADAR_REDIS_URL": "rediss://redis:6379",
 			"RADAR_OIDC_ISSUER_URL": keycloakURL + "/realms/radar", "RADAR_QUERY_GRPC_TARGET": "localhost:19201",
 			"RADAR_TREND_GRPC_TARGET": "localhost:19202", "RADAR_DELIVERY_GRPC_TARGET": "localhost:19203",
 		},
