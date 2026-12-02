@@ -63,7 +63,7 @@ func (c *ResilientClassifier) Classify(ctx context.Context, request enrichment.C
 			return err
 		})
 	})
-	if errors.Is(err, resilience.ErrBulkheadFull) || errors.Is(err, resilience.ErrBreakerOpen) {
+	if errors.Is(err, resilience.ErrBulkheadFull) || errors.Is(err, resilience.ErrBreakerOpen) || isTransientFailure(err) {
 		return enrichment.ClassificationResponse{}, fmt.Errorf("%w: %w", enrichment.ErrClassifierUnavailable, err)
 	}
 	if err != nil {
@@ -75,6 +75,11 @@ func (c *ResilientClassifier) Classify(ctx context.Context, request enrichment.C
 
 func (c *ResilientClassifier) BreakerState() string {
 	return c.breaker.State()
+}
+
+func isTransientFailure(err error) bool {
+	var failed *CallError
+	return errors.As(err, &failed) && failed.IsTransient()
 }
 
 func newRetryDecider() func(error) resilience.RetryDecision {

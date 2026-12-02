@@ -165,6 +165,19 @@ func TestResilientClassifier_UnknownErrorNotRetried(t *testing.T) {
 	}
 }
 
+func TestResilientClassifier_ExhaustedTransientMeansUnavailable(t *testing.T) {
+	inner := classifierFunc(func(context.Context, enrichment.ClassificationRequest) (enrichment.ClassificationResponse, error) {
+		return enrichment.ClassificationResponse{}, &CallError{Status: http.StatusInternalServerError, Cause: errors.New("down")}
+	})
+	settings := testResilience
+	settings.Attempts = 1
+	classifier := NewResilientClassifier(inner, settings, newFakeClock())
+	var failure *enrichment.ClassificationFailure
+	if _, err := classifier.Classify(context.Background(), sampleRequest); !errors.Is(err, enrichment.ErrClassifierUnavailable) || errors.As(err, &failure) {
+		t.Fatalf("error = %v, want the classifier reported unavailable instead of a dead letter", err)
+	}
+}
+
 type classifierFunc func(context.Context, enrichment.ClassificationRequest) (enrichment.ClassificationResponse, error)
 
 func (f classifierFunc) Classify(ctx context.Context, request enrichment.ClassificationRequest) (enrichment.ClassificationResponse, error) {
