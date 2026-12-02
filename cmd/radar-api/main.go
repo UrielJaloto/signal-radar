@@ -76,7 +76,7 @@ func main() {
 		Resources: []lifecycle.Resource{schedule.NewCloser("tracing", stopTracing), database, cache, provider, schedule.NewCloser("outbox-publisher", publisher.Close)},
 		Components: append(buildConsumers(settings, clientTLS, wired, metrics.NewConsumerRecorder(registry), logger),
 			buildHTTPServer(settings, wired, cache, metrics.NewHTTPRecorder(registry), logger),
-			schedule.NewTask("outbox", wired.outbox.RelayEvents),
+			schedule.NewRestartingJob(schedule.RestartSettings{Name: "outbox", Work: wired.outbox.RelayEvents, Backoff: backoff, Clock: systemClock, Logger: logger}),
 			schedule.NewTickerJob(schedule.TickerSettings{Name: "purge-idempotency", Interval: settings.HTTP.IdempotencyPurgeInterval, Work: purgeWith(wired.idempotency), Clock: systemClock, Logger: logger}),
 			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, []lifecycle.Resource{provider}),
 		),
