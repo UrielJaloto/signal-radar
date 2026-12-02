@@ -7,7 +7,10 @@ import (
 	"testing"
 )
 
-var errStore = errors.New("store failed")
+var (
+	errStore      = errors.New("store failed")
+	errLeadership = errors.New("leadership release failed")
+)
 
 type outboxFakes struct {
 	pending          []OutboxEvent
@@ -22,6 +25,8 @@ type outboxFakes struct {
 	deleteError      error
 	cancelAfterWaits int
 	cancel           context.CancelFunc
+	releases         int
+	releaseError     error
 }
 
 func newEvents(ids ...int64) []OutboxEvent {
@@ -39,6 +44,14 @@ func (o *outboxFakes) AcquireLeadership(context.Context) (bool, error) {
 	isLeader := o.leadership[0]
 	o.leadership = o.leadership[1:]
 	return isLeader, o.leadershipError
+}
+
+func (o *outboxFakes) ReleaseLeadership(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	o.releases++
+	return o.releaseError
 }
 
 func (o *outboxFakes) ClaimEvents(_ context.Context, limit int) ([]OutboxEvent, error) {
@@ -150,8 +163,16 @@ func TestService_RelayEvents_WaitsForLeadership(t *testing.T) {
 func TestService_RelayEvents_Canceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	fakes := &outboxFakes{cancelAfterWaits: 1, cancel: cancel}
-	if err := newService(fakes).RelayEvents(ctx); !errors.Is(err, context.Canceled) || fakes.waits != 1 {
-		t.Fatalf("error = %v, waits = %d", err, fakes.waits)
+	if err := newService(fakes).RelayEvents(ctx); !errors.Is(err, context.Canceled) || fakes.waits != 1 || fakes.releases != 1 {
+		t.Fatalf("error = %v, waits = %d, releases = %d", err, fakes.waits, fakes.releases)
+	}
+}
+
+func TestService_RelayEvents_ReportsReleaseFailure(t *testing.T) {
+	fakes := &outboxFakes{pending: newEvents(1), publishError: errStore, releaseError: errLeadership}
+	err := newService(fakes).RelayEvents(context.Background())
+	if !errors.Is(err, errStore) || !errors.Is(err, errLeadership) {
+		t.Fatalf("error = %v, want both the relay and the release failure", err)
 	}
 }
 

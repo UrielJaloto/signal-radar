@@ -2,6 +2,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -9,6 +10,7 @@ const batchSize = 500
 
 type OutboxStore interface {
 	AcquireLeadership(ctx context.Context) (bool, error)
+	ReleaseLeadership(ctx context.Context) error
 	ClaimEvents(ctx context.Context, limit int) ([]OutboxEvent, error)
 	DeleteEvents(ctx context.Context, ids []int64) error
 	WaitForEvents(ctx context.Context) error
@@ -28,6 +30,14 @@ func NewService(store OutboxStore, publisher EventPublisher) *Service {
 }
 
 func (s *Service) RelayEvents(ctx context.Context) error {
+	err := s.relayUntilStopped(ctx)
+	if released := s.store.ReleaseLeadership(context.WithoutCancel(ctx)); released != nil {
+		return errors.Join(err, fmt.Errorf("releasing outbox leadership: %w", released))
+	}
+	return err
+}
+
+func (s *Service) relayUntilStopped(ctx context.Context) error {
 	for {
 		relayed, err := s.RelayBatch(ctx)
 		if err != nil {
