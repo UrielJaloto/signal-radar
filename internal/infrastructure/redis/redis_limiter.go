@@ -18,6 +18,8 @@ const (
 	maximumLocalKeys = 100_000
 )
 
+var limiterBreaker = resilience.BreakerSettings{FailureThreshold: 3, OpenDuration: 10 * time.Second, HalfOpenProbes: 1}
+
 type LimitPolicy struct {
 	Rate  float64
 	Burst int
@@ -28,6 +30,7 @@ type Limiter struct {
 	script    *goredis.Script
 	policy    LimitPolicy
 	fallback  *localBuckets
+	breaker   *resilience.Breaker
 	clock     nowReader
 	fallbacks atomic.Int64
 }
@@ -46,12 +49,20 @@ type localBucket struct {
 
 func NewLimiter(connection *Connection, policy LimitPolicy, clock nowReader) *Limiter {
 	fallback := &localBuckets{buckets: map[string]*localBucket{}, policy: policy, clock: clock}
-	return &Limiter{client: connection.client, script: loadScripts("limiter.lua"), policy: policy, fallback: fallback, clock: clock}
+	return &Limiter{
+		client: connection.client, script: loadScripts("limiter.lua"), policy: policy, fallback: fallback,
+		breaker: resilience.NewBreaker(limiterBreaker, clock), clock: clock,
+	}
 }
 
 func (l *Limiter) TakeToken(ctx context.Context, key string) (bool, time.Duration, error) {
 	rate := strconv.FormatFloat(l.policy.Rate, 'g', -1, 64)
-	result, err := l.script.Run(ctx, l.client, []string{rateKeyPrefix + key}, rate, l.policy.Burst, l.clock.Now().UnixMilli()).Int64Slice()
+	var result []int64
+	err := l.breaker.Run(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = l.script.Run(ctx, l.client, []string{rateKeyPrefix + key}, rate, l.policy.Burst, l.clock.Now().UnixMilli()).Int64Slice()
+		return err
+	})
 	if err != nil {
 		l.fallbacks.Add(1)
 		isAllowed, wait := l.fallback.takeToken(key)
