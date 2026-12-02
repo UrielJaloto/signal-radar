@@ -71,7 +71,7 @@ func main() {
 		ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
 		ShutdownTimeout:   settings.Common.ShutdownTimeout, Backoff: backoff.CalculateDelay, Clock: systemClock,
 	})
-	controller := cli.NewController(os.Stderr, cli.NewRunCommand(runner), cli.NewReplayArchiveCommand(service, os.Stdout))
+	controller := cli.NewController(os.Stderr, cli.NewRunCommand(runner), cli.WithResources(cli.NewReplayArchiveCommand(service, os.Stdout), connection, store))
 	os.Exit(controller.Run(ctx, os.Args[1:]))
 }
 
