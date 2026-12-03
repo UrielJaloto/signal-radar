@@ -28,7 +28,7 @@ func (failingReader) Read([]byte) (int, error) {
 	return 0, errRandom
 }
 
-func newTestCipher(t *testing.T, purpose string) Cipher {
+func newTestCipher(t testing.TB, purpose string) Cipher {
 	t.Helper()
 	cipher, err := NewCipher(testKey, purpose, rand.Reader)
 	if err != nil {
@@ -37,7 +37,7 @@ func newTestCipher(t *testing.T, purpose string) Cipher {
 	return cipher
 }
 
-func newTestSealer(t *testing.T) Sealer {
+func newTestSealer(t testing.TB) Sealer {
 	t.Helper()
 	return NewSealer(newTestCipher(t, PurposeLogin), newTestCipher(t, PurposeSession))
 }

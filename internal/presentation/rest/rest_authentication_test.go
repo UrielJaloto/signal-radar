@@ -122,3 +122,39 @@ func TestRecordKeyUse_Cases(t *testing.T) {
 		t.Fatalf("route calls = %d, logs = %s", route.count(), rig.logs.String())
 	}
 }
+
+func TestNewRouter_EveryRouteAuthenticated(t *testing.T) {
+	rig := newTestRig()
+	var patterns []string
+	rig.router.dependencies.WrapRoute = func(pattern string, handler http.Handler) http.Handler {
+		patterns = append(patterns, pattern)
+		return handler
+	}
+	handler := rig.newHandler()
+	walked := 0
+	for _, pattern := range patterns {
+		method, path, hasMethod := strings.Cut(pattern, " ")
+		if !hasMethod || pattern == livePattern || !strings.HasPrefix(path, "/v1/") {
+			continue
+		}
+		walked++
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, concretePath(path), strings.NewReader("{}")))
+		if recorder.Code != http.StatusUnauthorized {
+			t.Errorf("%s answered %d without credentials, want 401", pattern, recorder.Code)
+		}
+	}
+	if walked == 0 {
+		t.Fatal("no /v1 route was registered")
+	}
+}
+
+func concretePath(pattern string) string {
+	segments := strings.Split(pattern, "/")
+	for index, segment := range segments {
+		if strings.HasPrefix(segment, "{") {
+			segments[index] = "00000000-0000-0000-0000-000000000001"
+		}
+	}
+	return strings.Join(segments, "/")
+}
