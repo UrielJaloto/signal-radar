@@ -1,0 +1,121 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.67.0@sha256:94711c60051c6cab848a292e3a67f62623fcee361b2bb661f43b17184f4afdac
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  tested:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: ci passed for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --json conclusion --jq 'length')
+          test "$conclusion" -gt 0
+
+  binaries:
+    runs-on: ubuntu-24.04
+    needs: tested
+    strategy:
+      matrix:
+        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
+        executable: [radar-provision, radar-api, radar-ingest, radar-match, radar-enrich, radar-index, radar-alert, radar-archive]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: build
+        env:
+          TARGET: ${{ matrix.target }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          os="${TARGET%/*}"
+          arch="${TARGET#*/}"
+          name="${EXECUTABLE}_${VERSION}_${os}_${arch}"
+          binary="$EXECUTABLE"
+          if [ "$os" = windows ]; then binary="$EXECUTABLE.exe"; fi
+          mkdir -p "dist/$name"
+          CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w" -o "dist/$name/$binary" "./cmd/$EXECUTABLE"
+          cp LICENSE "dist/$name/"
+          if [ "$os" = windows ]; then
+            (cd dist && zip -qr "$name.zip" "$name")
+          else
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          fi
+          rm -rf "dist/$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: binary-${{ matrix.executable }}-${{ strategy.job-index }}
+          path: dist/*
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: tested
+    strategy:
+      matrix:
+        executable: [radar-provision, radar-api, radar-ingest, radar-match, radar-enrich, radar-index, radar-alert, radar-archive]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: scan
+        env:
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          docker build --build-arg EXECUTABLE="$EXECUTABLE" -t "$EXECUTABLE:scan" .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$EXECUTABLE:scan"
+          mkdir -p sbom
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(pwd)/sbom:/sbom" "$TRIVY_IMAGE" image --format cyclonedx --output "/sbom/$EXECUTABLE.cdx.json" "$EXECUTABLE:scan"
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: EXECUTABLE=${{ matrix.executable }}
+          push: true
+          tags: |
+            ghcr.io/urieljaloto/${{ matrix.executable }}:${{ env.VERSION }}
+            ghcr.io/urieljaloto/${{ matrix.executable }}:latest
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-name: ghcr.io/urieljaloto/${{ matrix.executable }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbom-${{ matrix.executable }}
+          path: sbom/*
+
+  release:
+    runs-on: ubuntu-24.04
+    needs: [binaries, images]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: dist
+          merge-multiple: true
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
+          gh release create "$VERSION" dist/*.tar.gz dist/*.zip dist/*.cdx.json dist/checksums.txt --title "$VERSION" --generate-notes --verify-tag
