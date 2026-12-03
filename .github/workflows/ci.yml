@@ -1,0 +1,145 @@
+name: ci
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOLANG_IMAGE: golang:1.27@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+  TRIVY_IMAGE: aquasec/trivy:0.67.0@sha256:94711c60051c6cab848a292e3a67f62623fcee361b2bb661f43b17184f4afdac
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+  EXECUTABLES: radar-provision radar-api radar-ingest radar-match radar-enrich radar-index radar-alert radar-archive
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6
+        with:
+          setup_only: true
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: |
+          go vet ./...
+          go vet -tags integration ./...
+      - name: unit tests
+        run: go test -race ./...
+      - name: cross builds
+        run: |
+          GOOS=linux go build ./...
+          GOOS=darwin go build ./...
+          GOOS=windows go build ./...
+      - name: protobuf
+        run: |
+          buf lint docs/proto
+          buf generate docs/proto --template docs/proto/buf.gen.yaml && git diff --exit-code internal/contract
+      - name: vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: secrets
+        run: |
+          docker run --rm -v "$(pwd):/repo" "$GITLEAKS_IMAGE" git --redact --exit-code 1 /repo
+          git ls-files -z | tar --null -T - -cf - | (rm -rf cover/tracked && mkdir -p cover/tracked && tar -xf - -C cover/tracked)
+          docker run --rm -v "$(pwd)/cover/tracked:/tracked" "$GITLEAKS_IMAGE" dir --redact --exit-code 1 /tracked
+
+  integration:
+    runs-on: ubuntu-24.04
+    needs: checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - name: local name of the identity provider
+        run: echo "127.0.0.1 kubernetes.docker.internal" | sudo tee -a /etc/hosts
+      - name: credentials
+        run: terraform -chdir=env/terraform/secrets init -input=false && terraform -chdir=env/terraform/secrets apply -auto-approve
+      - name: dependencies
+        run: docker compose -f env/compose.yaml up -d --wait kafka postgres redis minio keycloak mailpit
+      - name: integration tests
+        run: go test -race -tags integration ./internal/infrastructure/... ./internal/presentation/...
+      - name: end-to-end tests
+        run: |
+          mkdir -p cover/e2e
+          docker run --rm --network radar_default -v /var/run/docker.sock:/var/run/docker.sock -v "$(pwd):/src" -w /src -e GOCOVERDIR=/src/cover/e2e "$GOLANG_IMAGE" go test -race -tags integration -skip '^TestChaos_' ./internal/test/e2e/...
+      - name: chaos tests
+        run: docker run --rm --network radar_default -v /var/run/docker.sock:/var/run/docker.sock -v "$(pwd):/src" -w /src -e GOCOVERDIR=/src/cover/e2e "$GOLANG_IMAGE" go test -race -tags integration -run '^TestChaos_' ./internal/test/e2e/...
+      - name: coverage gate
+        run: |
+          go test -race -tags integration -skip '^TestChaos_' -coverpkg=./... -coverprofile=cover/unit.out $(go list ./internal/... ./cmd/... | grep -v /internal/test/e2e)
+          go tool covdata textfmt -i=cover/e2e -o=cover/e2e.out
+          tail -n +2 cover/e2e.out >> cover/unit.out
+          test -z "$(go tool cover -func=cover/unit.out | grep -v '/internal/contract/' | awk '$3 != "100.0%" && $1 != "total:"')"
+      - name: process logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: failing-process-logs
+          path: cover/*.log
+          if-no-files-found: ignore
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: build
+        run: for executable in $EXECUTABLES; do docker build --build-arg EXECUTABLE="$executable" -t "$executable:dev" .; done
+      - name: image scan
+        run: for executable in $EXECUTABLES; do docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$executable:dev"; done
+      - name: configuration scan
+        run: docker run --rm -v "$(pwd):/src" "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 /src/env
+
+  kubernetes:
+    runs-on: ubuntu-24.04
+    needs: images
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376
+        with:
+          version: v0.33.0
+          install_only: true
+      - name: local name of the identity provider
+        run: echo "127.0.0.1 kubernetes.docker.internal" | sudo tee -a /etc/hosts
+      - name: credentials
+        run: terraform -chdir=env/terraform/secrets init -input=false && terraform -chdir=env/terraform/secrets apply -auto-approve
+      - name: cluster and add-ons
+        run: |
+          kind create cluster --name radar --config env/kind.yaml
+          kubectl apply --server-side -k env/k8s/addons
+          kubectl -n keda wait --for=condition=Available deployment --all --timeout=180s
+      - name: images
+        run: for executable in $EXECUTABLES; do docker build --build-arg EXECUTABLE="$executable" -t "$executable:dev" . && kind load docker-image --name radar "$executable:dev"; done
+      - name: deploy
+        run: |
+          terraform -chdir=env/terraform/local init -input=false && terraform -chdir=env/terraform/local apply -auto-approve
+          kubectl apply -k env/k8s/overlays/local
+          kubectl -n radar wait --for=condition=complete job/radar-provision --timeout=300s
+          kubectl -n radar wait --for=condition=Available deployment --all --timeout=300s
+      - name: smoke tests
+        run: go test -tags kubernetes -run KubernetesSmoke ./internal/test/e2e/
