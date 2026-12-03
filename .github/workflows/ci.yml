@@ -84,10 +84,11 @@ jobs:
         run: docker run --rm --network radar_default -v /var/run/docker.sock:/var/run/docker.sock -v "$(pwd):/src" -w /src -e GOCOVERDIR=/src/cover/e2e "$GOLANG_IMAGE" go test -race -tags integration -run '^TestChaos_' ./internal/test/e2e/...
       - name: coverage gate
         run: |
-          go test -race -tags integration -skip '^TestChaos_' -coverpkg=./... -coverprofile=cover/unit.out $(go list ./internal/... ./cmd/... | grep -v /internal/test/e2e)
-          go tool covdata textfmt -i=cover/e2e -o=cover/e2e.out
-          tail -n +2 cover/e2e.out >> cover/unit.out
-          test -z "$(go tool cover -func=cover/unit.out | grep -v '/internal/contract/' | awk '$3 != "100.0%" && $1 != "total:"')"
+          mkdir -p cover/bin
+          RADAR_COVER_DIR="$(pwd)/cover/bin" go test -race -tags integration -skip '^TestChaos_' -coverpkg=./... -coverprofile=cover/unit.out $(go list ./internal/... ./cmd/... | grep -v /internal/test/e2e)
+          go tool covdata textfmt -i=cover/e2e,cover/bin -o=cover/processes.out
+          awk 'NR == 1 { print "mode: set"; next } FNR == 1 { next } { covered = $3 > 0; statements[$1] = $2; if (!($1 in seen) || covered > seen[$1]) seen[$1] = covered } END { for (block in seen) print block, statements[block], seen[block] }' cover/unit.out cover/processes.out > cover/merged.out
+          test -z "$(go tool cover -func=cover/merged.out | grep -v '/internal/contract/' | awk '$3 != "100.0%" && $1 != "total:"')"
       - name: process logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
