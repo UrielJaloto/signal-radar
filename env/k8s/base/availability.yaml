@@ -1,0 +1,108 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: radar-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: radar-match
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar-match
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: radar-index
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar-index
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: radar-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: radar-api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: radar-match
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: radar-match
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: radar-keda
+spec:
+  secretTargetRef:
+    - parameter: sasl
+      name: radar-keda
+      key: sasl
+    - parameter: username
+      name: radar-keda
+      key: username
+    - parameter: password
+      name: radar-keda
+      key: password
+    - parameter: tls
+      name: radar-keda
+      key: tls
+    - parameter: ca
+      name: radar-keda
+      key: ca
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: radar-enrich
+spec:
+  scaleTargetRef:
+    name: radar-enrich
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.radar-data.svc.cluster.local:9093
+        topic: signals.matched
+        consumerGroup: radar-enrich
+        lagThreshold: "1000"
+      authenticationRef:
+        name: radar-keda

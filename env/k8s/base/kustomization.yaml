@@ -5,6 +5,7 @@ resources:
   - configmap.yaml
   - networkpolicy.yaml
   - provision-job.yaml
+  - availability.yaml
   - radar-api/deployment.yaml
   - radar-api/service.yaml
   - radar-ingest/deployment.yaml
