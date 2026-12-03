@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,10 +16,26 @@ const leakedValue = "debug-7f3a9c"
 
 var requiredNames = []string{"RADAR_KAFKA_BROKERS", "RADAR_REDIS_URL", "RADAR_TLS_CA_FILE"}
 
+var coverageDirectory = os.Getenv("RADAR_COVER_DIR")
+
+func buildArguments(binary string) []string {
+	if coverageDirectory == "" {
+		return []string{"build", "-o", binary, "."}
+	}
+	return []string{"build", "-cover", "-coverpkg=github.com/UrielJaloto/signal-radar/...", "-o", binary, "."}
+}
+
+func withCoverage(environment ...string) []string {
+	if coverageDirectory == "" {
+		return environment
+	}
+	return append(environment, "GOCOVERDIR="+coverageDirectory)
+}
+
 func buildBinary(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "radar-ingest.exe")
-	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", buildArguments(binary)...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 	return binary
@@ -26,7 +43,7 @@ func buildBinary(t *testing.T) string {
 
 func TestMain_ExitsOnInvalidConfiguration(t *testing.T) {
 	command := exec.Command(buildBinary(t))
-	command.Env = []string{"RADAR_LOG_LEVEL=" + leakedValue}
+	command.Env = withCoverage("RADAR_LOG_LEVEL=" + leakedValue)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	var exit *exec.ExitError

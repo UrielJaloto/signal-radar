@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
+
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -423,8 +425,24 @@ func TestProvisioner_EnsureTopics_AddsPartitions(t *testing.T) {
 	if err := provisioner.EnsureTopics(testContext(t), []TopicSpec{shrunk}); err != nil {
 		t.Fatalf("ensure with fewer partitions: %v", err)
 	}
-	if partitions, _ := describeTopic(t, admin, topics.Spikes); partitions != 6 {
+	if partitions := awaitPartitions(t, admin, topics.Spikes, 6); partitions != 6 {
 		t.Fatalf("partitions = %d, want 6", partitions)
+	}
+}
+
+func awaitPartitions(t *testing.T, admin *Connection, name string, want int) int {
+	t.Helper()
+	deadline := clock.NewClock().After(10 * time.Second)
+	for {
+		partitions, _ := describeTopic(t, admin, name)
+		if partitions == want {
+			return partitions
+		}
+		select {
+		case <-deadline:
+			return partitions
+		case <-clock.NewClock().After(200 * time.Millisecond):
+		}
 	}
 }
 

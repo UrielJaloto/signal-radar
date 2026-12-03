@@ -257,7 +257,8 @@ func readID(t *testing.T, body []byte) string {
 }
 
 func TestE2E_Contract(t *testing.T) {
-	stack := newStack(t, StackOptions{Sources: "bluesky"})
+	limits := map[string]map[string]string{"radar-api": {"RADAR_RATE_LIMIT_RPS": "1000", "RADAR_RATE_LIMIT_BURST": "1000"}}
+	stack := newStack(t, StackOptions{Sources: "bluesky", Settings: limits})
 	run := &contractRun{t: t, document: loadOpenAPI(t), tenant: stack.NewTenant(t), called: map[string]bool{}}
 	run.callWatchesAndSignals(stack)
 	run.callAccess()
