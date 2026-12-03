@@ -1,0 +1,31 @@
+groups:
+  - name: radar
+    rules:
+      - alert: RadarConsumerLagHigh
+        expr: sum by (topic) (radar_consumer_lag) > 10000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer lag on {{ $labels.topic }} is above 10000 records."
+      - alert: RadarBreakerOpen
+        expr: max(radar_classifier_breaker_state) == 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The classifier circuit breaker has been open for 5 minutes.
+      - alert: RadarHighErrorRate
+        expr: sum(rate(radar_http_requests_total{code=~"5.."}[5m])) / sum(rate(radar_http_requests_total[5m])) > 0.02
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 2% of API requests fail with a server error.
+      - alert: RadarDeadLetters
+        expr: sum(rate(radar_signals_dead_lettered_total[5m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Signals keep reaching the dead letter topic.
