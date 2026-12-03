@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: radar
+resources:
+  - configmap.yaml
+  - networkpolicy.yaml
+  - provision-job.yaml
+  - radar-api/deployment.yaml
+  - radar-api/service.yaml
+  - radar-ingest/deployment.yaml
+  - radar-match/deployment.yaml
+  - radar-match/service.yaml
+  - radar-enrich/deployment.yaml
+  - radar-index/deployment.yaml
+  - radar-index/service.yaml
+  - radar-alert/deployment.yaml
+  - radar-alert/service.yaml
+  - radar-archive/deployment.yaml

@@ -1,0 +1,120 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-alert
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radar-alert
+  labels:
+    app.kubernetes.io/name: radar-alert
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar-alert
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: radar-alert
+    spec:
+      serviceAccountName: radar-alert
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: radar-alert
+      containers:
+        - name: radar-alert
+          image: radar-alert:dev
+          ports:
+            - name: probe
+              containerPort: 9090
+            - name: grpc
+              containerPort: 9443
+          envFrom:
+            - configMapRef:
+                name: radar-common
+          env:
+            - name: RADAR_DATABASE_URL
+              value: "postgres://radar_alert@postgres.radar-data.svc.cluster.local:5432/radar?sslmode=verify-full"
+            - name: RADAR_GRPC_ADDR
+              value: ":9443"
+            - name: RADAR_WEBHOOK_CA_FILE
+              value: "/etc/radar/tls/ca.crt"
+            - name: RADAR_KAFKA_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: radar-alert
+                  key: RADAR_KAFKA_USERNAME
+            - name: RADAR_KAFKA_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_KAFKA_PASSWORD"
+            - name: RADAR_DATABASE_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_DATABASE_PASSWORD"
+            - name: RADAR_SECRET_TRANSPORT_KEY_FILE
+              value: "/etc/radar/secrets/RADAR_SECRET_TRANSPORT_KEY"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: probe
+              scheme: HTTPS
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probe
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: secrets
+              mountPath: /etc/radar/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tls
+          secret:
+            secretName: radar-alert-tls
+            defaultMode: 0440
+        - name: secrets
+          secret:
+            secretName: radar-alert
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

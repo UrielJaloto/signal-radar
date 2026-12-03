@@ -1,0 +1,686 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: radar-data
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: kafka
+  ports:
+    - name: kafka
+      port: 9093
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  namespace: radar-data
+spec:
+  serviceName: kafka
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kafka
+          image: apache/kafka:4.1.0@sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f
+          envFrom:
+            - secretRef:
+                name: dependencies
+          env:
+            - name: RADAR_KAFKA_USERS
+              value: radar_api radar_ingest radar_match radar_enrich radar_index radar_alert radar_archive radar_admin radar_broker radar_keda
+          command: ["/bin/bash", "-euc"]
+          args:
+            - |
+              work=/tmp/radar
+              mkdir -p "$work"
+              cat /etc/radar/tls/tls.key /etc/radar/tls/tls.crt > "$work/keystore.pem"
+              cat > "$work/server.properties" <<EOF
+              process.roles=broker,controller
+              node.id=1
+              controller.quorum.bootstrap.servers=localhost:9094
+              controller.quorum.voters=1@localhost:9094
+              listeners=INTERNAL://:9093,CONTROLLER://127.0.0.1:9094
+              advertised.listeners=INTERNAL://kafka.radar-data.svc.cluster.local:9093
+              listener.security.protocol.map=INTERNAL:SASL_SSL,CONTROLLER:SSL
+              inter.broker.listener.name=INTERNAL
+              controller.listener.names=CONTROLLER
+              sasl.enabled.mechanisms=SCRAM-SHA-512
+              sasl.mechanism.inter.broker.protocol=SCRAM-SHA-512
+              listener.name.internal.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="radar_broker" password="${RADAR_KAFKA_RADAR_BROKER_PASSWORD}";
+              listener.name.controller.ssl.client.auth=required
+              ssl.keystore.type=PEM
+              ssl.keystore.location=$work/keystore.pem
+              ssl.truststore.type=PEM
+              ssl.truststore.location=/etc/radar/tls/ca.crt
+              authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+              allow.everyone.if.no.acl.found=false
+              super.users=User:radar_admin;User:radar_broker;User:CN=kafka
+              auto.create.topics.enable=false
+              offsets.topic.replication.factor=1
+              transaction.state.log.replication.factor=1
+              transaction.state.log.min.isr=1
+              log.dirs=/var/lib/kafka/data
+              EOF
+              scram=()
+              for user in $RADAR_KAFKA_USERS; do
+                variable="RADAR_KAFKA_${user^^}_PASSWORD"
+                scram+=(--add-scram "SCRAM-SHA-512=[name=$user,password=${!variable}]")
+              done
+              [ -f /var/lib/kafka/data/meta.properties ] || /opt/kafka/bin/kafka-storage.sh format --standalone \
+                --cluster-id "$(/opt/kafka/bin/kafka-storage.sh random-uuid)" \
+                --config "$work/server.properties" "${scram[@]}"
+              exec /opt/kafka/bin/kafka-server-start.sh "$work/server.properties"
+          ports:
+            - name: kafka
+              containerPort: 9093
+          readinessProbe:
+            tcpSocket:
+              port: kafka
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/kafka/data
+      volumes:
+        - name: tls
+          secret:
+            secretName: kafka-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: radar-data
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: radar-data
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+          envFrom:
+            - secretRef:
+                name: postgres-roles
+          env:
+            - name: POSTGRES_DB
+              value: radar
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          command: ["/bin/sh", "-euc"]
+          args:
+            - |
+              install -d -o postgres -g postgres -m 0700 /etc/postgresql/radar
+              install -o postgres -g postgres -m 0600 /etc/radar/tls/tls.crt /etc/radar/tls/tls.key /etc/radar/tls/ca.crt /etc/postgresql/radar/
+              printf 'local all all scram-sha-256\nhostssl all all all scram-sha-256\n' > /etc/postgresql/radar/pg_hba.conf
+              chown postgres:postgres /etc/postgresql/radar/pg_hba.conf
+              exec docker-entrypoint.sh postgres \
+                -c ssl=on \
+                -c ssl_min_protocol_version=TLSv1.3 \
+                -c ssl_cert_file=/etc/postgresql/radar/tls.crt \
+                -c ssl_key_file=/etc/postgresql/radar/tls.key \
+                -c ssl_ca_file=/etc/postgresql/radar/ca.crt \
+                -c hba_file=/etc/postgresql/radar/pg_hba.conf
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "--host=localhost", "--username=postgres", "--dbname=radar"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: tls
+          secret:
+            secretName: postgres-tls
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: radar-data
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: radar-data
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+          args:
+            - --port
+            - "0"
+            - --tls-port
+            - "6379"
+            - --tls-cert-file
+            - /etc/radar/tls/tls.crt
+            - --tls-key-file
+            - /etc/radar/tls/tls.key
+            - --tls-ca-cert-file
+            - /etc/radar/tls/ca.crt
+            - --tls-auth-clients
+            - "no"
+            - --tls-protocols
+            - TLSv1.3
+            - --aclfile
+            - /etc/radar/acl/users.acl
+            - --dir
+            - /data
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: acl
+              mountPath: /etc/radar/acl
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tls
+          secret:
+            secretName: redis-tls
+        - name: acl
+          secret:
+            secretName: redis-acl
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: radar-data
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: minio
+  ports:
+    - name: minio
+      port: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  namespace: radar-data
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: minio
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+          args: ["server", "/data", "--certs-dir", "/etc/radar/minio"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_MINIO_ROOT_PASSWORD
+          ports:
+            - name: minio
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: minio
+              scheme: HTTPS
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: certificates
+              mountPath: /etc/radar/minio
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: certificates
+          secret:
+            secretName: minio-tls
+            items:
+              - key: tls.crt
+                path: public.crt
+              - key: tls.key
+                path: private.key
+              - key: ca.crt
+                path: CAs/ca.crt
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: radar-data
+spec:
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: https
+      port: 18443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: keycloak
+  namespace: radar-data
+spec:
+  serviceName: keycloak
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+          args: ["start-dev", "--import-realm"]
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_KEYCLOAK_ADMIN_USERNAME
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_KEYCLOAK_ADMIN_PASSWORD
+            - name: RADAR_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_OIDC_CLIENT_SECRET
+            - name: KC_HOSTNAME
+              value: https://kubernetes.docker.internal:18443
+            - name: KC_HTTP_ENABLED
+              value: "false"
+            - name: KC_HTTPS_PORT
+              value: "18443"
+            - name: KC_HTTPS_CERTIFICATE_FILE
+              value: /etc/radar/tls/tls.crt
+            - name: KC_HTTPS_CERTIFICATE_KEY_FILE
+              value: /etc/radar/tls/tls.key
+            - name: KC_HTTPS_PROTOCOLS
+              value: TLSv1.3
+            - name: KC_TRUSTSTORE_PATHS
+              value: /etc/radar/tls/ca.crt
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_HTTP_MANAGEMENT_SCHEME
+              value: http
+          ports:
+            - name: https
+              containerPort: 18443
+            - name: management
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: keycloak-tls
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: radar-data
+spec:
+  selector:
+    app.kubernetes.io/name: mailpit
+  ports:
+    - name: smtp
+      port: 1025
+    - name: web
+      port: 8025
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mailpit
+  namespace: radar-data
+spec:
+  serviceName: mailpit
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+          env:
+            - name: MP_SMTP_TLS_CERT
+              value: /etc/radar/tls/tls.crt
+            - name: MP_SMTP_TLS_KEY
+              value: /etc/radar/tls/tls.key
+            - name: MP_SMTP_REQUIRE_STARTTLS
+              value: "true"
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: web
+              containerPort: 8025
+          readinessProbe:
+            tcpSocket:
+              port: smtp
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: mailpit-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama
+  namespace: radar-data
+spec:
+  selector:
+    app.kubernetes.io/name: llama
+  ports:
+    - name: https
+      port: 8081
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: llama
+  namespace: radar-data
+spec:
+  serviceName: llama
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llama
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llama
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: llama
+          image: ghcr.io/ggml-org/llama.cpp:server@sha256:6fab63852916c294cc8a2f1515079c4ca40248193eea8868ae742134335b989b
+          args:
+            - --model
+            - /models/model.gguf
+            - --host
+            - 0.0.0.0
+            - --ctx-size
+            - "4096"
+            - --parallel
+            - "4"
+            - --port
+            - "8081"
+            - --ssl-cert-file
+            - /certs/tls.crt
+            - --ssl-key-file
+            - /certs/tls.key
+          env:
+            - name: LLAMA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dependencies
+                  key: RADAR_LLAMA_API_KEY
+          ports:
+            - name: https
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 3Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /certs
+              readOnly: true
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: llama-tls
+        - name: models
+          hostPath:
+            path: /models
+            type: DirectoryOrCreate

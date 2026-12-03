@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-provision
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: radar-provision
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: radar-provision
+    spec:
+      serviceAccountName: radar-provision
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: radar-provision
+          image: radar-provision:dev
+          ports:
+            - name: probe
+              containerPort: 9090
+          envFrom:
+            - configMapRef:
+                name: radar-common
+          env:
+            - name: RADAR_ADMIN_DATABASE_URL
+              value: "postgres://radar_provision@postgres.radar-data.svc.cluster.local:5432/radar?sslmode=verify-full"
+            - name: RADAR_MINIO_URL
+              value: "https://minio.radar-data.svc.cluster.local:9000"
+            - name: RADAR_KAFKA_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: radar-provision
+                  key: RADAR_KAFKA_USERNAME
+            - name: RADAR_MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: radar-provision
+                  key: RADAR_MINIO_ROOT_USER
+            - name: RADAR_KAFKA_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_KAFKA_PASSWORD"
+            - name: RADAR_ADMIN_DATABASE_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_ADMIN_DATABASE_PASSWORD"
+            - name: RADAR_MINIO_ROOT_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_MINIO_ROOT_PASSWORD"
+            - name: RADAR_MINIO_ARCHIVE_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_MINIO_ARCHIVE_PASSWORD"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: secrets
+              mountPath: /etc/radar/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tls
+          secret:
+            secretName: radar-provision-tls
+            defaultMode: 0440
+        - name: secrets
+          secret:
+            secretName: radar-provision
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

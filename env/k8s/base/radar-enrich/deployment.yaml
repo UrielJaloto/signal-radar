@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-enrich
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radar-enrich
+  labels:
+    app.kubernetes.io/name: radar-enrich
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: radar-enrich
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: radar-enrich
+    spec:
+      serviceAccountName: radar-enrich
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: radar-enrich
+      containers:
+        - name: radar-enrich
+          image: radar-enrich:dev
+          ports:
+            - name: probe
+              containerPort: 9090
+          envFrom:
+            - configMapRef:
+                name: radar-common
+          env:
+            - name: RADAR_REDIS_URL
+              value: "rediss://redis.radar-data.svc.cluster.local:6379"
+            - name: RADAR_CLASSIFIER_URL
+              value: "https://llama.radar-data.svc.cluster.local:8081/v1"
+            - name: RADAR_KAFKA_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: radar-enrich
+                  key: RADAR_KAFKA_USERNAME
+            - name: RADAR_REDIS_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: radar-enrich
+                  key: RADAR_REDIS_USERNAME
+            - name: RADAR_KAFKA_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_KAFKA_PASSWORD"
+            - name: RADAR_REDIS_PASSWORD_FILE
+              value: "/etc/radar/secrets/RADAR_REDIS_PASSWORD"
+            - name: RADAR_CLASSIFIER_API_KEY_FILE
+              value: "/etc/radar/secrets/RADAR_CLASSIFIER_API_KEY"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: probe
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: probe
+              scheme: HTTPS
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probe
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/radar/tls
+              readOnly: true
+            - name: secrets
+              mountPath: /etc/radar/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tls
+          secret:
+            secretName: radar-enrich-tls
+            defaultMode: 0440
+        - name: secrets
+          secret:
+            secretName: radar-enrich
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

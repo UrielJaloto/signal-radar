@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: radar-common
+data:
+  RADAR_TLS_CA_FILE: /etc/radar/tls/ca.crt
+  RADAR_TLS_CERT_FILE: /etc/radar/tls/tls.crt
+  RADAR_TLS_KEY_FILE: /etc/radar/tls/tls.key
+  RADAR_PROBE_ADDR: ":9090"
+  RADAR_KAFKA_BROKERS: kafka.radar-data.svc.cluster.local:9093
+  RADAR_SHUTDOWN_TIMEOUT: 20s
+  RADAR_LOG_LEVEL: info
