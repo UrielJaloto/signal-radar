@@ -195,6 +195,10 @@ func defaultAnswer(string) string {
 }
 
 func (f *classifierServer) serve(writer http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet {
+		f.answerHealth(writer)
+		return
+	}
 	text := f.recordCall(request)
 	f.waitWhileHeld(request.Context())
 	f.answerRequest(writer, text)
@@ -232,6 +236,16 @@ func (f *classifierServer) recordCall(request *http.Request) string {
 	f.calls++
 	f.texts = append(f.texts, content.Text)
 	return content.Text
+}
+
+func (f *classifierServer) answerHealth(writer http.ResponseWriter) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	if clock.NewClock().Now().Before(f.failUntil) {
+		writer.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writer.WriteHeader(http.StatusOK)
 }
 
 func (f *classifierServer) answerRequest(writer http.ResponseWriter, text string) {

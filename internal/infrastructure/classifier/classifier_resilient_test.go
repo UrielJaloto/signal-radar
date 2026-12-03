@@ -200,7 +200,9 @@ func TestResilientClassifier_Timeout(t *testing.T) {
 	var calls atomic.Int32
 	stop := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		calls.Add(1)
+		if request.Method == http.MethodPost {
+			calls.Add(1)
+		}
 		select {
 		case <-request.Context().Done():
 		case <-stop:

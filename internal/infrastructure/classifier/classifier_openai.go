@@ -45,11 +45,7 @@ func (c OpenAIClient) Classify(ctx context.Context, request enrichment.Classific
 			"json_schema": map[string]any{"name": "classification", "strict": true, "schema": classificationSchema},
 		},
 	}
-	headers := http.Header{}
-	if c.settings.APIKey != "" {
-		headers.Set("Authorization", "Bearer "+c.settings.APIKey)
-	}
-	answer, err := c.settings.postJSON(ctx, "/chat/completions", headers, payload)
+	answer, err := c.settings.postJSON(ctx, "/chat/completions", c.buildHeaders(), payload)
 	if err != nil {
 		return enrichment.ClassificationResponse{}, err
 	}
@@ -58,4 +54,16 @@ func (c OpenAIClient) Classify(ctx context.Context, request enrichment.Classific
 		return enrichment.ClassificationResponse{}, fmt.Errorf("%w: no choice in the response", ErrInvalidClassification)
 	}
 	return decodeClassification([]byte(decoded.Choices[0].Message.Content), protocolOpenAI+"/"+c.settings.Model)
+}
+
+func (c OpenAIClient) CheckHealth(ctx context.Context) error {
+	return c.settings.probe(ctx, "/models", c.buildHeaders())
+}
+
+func (c OpenAIClient) buildHeaders() http.Header {
+	headers := http.Header{}
+	if c.settings.APIKey != "" {
+		headers.Set("Authorization", "Bearer "+c.settings.APIKey)
+	}
+	return headers
 }

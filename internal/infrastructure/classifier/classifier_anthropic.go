@@ -49,10 +49,7 @@ func (c AnthropicClient) Classify(ctx context.Context, request enrichment.Classi
 		Tools:      []anthropicTool{{Name: classificationTool, Description: "Record the classification of the post.", InputSchema: classificationSchema}},
 		ToolChoice: map[string]string{"type": "tool", "name": classificationTool},
 	}
-	headers := http.Header{}
-	headers.Set("x-api-key", c.settings.APIKey)
-	headers.Set("anthropic-version", anthropicVersion)
-	answer, err := c.settings.postJSON(ctx, "/messages", headers, payload)
+	answer, err := c.settings.postJSON(ctx, "/messages", c.buildHeaders(), payload)
 	if err != nil {
 		return enrichment.ClassificationResponse{}, err
 	}
@@ -66,4 +63,15 @@ func (c AnthropicClient) Classify(ctx context.Context, request enrichment.Classi
 		}
 	}
 	return enrichment.ClassificationResponse{}, fmt.Errorf("%w: no tool call in the response", ErrInvalidClassification)
+}
+
+func (c AnthropicClient) CheckHealth(ctx context.Context) error {
+	return c.settings.probe(ctx, "/models", c.buildHeaders())
+}
+
+func (c AnthropicClient) buildHeaders() http.Header {
+	headers := http.Header{}
+	headers.Set("x-api-key", c.settings.APIKey)
+	headers.Set("anthropic-version", anthropicVersion)
+	return headers
 }

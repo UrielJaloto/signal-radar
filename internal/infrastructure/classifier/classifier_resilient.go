@@ -20,6 +20,10 @@ type resilienceClock interface {
 	After(duration time.Duration) <-chan time.Time
 }
 
+type healthChecker interface {
+	CheckHealth(ctx context.Context) error
+}
+
 type ResilienceSettings struct {
 	Timeout           time.Duration
 	Concurrency       int
@@ -63,7 +67,7 @@ func (c *ResilientClassifier) Classify(ctx context.Context, request enrichment.C
 			return err
 		})
 	})
-	if errors.Is(err, resilience.ErrBulkheadFull) || errors.Is(err, resilience.ErrBreakerOpen) || isTransientFailure(err) {
+	if errors.Is(err, resilience.ErrBulkheadFull) || errors.Is(err, resilience.ErrBreakerOpen) || c.isOutage(ctx, err) {
 		return enrichment.ClassificationResponse{}, fmt.Errorf("%w: %w", enrichment.ErrClassifierUnavailable, err)
 	}
 	if err != nil {
@@ -77,9 +81,18 @@ func (c *ResilientClassifier) BreakerState() string {
 	return c.breaker.State()
 }
 
-func isTransientFailure(err error) bool {
+func (c *ResilientClassifier) isOutage(ctx context.Context, err error) bool {
 	var failed *CallError
-	return errors.As(err, &failed) && failed.IsTransient()
+	if !errors.As(err, &failed) || !failed.IsTransient() {
+		return false
+	}
+	health, canCheck := c.inner.(healthChecker)
+	if !canCheck {
+		return true
+	}
+	probeContext, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return health.CheckHealth(probeContext) != nil
 }
 
 func newRetryDecider() func(error) resilience.RetryDecision {

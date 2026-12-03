@@ -2,17 +2,14 @@ package classifier
 
 import (
 	"bytes"
-	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
-	"github.com/UrielJaloto/signal-radar/internal/infrastructure/httpclient"
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
 )
 
@@ -122,35 +119,4 @@ func decodeClassification(raw []byte, classifier string) (enrichment.Classificat
 		Topics: classification.Topics(), Sentiment: classification.Sentiment(), IsJobPosting: classification.IsJobPosting(),
 		Summary: classification.Summary(), Language: classification.Language(), Classifier: classifier,
 	}, nil
-}
-
-func (s ClassifierSettings) postJSON(ctx context.Context, path string, headers http.Header, payload any) ([]byte, error) {
-	body, encodeError := json.Marshal(payload)
-	request, requestError := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+path, bytes.NewReader(body))
-	if err := errors.Join(encodeError, requestError); err != nil {
-		return nil, fmt.Errorf("building classifier request: %w", err)
-	}
-	request.Header = headers
-	request.Header.Set("Content-Type", "application/json")
-	response, err := s.Client.Do(request)
-	if err != nil {
-		return nil, &CallError{Cause: err}
-	}
-	retryAfter := parseRetryAfter(response.Header.Get("Retry-After"))
-	answer, err := httpclient.ReadBody(response, responseBodyLimit)
-	if err != nil {
-		return nil, &CallError{Cause: err}
-	}
-	if response.StatusCode != http.StatusOK {
-		return nil, &CallError{Status: response.StatusCode, RetryAfter: retryAfter, Cause: errors.New(http.StatusText(response.StatusCode))}
-	}
-	return answer, nil
-}
-
-func parseRetryAfter(value string) time.Duration {
-	seconds, err := strconv.Atoi(value)
-	if err != nil || seconds < 0 {
-		return 0
-	}
-	return time.Duration(seconds) * time.Second
 }
