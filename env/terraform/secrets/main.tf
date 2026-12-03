@@ -2,13 +2,14 @@ locals {
   environment_directory = abspath("${path.module}/${var.environment_directory}")
   secrets_directory     = "${local.environment_directory}/secrets"
 
-  dependencies = ["kafka", "postgres", "redis", "minio", "keycloak", "llama", "mailpit", "jaeger"]
+  dependencies = ["kafka", "postgres", "redis", "minio", "keycloak", "llama", "mailpit", "jaeger", "loadgen"]
   executables  = ["radar-api", "radar-ingest", "radar-match", "radar-enrich", "radar-index", "radar-alert", "radar-archive", "radar-provision"]
 
   dependency_names = {
     for name in local.dependencies : name => concat(
       [name, "${name}.radar-data.svc", "${name}.radar-data.svc.cluster.local", "localhost"],
       name == "keycloak" ? ["kubernetes.docker.internal"] : [],
+      name == "loadgen" ? ["host.docker.internal"] : [],
     )
   }
   executable_names = {

@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"text/tabwriter"
+	"time"
+)
+
+type Report struct {
+	Emitted        int
+	EmitDuration   time.Duration
+	EndToEnd       []time.Duration
+	Searches       []time.Duration
+	SearchErrors   int
+	ProduceP99     float64
+	CorrectnessErr error
+}
+
+func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (Report, error) {
+	random := rand.New(rand.NewPCG(uint64(settings.Signals), uint64(settings.Rate)))
+	pool := buildTerms(termPool)
+	tenants, err := openTenants(settings, pool, random)
+	if err != nil {
+		return Report{}, err
+	}
+	posts := BuildPosts(settings.Signals, pool, random)
+	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
+		browser: newBrowser(settings.Endpoints, 0)}
+	searchContext, stopSearches := context.WithCancel(ctx)
+	searchers := run.startSearchers(searchContext)
+	took, err := emit(ctx, run.browser, settings, posts)
+	if err != nil {
+		stopSearches()
+		return Report{}, err
+	}
+	indexed := run.awaitIndexed(ctx)
+	stopSearches()
+	searchers.Wait()
+	return run.report(len(posts), took, errors.Join(indexed, receiver.CheckDeliveries(run.expectation.Deliveries))), nil
+}
+
+func (r *runner) report(emitted int, took time.Duration, correctness error) Report {
+	r.measurements.mutex.Lock()
+	defer r.measurements.mutex.Unlock()
+	return Report{
+		Emitted: emitted, EmitDuration: took, EndToEnd: r.measurements.endToEnd, Searches: r.measurements.searches,
+		SearchErrors: r.measurements.errorCount, ProduceP99: r.produceP99(), CorrectnessErr: correctness,
+	}
+}
+
+func (r *runner) produceP99() float64 {
+	if r.settings.IngestMetrics == "" {
+		return 0
+	}
+	response, err := r.browser.Get(r.settings.IngestMetrics)
+	if err != nil {
+		return 0
+	}
+	defer response.Body.Close()
+	return HistogramQuantile(0.99, ParseBuckets(response.Body, "radar_producer_latency_seconds"))
+}
+
+func (r Report) Write(output io.Writer) {
+	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	rate := float64(r.Emitted) / max(r.EmitDuration.Seconds(), 0.001)
+	fmt.Fprintf(table, "metric\tvalue\n")
+	fmt.Fprintf(table, "ingest rate achieved\t%.0f signals/s\n", rate)
+	fmt.Fprintf(table, "end-to-end p50 / p95 / p99\t%s / %s / %s\n", Percentile(r.EndToEnd, 50), Percentile(r.EndToEnd, 95), Percentile(r.EndToEnd, 99))
+	fmt.Fprintf(table, "produce latency p99\t%.0f ms\n", r.ProduceP99*1000)
+	fmt.Fprintf(table, "search p95\t%s\n", Percentile(r.Searches, 95))
+	fmt.Fprintf(table, "search errors\t%d\n", r.SearchErrors)
+	_ = table.Flush()
+}

@@ -1,0 +1,115 @@
+name: radar
+
+x-loadgen: &loadgen
+  image: golang:1.27@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+  working_dir: /src/packages/loadgen
+  volumes:
+    - ..:/src:ro
+    - radar-load-gomod:/go/pkg/mod
+    - radar-load-gobuild:/root/.cache/go-build
+  environment:
+    GOFLAGS: -buildvcs=false
+
+x-load-app: &load-app
+  profiles: !reset []
+  restart: "no"
+
+services:
+  kafka:
+    extends: { file: compose.yaml, service: kafka }
+  postgres:
+    extends: { file: compose.yaml, service: postgres }
+  redis:
+    extends: { file: compose.yaml, service: redis }
+  minio:
+    extends: { file: compose.yaml, service: minio }
+  mailpit:
+    extends: { file: compose.yaml, service: mailpit }
+  keycloak:
+    extends: { file: compose.yaml, service: keycloak }
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
+  jetstream:
+    <<: *loadgen
+    command: ["go", "run", ".", "serve-jetstream", "-addr", ":8443", "-cert", "/src/env/secrets/tls/loadgen/tls.crt", "-key", "/src/env/secrets/tls/loadgen/tls.key"]
+    ports:
+      - "127.0.0.1:18445:8443"
+  classifier:
+    <<: *loadgen
+    command: ["go", "run", ".", "serve-classifier", "-addr", ":8081", "-delay", "40ms"]
+
+  radar-provision:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-provision }
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+  radar-api:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-api }
+    environment:
+      RADAR_TRUSTED_PROXY_CIDRS: 0.0.0.0/0
+      RADAR_RATE_LIMIT_RPS: "100000"
+      RADAR_RATE_LIMIT_BURST: "100000"
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+  radar-ingest:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-ingest }
+    environment:
+      RADAR_SOURCES: bluesky
+      RADAR_JETSTREAM_URLS: wss://jetstream:8443/subscribe
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+      jetstream:
+        condition: service_started
+  radar-match:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-match }
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+  radar-enrich:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-enrich }
+    environment:
+      RADAR_CLASSIFIER_URL: http://classifier:8081/v1
+    depends_on: !override
+      radar-provision:
+        condition: service_completed_successfully
+      classifier:
+        condition: service_started
+  radar-index:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-index }
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+  radar-alert:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-alert }
+    environment:
+      RADAR_WEBHOOK_ALLOWED_CIDRS: 192.168.65.0/24
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+  radar-archive:
+    <<: *load-app
+    extends: { file: compose.yaml, service: radar-archive }
+    depends_on:
+      radar-provision:
+        condition: service_completed_successfully
+
+volumes:
+  radar-load-gomod:
+  radar-load-gobuild:

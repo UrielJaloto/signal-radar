@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+	"os"
+)
+
+type runFlags struct {
+	settings    RunSettings
+	authority   string
+	hookAddress string
+	certificate string
+	key         string
+}
+
+func parseRunFlags(args []string) (runFlags, error) {
+	parsed := runFlags{}
+	flags := flag.NewFlagSet("run", flag.ContinueOnError)
+	flags.IntVar(&parsed.settings.Signals, "signals", 100_000, "posts to emit")
+	flags.IntVar(&parsed.settings.Rate, "rate", 2_000, "posts per second")
+	flags.IntVar(&parsed.settings.Tenants, "tenants", 50, "tenants to create")
+	flags.IntVar(&parsed.settings.Watches, "watches", 20, "watches per tenant")
+	flags.StringVar(&parsed.settings.Endpoints.PublicURL, "api", "http://localhost:8080", "public URL of radar-api")
+	flags.StringVar(&parsed.settings.Endpoints.KeycloakURL, "keycloak", "https://kubernetes.docker.internal:18443", "Keycloak URL")
+	flags.StringVar(&parsed.settings.Jetstream, "jetstream", "https://localhost:18445", "control URL of the fake Jetstream")
+	flags.StringVar(&parsed.settings.HookURL, "hook-url", "https://host.docker.internal:18444/hook", "webhook URL the rules deliver to")
+	flags.StringVar(&parsed.settings.IngestMetrics, "ingest-metrics", "", "metrics URL of radar-ingest")
+	flags.StringVar(&parsed.hookAddress, "hook-addr", ":18444", "listen address of the webhook receiver")
+	flags.StringVar(&parsed.authority, "ca", "../../env/secrets/tls/loadgen/ca.crt", "certificate authority of the local stack")
+	flags.StringVar(&parsed.certificate, "cert", "../../env/secrets/tls/loadgen/tls.crt", "TLS certificate of the webhook receiver")
+	flags.StringVar(&parsed.key, "key", "../../env/secrets/tls/loadgen/tls.key", "TLS key of the webhook receiver")
+	err := flags.Parse(args)
+	parsed.settings.Endpoints.AdminUser = os.Getenv("RADAR_KEYCLOAK_ADMIN_USERNAME")
+	parsed.settings.Endpoints.AdminPassword = os.Getenv("RADAR_KEYCLOAK_ADMIN_PASSWORD")
+	return parsed, err
+}
+
+func runCommand(ctx context.Context, args []string, output io.Writer) error {
+	parsed, err := parseRunFlags(args)
+	if err != nil {
+		return err
+	}
+	if parsed.settings.Endpoints.Authority, err = loadAuthority(parsed.authority); err != nil {
+		return err
+	}
+	receiver := NewWebhookReceiver()
+	receiverContext, stopReceiver := context.WithCancel(ctx)
+	defer stopReceiver()
+	go func() {
+		_ = serveTLS(receiverContext, parsed.hookAddress, receiver, [2]string{parsed.certificate, parsed.key})
+	}()
+	report, err := Run(ctx, parsed.settings, receiver)
+	if err != nil {
+		return err
+	}
+	report.Write(output)
+	return report.CorrectnessErr
+}
