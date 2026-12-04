@@ -97,16 +97,25 @@ spec:
             limits:
               memory: 1Gi
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: kafka-logs
+              mountPath: /opt/kafka/logs
             - name: tls
               mountPath: /etc/radar/tls
               readOnly: true
             - name: data
               mountPath: /var/lib/kafka/data
       volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: kafka-logs
+          emptyDir: {}
         - name: tls
           secret:
             secretName: kafka-tls
@@ -190,7 +199,15 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+          securityContext:
+            readOnlyRootFilesystem: true
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: postgres-run
+              mountPath: /var/run/postgresql
+            - name: postgres-config
+              mountPath: /etc/postgresql
             - name: tls
               mountPath: /etc/radar/tls
               readOnly: true
@@ -200,6 +217,12 @@ spec:
             - name: data
               mountPath: /var/lib/postgresql/data
       volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: postgres-run
+          emptyDir: {}
+        - name: postgres-config
+          emptyDir: {}
         - name: tls
           secret:
             secretName: postgres-tls
@@ -380,16 +403,21 @@ spec:
             limits:
               memory: 512Mi
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: certificates
               mountPath: /etc/radar/minio
               readOnly: true
             - name: data
               mountPath: /data
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: certificates
           secret:
             secretName: minio-tls
@@ -500,10 +528,17 @@ spec:
             limits:
               memory: 1Gi
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: keycloak-data
+              mountPath: /opt/keycloak/data
+            - name: keycloak-build
+              mountPath: /opt/keycloak/lib/quarkus
             - name: tls
               mountPath: /etc/radar/tls
               readOnly: true
@@ -511,6 +546,12 @@ spec:
               mountPath: /opt/keycloak/data/import
               readOnly: true
       volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: keycloak-data
+          emptyDir: {}
+        - name: keycloak-build
+          emptyDir: {}
         - name: tls
           secret:
             secretName: keycloak-tls
@@ -666,10 +707,13 @@ spec:
             limits:
               memory: 3Gi
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: tls
               mountPath: /certs
               readOnly: true
@@ -677,6 +721,8 @@ spec:
               mountPath: /models
               readOnly: true
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: tls
           secret:
             secretName: llama-tls
