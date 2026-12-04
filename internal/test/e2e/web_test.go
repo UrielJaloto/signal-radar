@@ -82,6 +82,10 @@ func TestE2E_LiveFeed(t *testing.T) {
 	})
 	t.Run("slow client is closed while the fast one keeps up", func(t *testing.T) {
 		slow := dialLive(t, tenant, smallReceiveBuffer())
+		ctx, cancel := context.WithTimeout(context.Background(), floodBound)
+		defer cancel()
+		delivered := make(chan error, 1)
+		go func() { delivered <- readFlood(ctx, fast) }()
 		padding := strings.Repeat("x", 1000)
 		for index := range floodEvents {
 			if index > 0 && index%floodBatch == 0 {
@@ -89,18 +93,23 @@ func TestE2E_LiveFeed(t *testing.T) {
 			}
 			stack.Jetstream.PushPost("floodauthor", fmt.Sprintf("flood %s %d %s", term, index, padding))
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), floodBound)
-		defer cancel()
-		seen := map[string]bool{}
-		for len(seen) < floodEvents {
-			text, err := readLiveText(ctx, fast)
-			if err != nil {
-				t.Fatalf("fast client lost the stream after %d events: %v", len(seen), err)
-			}
-			seen[text] = true
+		if err := <-delivered; err != nil {
+			t.Fatal(err)
 		}
 		assertClosedAsSlow(t, ctx, slow)
 	})
+}
+
+func readFlood(ctx context.Context, fast *websocket.Conn) error {
+	seen := map[string]bool{}
+	for len(seen) < floodEvents {
+		text, err := readLiveText(ctx, fast)
+		if err != nil {
+			return fmt.Errorf("fast client lost the stream after %d events: %w", len(seen), err)
+		}
+		seen[text] = true
+	}
+	return nil
 }
 
 func assertClosedAsSlow(t *testing.T, ctx context.Context, slow *websocket.Conn) {
