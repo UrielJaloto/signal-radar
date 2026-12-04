@@ -29,7 +29,7 @@ import (
 const (
 	clusterContext   = "kind-radar"
 	nodePortURL      = "http://localhost:8080/auth/login"
-	availabilityURL  = "http://localhost:8080/static/app.css"
+	availabilityURL  = "http://localhost:8080/"
 	probeImage       = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 	pollsPerSecond   = 10
 	deletionWindow   = 30 * time.Second
@@ -132,7 +132,7 @@ func TestKubernetesSmoke_SurvivesPodDeletion(t *testing.T) {
 			}
 			return
 		case <-ticks:
-			if !answersWith(availabilityURL, http.StatusOK) {
+			if !answersWith(availabilityURL, http.StatusSeeOther) {
 				failures++
 			}
 		}
