@@ -54,7 +54,7 @@ func (h *LoginHandler) StartLogin(writer http.ResponseWriter, request *http.Requ
 func (h *LoginHandler) FinishLogin(writer http.ResponseWriter, request *http.Request) {
 	cookie, err := request.Cookie(loginCookieName)
 	if err != nil {
-		writeLoginFailure(writer, signin.ErrInvalidLogin)
+		http.Redirect(writer, request, loginPath, http.StatusSeeOther)
 		return
 	}
 	query := request.URL.Query()

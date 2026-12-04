@@ -354,7 +354,6 @@ func TestLoginHandler_FinishLogin_BadState(t *testing.T) {
 		status  int
 	}{
 		{pageRequest(http.MethodGet, "/auth/callback?code=c&state=forged", &http.Cookie{Name: loginCookieName, Value: "sealed-login"}), nil, http.StatusBadRequest},
-		{pageRequest(http.MethodGet, "/auth/callback?code=c&state=s"), nil, http.StatusBadRequest},
 		{pageRequest(http.MethodGet, "/auth/callback?code=c&state=s", &http.Cookie{Name: loginCookieName, Value: "l"}), membership.ErrForbidden, http.StatusForbidden},
 		{pageRequest(http.MethodGet, "/auth/callback?code=c&state=s", &http.Cookie{Name: loginCookieName, Value: "l"}), signin.ErrProviderUnavailable, http.StatusServiceUnavailable},
 	}
@@ -367,6 +366,14 @@ func TestLoginHandler_FinishLogin_BadState(t *testing.T) {
 	}
 	if rig.logins.input.RequestID != "generated-id" {
 		t.Fatalf("request id = %q", rig.logins.input.RequestID)
+	}
+}
+
+func TestLoginHandler_FinishLogin_ExpiredLoginRestarts(t *testing.T) {
+	rig := newWebRig()
+	response := serve(http.HandlerFunc(rig.login.FinishLogin), pageRequest(http.MethodGet, "/auth/callback?code=c&state=s"))
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != loginPath || findCookie(response, sessionCookieName) != nil {
+		t.Fatalf("status = %d, location = %q", response.Code, response.Header().Get("Location"))
 	}
 }
 

@@ -20,7 +20,7 @@ func TestNewSite_RoutesPagesLoginAndAssets(t *testing.T) {
 		{http.MethodGet, "/watches", http.StatusSeeOther, "/auth/login"},
 		{http.MethodGet, "/auth/login", http.StatusFound, ""},
 		{http.MethodPost, "/auth/logout", http.StatusSeeOther, "/auth/login"},
-		{http.MethodGet, "/auth/callback", http.StatusBadRequest, ""},
+		{http.MethodGet, "/auth/callback", http.StatusSeeOther, "/auth/login"},
 		{http.MethodGet, assets.ResolvePath("app.css"), http.StatusOK, ""},
 	}
 	for _, testCase := range cases {
