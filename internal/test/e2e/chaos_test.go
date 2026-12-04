@@ -116,11 +116,7 @@ func (t *Tenant) SearchAllTexts(tb testing.TB, term string) []string {
 
 func assertExactlyOnce(t *testing.T, tenant *Tenant, term string, sent map[string]bool) {
 	t.Helper()
-	var texts []string
-	eventually(t, recoveryBound, fmt.Sprintf("indexed set never matched the %d sent posts", len(sent)), func() bool {
-		texts = tenant.SearchAllTexts(t, term)
-		return len(texts) >= len(sent)
-	})
+	texts := awaitIndexedTexts(t, tenant, term, sent)
 	seen := map[string]int{}
 	for _, text := range texts {
 		seen[text]++
@@ -133,6 +129,35 @@ func assertExactlyOnce(t *testing.T, tenant *Tenant, term string, sent map[strin
 	if len(seen) != len(sent) {
 		t.Fatalf("indexed %d distinct posts, sent %d", len(seen), len(sent))
 	}
+}
+
+func awaitIndexedTexts(t *testing.T, tenant *Tenant, term string, sent map[string]bool) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), recoveryBound)
+	defer cancel()
+	for {
+		texts := tenant.SearchAllTexts(t, term)
+		if len(texts) >= len(sent) {
+			return texts
+		}
+		if pause(ctx, time.Second) != nil {
+			t.Fatalf("indexed %d of %d sent posts within %s, missing %v", len(texts), len(sent), recoveryBound, missingTexts(texts, sent, 3))
+		}
+	}
+}
+
+func missingTexts(texts []string, sent map[string]bool, limit int) []string {
+	indexed := map[string]bool{}
+	for _, text := range texts {
+		indexed[text] = true
+	}
+	var missing []string
+	for text := range sent {
+		if !indexed[text] && len(missing) < limit {
+			missing = append(missing, text)
+		}
+	}
+	return missing
 }
 
 func prepareChaos(t *testing.T, label string) (*Stack, *Tenant, string) {
