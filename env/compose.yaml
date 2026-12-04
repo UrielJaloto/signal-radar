@@ -407,6 +407,7 @@ services:
       RADAR_KAFKA_BROKERS: kafka:9093
       RADAR_REDIS_URL: rediss://redis:6379
       RADAR_CLASSIFIER_URL: https://llama:8081/v1
+      SSL_CERT_FILE: /etc/radar/tls/ca.crt
     volumes:
       - ./secrets/tls/radar-enrich:/etc/radar/tls:ro
     depends_on:
