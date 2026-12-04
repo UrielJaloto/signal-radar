@@ -65,11 +65,11 @@ spec:
             - name: RADAR_OIDC_ISSUER_URL
               value: "https://kubernetes.docker.internal:18443/realms/radar"
             - name: RADAR_QUERY_GRPC_TARGET
-              value: "dns:///radar-index.radar.svc.cluster.local:9443"
+              value: "radar-index.radar.svc.cluster.local:9443"
             - name: RADAR_TREND_GRPC_TARGET
-              value: "dns:///radar-match.radar.svc.cluster.local:9443"
+              value: "radar-match.radar.svc.cluster.local:9443"
             - name: RADAR_DELIVERY_GRPC_TARGET
-              value: "dns:///radar-alert.radar.svc.cluster.local:9443"
+              value: "radar-alert.radar.svc.cluster.local:9443"
             - name: RADAR_KAFKA_USERNAME
               valueFrom:
                 secretKeyRef:
