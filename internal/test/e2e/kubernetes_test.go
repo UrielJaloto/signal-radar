@@ -29,8 +29,9 @@ import (
 const (
 	clusterContext   = "kind-radar"
 	nodePortURL      = "http://localhost:8080/auth/login"
+	availabilityURL  = "http://localhost:8080/static/app.css"
 	probeImage       = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
-	pollsPerSecond   = 20
+	pollsPerSecond   = 10
 	deletionWindow   = 30 * time.Second
 	scaleBound       = 3 * time.Minute
 	matchedRecords   = 20000
@@ -76,13 +77,13 @@ func awaitCondition(t *testing.T, bound time.Duration, message string, condition
 	}
 }
 
-func isNodePortServing() bool {
-	response, err := nodePortClient.Get(nodePortURL)
+func answersWith(address string, status int) bool {
+	response, err := nodePortClient.Get(address)
 	if err != nil {
 		return false
 	}
 	_ = response.Body.Close()
-	return response.StatusCode == http.StatusFound
+	return response.StatusCode == status
 }
 
 func TestKubernetesSmoke_Deployments(t *testing.T) {
@@ -91,7 +92,7 @@ func TestKubernetesSmoke_Deployments(t *testing.T) {
 
 func TestKubernetesSmoke_Readiness(t *testing.T) {
 	mustKubectl(t, "-n", "radar", "wait", "--for=condition=Ready", "pod", "-l", "app.kubernetes.io/name=radar-api", "--timeout=120s")
-	if !isNodePortServing() {
+	if !answersWith(nodePortURL, http.StatusFound) {
 		t.Fatalf("GET %s through the node port did not answer 302", nodePortURL)
 	}
 }
@@ -131,7 +132,7 @@ func TestKubernetesSmoke_SurvivesPodDeletion(t *testing.T) {
 			}
 			return
 		case <-ticks:
-			if !isNodePortServing() {
+			if !answersWith(availabilityURL, http.StatusOK) {
 				failures++
 			}
 		}

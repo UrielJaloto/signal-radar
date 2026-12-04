@@ -104,5 +104,6 @@ spec:
         topic: signals.matched
         consumerGroup: radar-enrich
         lagThreshold: "1000"
+        offsetResetPolicy: earliest
       authenticationRef:
         name: radar-keda

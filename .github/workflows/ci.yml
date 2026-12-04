@@ -156,7 +156,8 @@ jobs:
         run: |
           mkdir -p cover
           kubectl get pods,jobs,events -A -o wide > cover/cluster.log 2>&1 || true
-          for namespace in radar radar-data; do
+          kubectl get scaledobjects,hpa -A -o wide >> cover/cluster.log 2>&1 || true
+          for namespace in radar radar-data keda; do
             for pod in $(kubectl -n "$namespace" get pods -o name); do
               echo "=== $namespace $pod" >> cover/cluster.log
               kubectl -n "$namespace" describe "$pod" >> cover/cluster.log 2>&1 || true
