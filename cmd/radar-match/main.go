@@ -65,7 +65,7 @@ func main() {
 	exitOnError(err, exitFailure)
 	topics, producer, recorder := kafka.NewTopicNames(settings.Kafka.TopicPrefix), kafka.NewProducer(connection, tracing.NewPropagator()), metrics.NewConsumerRecorder(registry)
 	trends := redis.NewTrendStore(cache, systemClock)
-	matcher := matching.NewService(kafka.NewMatchedPublisher(producer, topics), trends, state.NewWatchStore(), systemClock)
+	matcher := matching.NewService(metrics.NewCountingMatchedPublisher(kafka.NewMatchedPublisher(producer, topics), recorder), trends, state.NewWatchStore(), systemClock)
 	spikes := trending.NewService(trends, metrics.NewCountingSpikePublisher(kafka.NewSpikePublisher(producer, topics), recorder), systemClock)
 	resources := []lifecycle.Resource{connection, cache}
 	runner := lifecycle.NewService(lifecycle.RunDependencies{

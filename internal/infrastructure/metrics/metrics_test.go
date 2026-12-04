@@ -18,6 +18,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
 	"github.com/UrielJaloto/signal-radar/internal/services/indexing"
 	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
+	"github.com/UrielJaloto/signal-radar/internal/services/matching"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
 )
 
@@ -59,6 +60,10 @@ func (d stageDoubles) DeleteOlderThan(context.Context, time.Time, int) (int, err
 }
 
 func (d stageDoubles) WriteBatch(context.Context, archiving.ObjectBatch) error {
+	return d.err
+}
+
+func (d stageDoubles) PublishMatched(context.Context, []matching.MatchedSignal) error {
 	return d.err
 }
 
@@ -234,6 +239,20 @@ func TestCountingSpikePublisher_Cases(t *testing.T) {
 	}
 	if count := testutil.ToFloat64(recorder.spikes); count != 1 {
 		t.Fatalf("count = %v, want 1", count)
+	}
+}
+
+func TestCountingMatchedPublisher_Cases(t *testing.T) {
+	recorder := NewConsumerRecorder(prometheus.NewRegistry())
+	matched := []matching.MatchedSignal{{}, {}}
+	if err := NewCountingMatchedPublisher(stageDoubles{}, recorder).PublishMatched(context.Background(), matched); err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if err := NewCountingMatchedPublisher(stageDoubles{err: errStore}, recorder).PublishMatched(context.Background(), matched); !errors.Is(err, errStore) {
+		t.Fatalf("error = %v, want %v", err, errStore)
+	}
+	if count := testutil.ToFloat64(recorder.matched); count != 2 {
+		t.Fatalf("count = %v, want 2", count)
 	}
 }
 

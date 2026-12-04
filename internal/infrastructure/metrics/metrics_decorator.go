@@ -11,6 +11,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
 	"github.com/UrielJaloto/signal-radar/internal/services/indexing"
 	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
+	"github.com/UrielJaloto/signal-radar/internal/services/matching"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
 )
 
@@ -23,6 +24,11 @@ type CountingRawPublisher struct {
 	next     ingestion.RawPublisher
 	recorder IngestRecorder
 	topic    string
+}
+
+type CountingMatchedPublisher struct {
+	next     matching.MatchedPublisher
+	recorder ConsumerRecorder
 }
 
 type TimingClassifier struct {
@@ -61,6 +67,18 @@ func (p CountingRawPublisher) PublishRaw(ctx context.Context, raw ingestion.RawS
 	}
 	p.recorder.ObserveProducerLatency(p.topic, time.Since(started))
 	p.recorder.CountIngested(raw.Source)
+	return nil
+}
+
+func NewCountingMatchedPublisher(next matching.MatchedPublisher, recorder ConsumerRecorder) CountingMatchedPublisher {
+	return CountingMatchedPublisher{next: next, recorder: recorder}
+}
+
+func (p CountingMatchedPublisher) PublishMatched(ctx context.Context, matched []matching.MatchedSignal) error {
+	if err := p.next.PublishMatched(ctx, matched); err != nil {
+		return err
+	}
+	p.recorder.CountMatched(len(matched))
 	return nil
 }
 
