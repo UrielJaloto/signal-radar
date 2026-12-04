@@ -241,6 +241,9 @@ func TestStore_Open_MissingBucket(t *testing.T) {
 }
 
 func TestStore_Unavailable(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "offline")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "offline")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	var unavailable *resilience.UnavailableError
 	offline, _ := NewStore(StoreSettings{EndpointURL: "https://localhost:1", Bucket: "radar-archive", Region: "us-east-1", TLS: loadTLS(t)})
 	shortContext, stop := context.WithTimeout(context.Background(), 3*time.Second)
