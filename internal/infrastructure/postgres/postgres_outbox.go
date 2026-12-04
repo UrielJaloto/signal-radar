@@ -17,13 +17,15 @@ import (
 )
 
 const (
-	insertOutboxStatement  = "INSERT INTO catalog.outbox (topic, key, payload, is_tombstone) VALUES ($1, $2, $3, $4)"
-	claimOutboxStatement   = "SELECT id, topic, key, payload, is_tombstone FROM catalog.claim_outbox_events($1)"
-	deleteOutboxStatement  = "SELECT catalog.delete_outbox_events($1)"
-	tryLeadershipStatement = "SELECT pg_try_advisory_lock(hashtext('radar-outbox'))"
-	listenOutboxStatement  = "LISTEN radar_outbox"
-	unlistenStatement      = "UNLISTEN radar_outbox"
-	outboxWaitLimit        = time.Second
+	insertOutboxStatement     = "INSERT INTO catalog.outbox (topic, key, payload, is_tombstone) VALUES ($1, $2, $3, $4)"
+	claimOutboxStatement      = "SELECT id, topic, key, payload, is_tombstone FROM catalog.claim_outbox_events($1)"
+	deleteOutboxStatement     = "SELECT catalog.delete_outbox_events($1)"
+	tryLeadershipStatement    = "SELECT pg_try_advisory_lock(hashtext('radar-outbox'))"
+	leadershipReleaseTimeout  = 5 * time.Second
+	unlockLeadershipStatement = "SELECT pg_advisory_unlock(hashtext('radar-outbox'))"
+	listenOutboxStatement     = "LISTEN radar_outbox"
+	unlistenStatement         = "UNLISTEN radar_outbox"
+	outboxWaitLimit           = time.Second
 )
 
 type OutboxTopics struct {
@@ -112,7 +114,10 @@ func (s *OutboxStore) ReleaseLeadership(ctx context.Context) error {
 	if s.leader == nil {
 		return nil
 	}
-	err := s.leader.Conn().Close(context.WithoutCancel(ctx))
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), leadershipReleaseTimeout)
+	defer cancel()
+	_, unlockError := s.leader.Exec(cleanup, unlockLeadershipStatement)
+	err := errors.Join(unlockError, s.leader.Conn().Close(cleanup))
 	s.leader.Release()
 	s.leader = nil
 	return wrapError("releasing leadership", err)
