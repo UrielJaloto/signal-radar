@@ -133,7 +133,7 @@ func (f *fakeServices) ReadTrend(_ context.Context, _ actor.Actor, input insight
 }
 
 func (f *fakeServices) ListRules(context.Context, actor.Actor, rulebook.PageInput) (rulebook.RulePage, error) {
-	return rulebook.RulePage{Rules: []rulebook.RuleOutput{{ID: "r-1", WatchID: "w-1", Kind: "webhook", Destination: "https://hooks.example.com"}}}, f.failures["rules"]
+	return rulebook.RulePage{Rules: []rulebook.RuleOutput{{ID: "r-1", WatchID: "w-1", Kind: "match", Destination: "https://hooks.example.com"}}}, f.failures["rules"]
 }
 
 func (f *fakeServices) ListKeys(context.Context, actor.Actor, access.PageInput) (access.KeyPage, error) {

@@ -720,14 +720,14 @@ func (fakeDecrypter) Decrypt(sealed []byte) ([]byte, error) {
 
 func TestRuleChangeDecoder_DecryptsSecret(t *testing.T) {
 	decoder := NewRuleChangeDecoder(fakeDecrypter{})
-	sealed := `{"version":1,"watch_id":"w-1","kind":"webhook","destination":"https://hooks.example.com","filters":{"topic":"go","is_job_posting_only":true},"is_enabled":true,"secret_ciphertext":"` + base64.StdEncoding.EncodeToString([]byte("sealed:whsec_1")) + `"}`
+	sealed := `{"version":1,"watch_id":"w-1","kind":"match","destination":"https://hooks.example.com","filters":{"topic":"go","is_job_posting_only":true},"is_enabled":true,"secret_ciphertext":"` + base64.StdEncoding.EncodeToString([]byte("sealed:whsec_1")) + `"}`
 	tampered := strings.Replace(sealed, "c2VhbGVkOndoc2VjXzE=", "dGFtcGVyZWQ=", 1)
 	email := `{"version":1,"kind":"email","destination":"ops@example.com"}`
 	changes, err := decoder.DecodeRuleChanges([]Record{
 		{Key: []byte("t-1:r-1"), Value: []byte(sealed)}, {Key: []byte("t-1:r-2"), Value: []byte(tampered)},
 		{Key: []byte("t-1:r-3")}, {Key: []byte("t-1:r-4"), Value: []byte(email)}, {Key: []byte("bad"), Value: []byte(email)}, {Key: []byte("t-1:r-5"), Value: []byte("x")},
 	})
-	want := alerting.RuleChange{TenantID: "t-1", RuleID: "r-1", WatchID: "w-1", Kind: "webhook", Destination: "https://hooks.example.com", Filters: alert.Filters{Topic: "go", IsJobPostingOnly: true}, IsEnabled: true, Secret: "whsec_1", ChangedAt: time.Unix(0, 0).UTC()}
+	want := alerting.RuleChange{TenantID: "t-1", RuleID: "r-1", WatchID: "w-1", Kind: "match", Destination: "https://hooks.example.com", Filters: alert.Filters{Topic: "go", IsJobPostingOnly: true}, IsEnabled: true, Secret: "whsec_1", ChangedAt: time.Unix(0, 0).UTC()}
 	if len(changes) != 3 || !reflect.DeepEqual(changes[0], want) || !changes[1].IsDeleted || changes[2].Secret != "" {
 		t.Fatalf("changes = %+v", changes)
 	}

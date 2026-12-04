@@ -18,7 +18,7 @@ type fakeRuleBook struct {
 	failure error
 }
 
-var sampleRule = rulebook.RuleOutput{ID: "r-1", WatchID: "w-1", Kind: "webhook", Destination: "https://hooks.example.com/x", Filters: alert.Filters{Topic: "go"}, IsEnabled: true}
+var sampleRule = rulebook.RuleOutput{ID: "r-1", WatchID: "w-1", Kind: "match", Destination: "https://hooks.example.com/x", Filters: alert.Filters{Topic: "go"}, IsEnabled: true}
 
 func (f *fakeRuleBook) CreateRule(_ context.Context, _ actor.Actor, input rulebook.CreateRuleInput) (rulebook.CreatedRule, error) {
 	f.created = input
@@ -46,7 +46,7 @@ func (f *fakeRuleBook) ListRules(context.Context, actor.Actor, rulebook.PageInpu
 func TestRuleHandler_CreateRule_SecretShownOnce(t *testing.T) {
 	rules := &fakeRuleBook{}
 	handler := NewRuleHandler(rules)
-	created := serve(http.HandlerFunc(handler.CreateRule), resourceRequest(t, http.MethodPost, "/v1/alert-rules", `{"watch_id":"w-1","kind":"webhook","destination":"https://hooks.example.com/x","filters":{"topic":"go"}}`))
+	created := serve(http.HandlerFunc(handler.CreateRule), resourceRequest(t, http.MethodPost, "/v1/alert-rules", `{"watch_id":"w-1","kind":"match","destination":"https://hooks.example.com/x","filters":{"topic":"go"}}`))
 	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), `"secret":"whsec_1"`) || rules.created.Filters.Topic != "go" {
 		t.Fatalf("create = %d %s", created.Code, created.Body.String())
 	}
@@ -59,7 +59,7 @@ func TestRuleHandler_CreateRule_SecretShownOnce(t *testing.T) {
 func TestRuleHandler_CreateRule_BlockedDestination(t *testing.T) {
 	rules := &fakeRuleBook{failure: alert.ErrBlockedDestination}
 	handler := http.HandlerFunc(NewRuleHandler(rules).CreateRule)
-	if response := serve(handler, resourceRequest(t, http.MethodPost, "/v1/alert-rules", `{"watch_id":"w-1","kind":"webhook","destination":"http://127.0.0.1"}`)); response.Code != http.StatusUnprocessableEntity {
+	if response := serve(handler, resourceRequest(t, http.MethodPost, "/v1/alert-rules", `{"watch_id":"w-1","kind":"match","destination":"http://127.0.0.1"}`)); response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("blocked = %d", response.Code)
 	}
 	if response := serve(handler, resourceRequest(t, http.MethodPost, "/v1/alert-rules", `{"extra":1}`)); response.Code != http.StatusBadRequest {

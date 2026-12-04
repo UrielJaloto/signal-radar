@@ -3546,7 +3546,8 @@
           "kind": {
             "type": "string",
             "enum": [
-              "webhook"
+              "match",
+              "spike"
             ]
           },
           "destination": {

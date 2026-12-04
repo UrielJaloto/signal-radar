@@ -17,7 +17,7 @@
 <h2>New rule</h2>
 <form class="stack" data-api="/v1/alert-rules" data-method="POST">
 <label>Watch id <input name="watch_id" required></label>
-<label>Kind <select name="kind"><option value="webhook">webhook</option><option value="email">email</option></select></label>
+<label>Kind <select name="kind"><option value="match">match</option><option value="spike">spike</option></select></label>
 <label>Destination <input name="destination" required placeholder="https://hooks.example.com/radar"></label>
 <label>Topic filter <input name="filters.topic"></label>
 <label>Sentiment filter <select name="filters.sentiment"><option value="">any</option><option value="positive">positive</option><option value="neutral">neutral</option><option value="negative">negative</option></select></label>

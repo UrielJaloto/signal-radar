@@ -37,7 +37,7 @@ func TestWatchChangeDecoder_FollowWatches_SkipsUndecodable(t *testing.T) {
 
 func TestRuleChangeDecoder_FollowRules_DecryptsAndSkips(t *testing.T) {
 	applier, skips := &fakeApplier{}, &fakeSkips{}
-	value := `{"version":1,"watch_id":"w-1","kind":"webhook","destination":"https://hooks.example.com","filters":{"topic":"go"},"is_enabled":true,"secret_ciphertext":"` + base64.StdEncoding.EncodeToString([]byte("sealed:whsec_1")) + `"}`
+	value := `{"version":1,"watch_id":"w-1","kind":"match","destination":"https://hooks.example.com","filters":{"topic":"go"},"is_enabled":true,"secret_ciphertext":"` + base64.StdEncoding.EncodeToString([]byte("sealed:whsec_1")) + `"}`
 	NewRuleChangeDecoder(fakeDecrypter{}).FollowRules(applier, skips)(context.Background(), []Record{
 		{Topic: "catalog.alert-rules", Key: []byte("t-1:r-1"), Value: []byte(value)}, {Topic: "catalog.alert-rules", Key: []byte("t-1:r-2"), Value: []byte("{")},
 	})

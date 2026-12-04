@@ -365,7 +365,7 @@ func TestEventPublisher_BuildRecord(t *testing.T) {
 func TestEventPublisher_BuildRecord_Rule(t *testing.T) {
 	topics := NewTopicNames("")
 	rule := outbox.RuleEvent{
-		TenantID: "tenant-1", RuleID: "rule-1", WatchID: "watch-1", Kind: "webhook", Destination: "https://hooks.example.com",
+		TenantID: "tenant-1", RuleID: "rule-1", WatchID: "watch-1", Kind: "match", Destination: "https://hooks.example.com",
 		Filters: outbox.RuleFilters{IsJobPostingOnly: true, Sentiment: "negative", Topic: "go"}, IsEnabled: true,
 		SecretCiphertext: []byte{0x01, 0x02}, ChangedAt: publishedAt,
 	}
@@ -378,7 +378,7 @@ func TestEventPublisher_BuildRecord_Rule(t *testing.T) {
 		t.Fatalf("secret not base64: %s", record.Value)
 	}
 	requireMessage(t, decoded, &eventsv1.RuleChange{
-		Version: 1, TenantId: "tenant-1", RuleId: "rule-1", WatchId: "watch-1", Kind: "webhook", Destination: "https://hooks.example.com",
+		Version: 1, TenantId: "tenant-1", RuleId: "rule-1", WatchId: "watch-1", Kind: "match", Destination: "https://hooks.example.com",
 		IsEnabled: true, SecretCiphertext: []byte{0x01, 0x02}, ChangedAt: timestamppb.New(publishedAt),
 		Filters: &eventsv1.RuleFilters{IsJobPostingOnly: true, Sentiment: "negative", Topic: "go"},
 	})
