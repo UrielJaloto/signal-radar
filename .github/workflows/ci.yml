@@ -73,7 +73,7 @@ jobs:
       - name: credentials
         run: terraform -chdir=env/terraform/secrets init -input=false && terraform -chdir=env/terraform/secrets apply -auto-approve
       - name: keys readable by the container users
-        run: chmod -R a+rX env/secrets/tls
+        run: chmod -R a+rX env/secrets/tls env/secrets/redis
       - name: dependencies
         run: docker compose -f env/compose.yaml up -d --wait kafka postgres redis minio keycloak mailpit
       - name: integration tests
@@ -149,3 +149,22 @@ jobs:
           kubectl -n radar wait --for=condition=Available deployment --all --timeout=300s
       - name: smoke tests
         run: go test -tags kubernetes -run KubernetesSmoke ./internal/test/e2e/
+      - name: cluster state
+        if: failure()
+        run: |
+          mkdir -p cover
+          kubectl get pods,jobs,events -A -o wide > cover/cluster.log 2>&1 || true
+          for namespace in radar radar-data; do
+            for pod in $(kubectl -n "$namespace" get pods -o name); do
+              echo "=== $namespace $pod" >> cover/cluster.log
+              kubectl -n "$namespace" describe "$pod" >> cover/cluster.log 2>&1 || true
+              kubectl -n "$namespace" logs "$pod" --all-containers --tail=200 >> cover/cluster.log 2>&1 || true
+            done
+          done
+      - name: cluster logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cluster-logs
+          path: cover/cluster.log
+          if-no-files-found: ignore
