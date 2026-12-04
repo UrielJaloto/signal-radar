@@ -18,6 +18,7 @@ services:
     ports:
       - "19093:19093"
     environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
       RADAR_KAFKA_USERS: radar_api radar_ingest radar_match radar_enrich radar_index radar_alert radar_archive radar_admin radar_broker radar_keda
       RADAR_KAFKA_RADAR_API_PASSWORD: ${RADAR_KAFKA_RADAR_API_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
       RADAR_KAFKA_RADAR_INGEST_PASSWORD: ${RADAR_KAFKA_RADAR_INGEST_PASSWORD:?run terraform -chdir=env/terraform/secrets apply}
@@ -189,6 +190,7 @@ services:
       KC_HTTPS_PROTOCOLS: TLSv1.3
       KC_TRUSTSTORE_PATHS: /etc/radar/tls/ca.crt
       KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx384m
       KC_HTTP_MANAGEMENT_SCHEME: http
     networks:
       default:

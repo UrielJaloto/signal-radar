@@ -41,6 +41,7 @@ var dependencies = map[string]string{"kafka": "kafka:9093", "postgres": "postgre
 var suite struct {
 	root         string
 	binaries     string
+	executables  string
 	certificates certificateFiles
 	receiver     *webhookReceiver
 	secrets      map[string]string
@@ -100,8 +101,13 @@ func checkDependencies() error {
 }
 
 func buildExecutables() error {
+	if prebuilt := os.Getenv("RADAR_E2E_EXECUTABLES"); prebuilt != "" {
+		suite.executables = prebuilt
+		return nil
+	}
+	suite.executables = suite.binaries
 	for _, name := range executables {
-		command := exec.Command("go", "build", "-cover", "-coverpkg=github.com/UrielJaloto/signal-radar/...", "-o", filepath.Join(suite.binaries, name), "./cmd/"+name)
+		command := exec.Command("go", "build", "-cover", "-coverpkg=github.com/UrielJaloto/signal-radar/...", "-o", filepath.Join(suite.executables, name), "./cmd/"+name)
 		command.Dir = suite.root
 		if output, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("building %s: %w\n%s", name, err, output)
@@ -219,7 +225,7 @@ func (s *Stack) startFakes(t *testing.T) {
 
 func (s *Stack) runProvision(t *testing.T) {
 	t.Helper()
-	command := exec.Command(filepath.Join(suite.binaries, "radar-provision"))
+	command := exec.Command(filepath.Join(suite.executables, "radar-provision"))
 	command.Env = s.environment(t, "radar-provision", "127.0.0.1:19100", StackOptions{})
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("radar-provision: %v\n%s", err, output)
@@ -228,7 +234,7 @@ func (s *Stack) runProvision(t *testing.T) {
 
 func (s *Stack) RunCommand(t *testing.T, options StackOptions, name string, arguments ...string) string {
 	t.Helper()
-	command := exec.Command(filepath.Join(suite.binaries, name), arguments...)
+	command := exec.Command(filepath.Join(suite.executables, name), arguments...)
 	command.Env = s.environment(t, name, "127.0.0.1:19199", options)
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -240,7 +246,7 @@ func (s *Stack) RunCommand(t *testing.T, options StackOptions, name string, argu
 func (s *Stack) start(t *testing.T, name, probe string, options StackOptions) {
 	t.Helper()
 	output := &lockedBuffer{}
-	command := exec.Command(filepath.Join(suite.binaries, name))
+	command := exec.Command(filepath.Join(suite.executables, name))
 	command.Env, command.Stdout, command.Stderr = s.environment(t, name, probe, options), output, output
 	if err := command.Start(); err != nil {
 		t.Fatalf("starting %s: %v", name, err)
@@ -262,7 +268,7 @@ func (s *Stack) Process(name string) *process {
 func (s *Stack) Restart(t *testing.T, name string) {
 	t.Helper()
 	previous := s.Process(name)
-	command := exec.Command(filepath.Join(suite.binaries, name))
+	command := exec.Command(filepath.Join(suite.executables, name))
 	command.Env, command.Stdout, command.Stderr = s.environment(t, name, previous.probe, s.options), previous.output, previous.output
 	if err := command.Start(); err != nil {
 		t.Fatalf("restarting %s: %v", name, err)

@@ -39,6 +39,8 @@ spec:
             - secretRef:
                 name: dependencies
           env:
+            - name: KAFKA_HEAP_OPTS
+              value: -Xms256m -Xmx512m
             - name: RADAR_KAFKA_USERS
               value: radar_api radar_ingest radar_match radar_enrich radar_index radar_alert radar_archive radar_admin radar_broker radar_keda
           command: ["/bin/bash", "-euc"]
@@ -520,6 +522,8 @@ spec:
               value: /etc/radar/tls/ca.crt
             - name: KC_HEALTH_ENABLED
               value: "true"
+            - name: JAVA_OPTS_KC_HEAP
+              value: -Xms128m -Xmx384m
             - name: KC_HTTP_MANAGEMENT_SCHEME
               value: http
           ports:
