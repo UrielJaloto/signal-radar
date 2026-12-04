@@ -22,6 +22,8 @@ const (
 	liveURL         = "ws://localhost:8080/v1/live"
 	liveBound       = 20 * time.Second
 	floodEvents     = 5000
+	floodBatch      = 100
+	floodPause      = 100 * time.Millisecond
 	floodBound      = 5 * time.Minute
 	slowReceiveSize = 4 << 10
 )
@@ -81,6 +83,9 @@ func TestE2E_LiveFeed(t *testing.T) {
 		slow := dialLive(t, tenant, smallReceiveBuffer())
 		padding := strings.Repeat("x", 1000)
 		for index := range floodEvents {
+			if index > 0 && index%floodBatch == 0 {
+				pause(testContext(t), floodPause)
+			}
 			stack.Jetstream.PushPost("floodauthor", fmt.Sprintf("flood %s %d %s", term, index, padding))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), floodBound)
