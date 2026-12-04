@@ -159,6 +159,7 @@ jobs:
           kubectl get scaledobjects,hpa -A -o wide >> cover/cluster.log 2>&1 || true
           kubectl -n radar get scaledobject radar-enrich -o yaml >> cover/cluster.log 2>&1 || true
           kubectl -n radar describe hpa keda-hpa-radar-enrich >> cover/cluster.log 2>&1 || true
+          kubectl -n radar-data exec kafka-0 -- bash -c 'printf "%s\n" "security.protocol=SASL_SSL" "sasl.mechanism=SCRAM-SHA-512" "sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username=\"radar_admin\" password=\"$RADAR_KAFKA_RADAR_ADMIN_PASSWORD\";" "ssl.truststore.type=PEM" "ssl.truststore.location=/etc/radar/tls/ca.crt" > /tmp/radar/admin.properties && /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka.radar-data.svc.cluster.local:9093 --command-config /tmp/radar/admin.properties --describe --group radar-enrich' >> cover/cluster.log 2>&1 || true
           for namespace in radar radar-data keda; do
             for pod in $(kubectl -n "$namespace" get pods -o name); do
               echo "=== $namespace $pod" >> cover/cluster.log
