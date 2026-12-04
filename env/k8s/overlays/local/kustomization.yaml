@@ -22,3 +22,10 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: IfNotPresent
+  - target:
+      kind: ConfigMap
+      name: radar-common
+    patch: |-
+      - op: add
+        path: /data/SSL_CERT_FILE
+        value: /etc/radar/tls/ca.crt
