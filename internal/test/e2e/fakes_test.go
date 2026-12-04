@@ -14,60 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
 )
-
-type jetstreamServer struct {
-	server *httptest.Server
-	posts  chan string
-}
-
-func startJetstream(certificates certificateFiles) *jetstreamServer {
-	fake := &jetstreamServer{posts: make(chan string, 1024)}
-	fake.server = httptest.NewUnstartedServer(http.HandlerFunc(fake.serve))
-	fake.server.TLS = certificates.serverConfig()
-	fake.server.StartTLS()
-	return fake
-}
-
-func (f *jetstreamServer) serve(writer http.ResponseWriter, request *http.Request) {
-	connection, err := websocket.Accept(writer, request, nil)
-	if err != nil {
-		return
-	}
-	defer connection.CloseNow()
-	ctx := connection.CloseRead(request.Context())
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case frame := <-f.posts:
-			if err := connection.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
-				f.posts <- frame
-				return
-			}
-		}
-	}
-}
-
-func (f *jetstreamServer) URL() string {
-	return "wss://" + strings.TrimPrefix(f.server.URL, "https://")
-}
-
-func (f *jetstreamServer) PushPost(author, text string) string {
-	now := clock.NewClock().Now()
-	record, _ := json.Marshal(map[string]any{"text": text, "langs": []string{"en"}, "createdAt": now.UTC().Format(time.RFC3339)})
-	frame := fmt.Sprintf(`{"did":"did:plc:%s","time_us":%d,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"%d","record":%s}}`,
-		author, now.UnixMicro(), now.UnixNano(), record)
-	f.posts <- frame
-	return frame
-}
-
-func (f *jetstreamServer) PushFrame(frame string) {
-	f.posts <- frame
-}
 
 const hackerNewsHistory = 1000
 
