@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
 )
 
 const shutdownTimeout = 5 * time.Second
@@ -28,13 +30,14 @@ func reserveAddress(t *testing.T) string {
 
 func requireGoroutinesBack(t *testing.T, baseline int) {
 	t.Helper()
-	for range 1000 {
-		if runtime.NumGoroutine() <= baseline {
-			return
+	deadline := clock.NewClock().After(5 * time.Second)
+	for runtime.NumGoroutine() > baseline {
+		select {
+		case <-deadline:
+			t.Fatalf("goroutines = %d, baseline = %d", runtime.NumGoroutine(), baseline)
+		case <-clock.NewClock().After(10 * time.Millisecond):
 		}
-		runtime.Gosched()
 	}
-	t.Fatalf("goroutines = %d, baseline = %d", runtime.NumGoroutine(), baseline)
 }
 
 func getUntilServed(t *testing.T, client *http.Client, address string) *http.Response {
