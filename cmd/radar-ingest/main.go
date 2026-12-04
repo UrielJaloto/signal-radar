@@ -60,7 +60,8 @@ func main() {
 	})
 	exitOnError(err, exitFailure)
 	recorder := metrics.NewIngestRecorder(registry)
-	publisher := metrics.NewCountingRawPublisher(kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), kafka.NewTopicNames(settings.Kafka.TopicPrefix)), recorder)
+	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
+	publisher := metrics.NewCountingRawPublisher(kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics), recorder, topics.Raw)
 	connectors := buildConnectors(settings.Sources, cache, recorder)
 	resources := []lifecycle.Resource{connection, cache}
 	components := []lifecycle.Component{buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources)}

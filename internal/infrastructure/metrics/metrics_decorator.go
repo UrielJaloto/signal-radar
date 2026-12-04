@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -21,6 +22,7 @@ const (
 type CountingRawPublisher struct {
 	next     ingestion.RawPublisher
 	recorder IngestRecorder
+	topic    string
 }
 
 type TimingClassifier struct {
@@ -48,14 +50,16 @@ type CountingSpikePublisher struct {
 	recorder ConsumerRecorder
 }
 
-func NewCountingRawPublisher(next ingestion.RawPublisher, recorder IngestRecorder) CountingRawPublisher {
-	return CountingRawPublisher{next: next, recorder: recorder}
+func NewCountingRawPublisher(next ingestion.RawPublisher, recorder IngestRecorder, topic string) CountingRawPublisher {
+	return CountingRawPublisher{next: next, recorder: recorder, topic: topic}
 }
 
 func (p CountingRawPublisher) PublishRaw(ctx context.Context, raw ingestion.RawSignal) error {
+	started := time.Now()
 	if err := p.next.PublishRaw(ctx, raw); err != nil {
 		return err
 	}
+	p.recorder.ObserveProducerLatency(p.topic, time.Since(started))
 	p.recorder.CountIngested(raw.Source)
 	return nil
 }
