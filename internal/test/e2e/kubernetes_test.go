@@ -19,7 +19,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl/scram"
-	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	eventsv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1"
@@ -207,7 +207,7 @@ func produceMatchedRecords(t *testing.T) {
 	records := make([]*kgo.Record, 0, matchedRecords)
 	for index := range matchedRecords {
 		text := fmt.Sprintf("kubernetes smoke %d", index)
-		value, err := proto.Marshal(&eventsv1.MatchedSignal{
+		value, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&eventsv1.MatchedSignal{
 			Version:   1,
 			MatchedAt: now,
 			Signal: &eventsv1.RawSignal{Version: 1, Source: "bluesky", ExternalId: text, Fingerprint: text, Language: "en", Text: text,
