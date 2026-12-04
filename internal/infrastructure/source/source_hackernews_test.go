@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -65,7 +66,7 @@ func (f *recordingFailures) count() int {
 func newDependencies(clock *fakeClock) (PollingDependencies, *recordingDrops, *recordingFailures) {
 	drops, failures := &recordingDrops{}, &recordingFailures{}
 	client := httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: 5 * time.Second})
-	return PollingDependencies{Client: client, Clock: clock, Drops: drops, Failures: failures}, drops, failures
+	return PollingDependencies{Client: client, Clock: clock, Drops: drops, Failures: failures, Logger: slog.New(slog.DiscardHandler)}, drops, failures
 }
 
 func startHackerNews(t *testing.T, maxItem int64, items map[int64]string) (*hackerNewsServer, *HackerNewsConnector, *recordingDrops) {

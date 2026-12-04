@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -62,7 +63,7 @@ func main() {
 	recorder := metrics.NewIngestRecorder(registry)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	publisher := metrics.NewCountingRawPublisher(kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics), recorder, topics.Raw)
-	connectors := buildConnectors(settings.Sources, cache, recorder)
+	connectors := buildConnectors(settings.Sources, cache, recorder, logger)
 	resources := []lifecycle.Resource{connection, cache}
 	components := []lifecycle.Component{buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources)}
 	for _, name := range settings.Sources.Sources {
@@ -79,11 +80,11 @@ func main() {
 	os.Exit(cli.NewController(os.Stderr, cli.NewRunCommand(runner)).Run(ctx, os.Args[1:]))
 }
 
-func buildConnectors(settings config.SourceSettings, cache *redis.Connection, recorder metrics.IngestRecorder) map[string]ingestion.Connector {
+func buildConnectors(settings config.SourceSettings, cache *redis.Connection, recorder metrics.IngestRecorder, logger *slog.Logger) map[string]ingestion.Connector {
 	systemClock := clock.NewClock()
 	polling := source.PollingDependencies{
 		Client: httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: sourceTimeout, WrapTransport: tracing.WrapHTTPTransport}),
-		Clock:  systemClock, Drops: recorder, Failures: recorder,
+		Clock:  systemClock, Drops: recorder, Failures: recorder, Logger: logger,
 	}
 	return map[string]ingestion.Connector{
 		"bluesky":    source.NewJetstreamConnector(source.JetstreamSettings{URLs: settings.JetstreamURLs, IdleTimeout: settings.JetstreamIdleTimeout}, systemClock, backoff, recorder),

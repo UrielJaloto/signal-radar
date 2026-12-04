@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,7 +253,8 @@ func TestFeedConnector_Stream_StopsOnEmitError(t *testing.T) {
 func TestPoller_PollEvery_ContinuesAfterError(t *testing.T) {
 	clock := newFakeClock()
 	failures := &recordingFailures{}
-	poller := poller{source: "feed", clock: clock, interval: time.Minute, failures: failures}
+	var logs strings.Builder
+	poller := poller{source: "feed", clock: clock, interval: time.Minute, failures: failures, logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	calls := 0
 	done := make(chan error, 1)
 	go func() {
@@ -272,6 +274,9 @@ func TestPoller_PollEvery_ContinuesAfterError(t *testing.T) {
 	clock.ticks <- clock.Now()
 	if err := <-done; !errors.Is(err, errEmit) || failures.count() != 1 || calls != 2 || !clock.stopped {
 		t.Fatalf("error = %v, failures = %d, calls = %d", err, failures.count(), calls)
+	}
+	if !strings.Contains(logs.String(), `msg="source poll failed" source=feed error="broker refused"`) {
+		t.Fatalf("logs = %q", logs.String())
 	}
 	if message := (&PollError{Source: "feed", Cause: errEmit}).Error(); message != "feed poll failed: broker refused" {
 		t.Fatalf("message = %q", message)

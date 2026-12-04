@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ type PollingDependencies struct {
 	Clock    pollClock
 	Drops    DropRecorder
 	Failures PollFailureRecorder
+	Logger   *slog.Logger
 }
 
 type PollError struct {
@@ -61,6 +63,7 @@ type poller struct {
 	clock    tickerFactory
 	interval time.Duration
 	failures PollFailureRecorder
+	logger   *slog.Logger
 }
 
 type itemEmitter struct {
@@ -79,7 +82,7 @@ func (e itemEmitter) EmitItem(ctx context.Context, emit func(context.Context, in
 }
 
 func newPoller(source string, interval time.Duration, dependencies PollingDependencies) poller {
-	return poller{source: source, clock: dependencies.Clock, interval: interval, failures: dependencies.Failures}
+	return poller{source: source, clock: dependencies.Clock, interval: interval, failures: dependencies.Failures, logger: dependencies.Logger}
 }
 
 func (p poller) PollEvery(ctx context.Context, poll func(context.Context) error) error {
@@ -102,6 +105,7 @@ func (p poller) runPoll(ctx context.Context, poll func(context.Context) error) e
 	var failed *PollError
 	if errors.As(err, &failed) {
 		p.failures.RecordPollFailure(p.source)
+		p.logger.WarnContext(ctx, "source poll failed", slog.String("source", p.source), slog.Any("error", failed.Cause))
 		return nil
 	}
 	return err
