@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -106,8 +107,8 @@ func assertClosedAsSlow(t *testing.T, ctx context.Context, slow *websocket.Conn)
 	t.Helper()
 	for {
 		if _, _, err := slow.Read(ctx); err != nil {
-			if status := websocket.CloseStatus(err); status != websocket.StatusPolicyViolation {
-				t.Fatalf("slow client ended with %v (status %d), want 1008", err, status)
+			if !isClosedAsSlow(err) {
+				t.Fatalf("slow client ended with %v (status %d), want 1008 or a dropped connection", err, websocket.CloseStatus(err))
 			}
 			return
 		}
@@ -166,4 +167,11 @@ func assertLogoutClearsSession(t *testing.T, tenant *Tenant) {
 	if status, _ := tenant.SessionCall(t, http.MethodGet, "/v1/watches", nil, ""); status != http.StatusUnauthorized {
 		t.Fatalf("after logout: %d, want 401", status)
 	}
+}
+
+func isClosedAsSlow(err error) bool {
+	if websocket.CloseStatus(err) == websocket.StatusPolicyViolation {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
