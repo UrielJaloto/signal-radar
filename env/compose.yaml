@@ -325,6 +325,7 @@ services:
       RADAR_DATABASE_URL: postgres://radar_api@postgres:5432/radar?sslmode=verify-full
       RADAR_REDIS_URL: rediss://redis:6379
       RADAR_OIDC_ISSUER_URL: https://kubernetes.docker.internal:18443/realms/radar
+      SSL_CERT_FILE: /etc/radar/tls/ca.crt
       RADAR_QUERY_GRPC_TARGET: radar-index:9443
       RADAR_TREND_GRPC_TARGET: radar-match:9443
       RADAR_DELIVERY_GRPC_TARGET: radar-alert:9443
