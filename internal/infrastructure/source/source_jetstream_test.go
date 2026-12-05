@@ -1,8 +1,10 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -150,7 +152,7 @@ func startServer(t *testing.T, server *jetstreamServer) string {
 }
 
 func newConnector(urls []string, clock *fakeClock, drops DropRecorder) *JetstreamConnector {
-	return NewJetstreamConnector(JetstreamSettings{URLs: urls, IdleTimeout: idleWindow}, clock, identity, drops)
+	return NewJetstreamConnector(JetstreamSettings{URLs: urls, IdleTimeout: idleWindow}, clock, identity, drops, slog.New(slog.DiscardHandler))
 }
 
 type streamResult struct {
@@ -259,6 +261,8 @@ func TestJetstreamConnector_Stream_ReconnectsOnSilence(t *testing.T) {
 	server := &jetstreamServer{messages: []string{createEvent}, isSilent: true}
 	clock := newFakeClock()
 	connector := newConnector([]string{startServer(t, server)}, clock, &recordingDrops{})
+	logs := &lockedBuffer{}
+	connector.logger = slog.New(slog.NewTextHandler(logs, nil))
 	results, emitted := watchItems(context.Background(), connector, "", 2)
 	advanceUntil(t, clock, 0, func() bool { return emitted.Load() == 1 })
 	advanceUntil(t, clock, time.Second, func() bool { return len(server.readQueries()) >= 2 })
@@ -269,6 +273,26 @@ func TestJetstreamConnector_Stream_ReconnectsOnSilence(t *testing.T) {
 	if len(result.items) != 2 || !errors.Is(result.err, errEmit) {
 		t.Fatalf("items = %d, error = %v", len(result.items), result.err)
 	}
+	if text := logs.String(); !strings.Contains(text, "jetstream connection lost") || !strings.Contains(text, "reading jetstream") {
+		t.Fatalf("logs = %q", text)
+	}
+}
+
+type lockedBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(data []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.Write(data)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.String()
 }
 
 func TestJetstreamConnector_Stream_StopsWithContext(t *testing.T) {

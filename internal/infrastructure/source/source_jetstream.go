@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -38,6 +40,7 @@ type JetstreamConnector struct {
 	clock       afterClock
 	reconnector Reconnector
 	emitter     itemEmitter
+	logger      *slog.Logger
 }
 
 type jetstreamEvent struct {
@@ -64,10 +67,10 @@ type streamState struct {
 	emitError   error
 }
 
-func NewJetstreamConnector(settings JetstreamSettings, clock afterClock, backoff resilience.BackoffSettings, drops DropRecorder) *JetstreamConnector {
+func NewJetstreamConnector(settings JetstreamSettings, clock afterClock, backoff resilience.BackoffSettings, drops DropRecorder, logger *slog.Logger) *JetstreamConnector {
 	return &JetstreamConnector{
 		settings: settings, dialer: openWebsocket, clock: clock, reconnector: NewReconnector(backoff, clock),
-		emitter: itemEmitter{source: blueskySource, drops: drops},
+		emitter: itemEmitter{source: blueskySource, drops: drops}, logger: logger,
 	}
 }
 
@@ -87,13 +90,14 @@ func (c *JetstreamConnector) Name() string {
 func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, ingestion.SourceItem) error) error {
 	state := &streamState{cursor: startCursor}
 	for {
-		c.readConnectionEvents(ctx, state, emit)
+		lost := c.readConnectionEvents(ctx, state, emit)
 		if state.emitError != nil {
 			return state.emitError
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		c.logger.WarnContext(ctx, "jetstream connection lost", slog.Int("url_index", state.urlIndex), slog.String("cursor", state.cursor), slog.Any("error", lost))
 		state.recordFailure(len(c.settings.URLs))
 		if err := c.reconnector.Wait(ctx, state.failures); err != nil {
 			return err
@@ -101,16 +105,16 @@ func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emi
 	}
 }
 
-func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *streamState, emit func(context.Context, ingestion.SourceItem) error) {
+func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *streamState, emit func(context.Context, ingestion.SourceItem) error) error {
 	connection, err := c.dialer(ctx, buildJetstreamURL(c.settings.URLs[state.urlIndex], state.cursor))
 	if err != nil {
-		return
+		return fmt.Errorf("dialing jetstream: %w", err)
 	}
 	defer connection.CloseNow()
 	for {
 		message, err := c.readMessage(ctx, connection)
 		if err != nil {
-			return
+			return fmt.Errorf("reading jetstream: %w", err)
 		}
 		state.failures, state.urlFailures = 0, 0
 		item, isPost := decodePost(message)
@@ -119,7 +123,7 @@ func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *st
 		}
 		if err := c.emitter.EmitItem(ctx, emit, item); err != nil {
 			state.emitError = err
-			return
+			return err
 		}
 		state.cursor = item.Cursor
 	}
