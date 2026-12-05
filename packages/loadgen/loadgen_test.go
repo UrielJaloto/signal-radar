@@ -73,3 +73,22 @@ func TestHistogramQuantile_Interpolates(t *testing.T) {
 		t.Fatalf("p99 = %v, want about 0.198", got)
 	}
 }
+
+func TestExpectIndexed_DeliveriesFollowOnlyTheFirstWatchOfTheFirstTenant(t *testing.T) {
+	posts := []Post{
+		{Author: "a", RecordKey: "r1", Term: "kafka"},
+		{Author: "a", RecordKey: "r2", Term: "kafka"},
+		{Author: "a", RecordKey: "r3", Term: "redis"},
+	}
+	tenants := []*Tenant{{Terms: []string{"kafka", "redis"}}, {Terms: []string{"kafka"}}}
+	expectation := expectIndexed(tenants, posts)
+	if expectation.Deliveries != 2 || len(expectation.PerTenant[0]) != 3 || len(expectation.PerTenant[1]) != 2 {
+		t.Fatalf("expectation = %+v", expectation)
+	}
+}
+
+func TestDeliveryBound_CoversTheHostSendRate(t *testing.T) {
+	if bound := deliveryBound(1200); bound != drainBound+20*time.Minute {
+		t.Fatalf("bound = %v", bound)
+	}
+}

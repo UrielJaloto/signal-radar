@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 )
 
 type WebhookReceiver struct {
@@ -29,6 +31,26 @@ func (r *WebhookReceiver) ServeHTTP(writer http.ResponseWriter, request *http.Re
 	r.deliveries[payload.RuleID+" "+payload.URL]++
 	r.mutex.Unlock()
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func deliveryBound(expected int) time.Duration {
+	return drainBound + time.Duration(expected)*time.Minute/hostSendsRate
+}
+
+func (r *WebhookReceiver) AwaitDeliveries(ctx context.Context, expected int, bound time.Duration) error {
+	deadline, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	for {
+		err := r.CheckDeliveries(expected)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-deadline.Done():
+			return err
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 func (r *WebhookReceiver) CheckDeliveries(expected int) error {

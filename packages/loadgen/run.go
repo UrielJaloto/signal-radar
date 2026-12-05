@@ -15,6 +15,7 @@ const (
 	searchClients  = 50
 	emitBatch      = 500
 	drainBound     = 10 * time.Minute
+	hostSendsRate  = 60
 	tenantParallel = 5
 )
 
@@ -68,7 +69,11 @@ func prepareTenant(settings RunSettings, run string, index int, terms []string) 
 	if err != nil {
 		return nil, err
 	}
-	return tenant, tenant.createWatches(settings.Endpoints, terms, settings.HookURL)
+	hookURL := ""
+	if index == 0 {
+		hookURL = settings.HookURL
+	}
+	return tenant, tenant.createWatches(settings.Endpoints, terms, hookURL)
 }
 
 func pickTerms(pool []string, count int, random *rand.Rand) []string {
@@ -83,15 +88,17 @@ func pickTerms(pool []string, count int, random *rand.Rand) []string {
 func expectIndexed(tenants []*Tenant, posts []Post) Expectation {
 	expectation := Expectation{PerTenant: make([][]string, len(tenants))}
 	for index, tenant := range tenants {
-		expectation.PerTenant[index] = expectForTenant(tenant, posts)
-		expectation.Deliveries += len(expectation.PerTenant[index])
+		expectation.PerTenant[index] = expectForTenant(tenant.Terms, posts)
+	}
+	if len(tenants) > 0 && len(tenants[0].Terms) > 0 {
+		expectation.Deliveries = len(expectForTenant(tenants[0].Terms[:1], posts))
 	}
 	return expectation
 }
 
-func expectForTenant(tenant *Tenant, posts []Post) []string {
+func expectForTenant(terms []string, posts []Post) []string {
 	watched := map[string]bool{}
-	for _, term := range tenant.Terms {
+	for _, term := range terms {
 		watched[term] = true
 	}
 	seen := map[string]bool{}

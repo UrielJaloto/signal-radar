@@ -40,7 +40,8 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	indexed := run.awaitIndexed(ctx)
 	stopSearches()
 	searchers.Wait()
-	return run.report(len(posts), took, errors.Join(indexed, receiver.CheckDeliveries(run.expectation.Deliveries))), nil
+	delivered := receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(run.expectation.Deliveries))
+	return run.report(len(posts), took, errors.Join(indexed, delivered)), nil
 }
 
 func (r *runner) report(emitted int, took time.Duration, correctness error) Report {

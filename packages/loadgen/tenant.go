@@ -84,6 +84,9 @@ func (t *Tenant) createWatches(endpoints Endpoints, terms []string, hookURL stri
 		if err := session.sendCall(apiCall{method: http.MethodPost, path: "/v1/watches", authorization: "ApiKey " + t.Key, body: body, want: http.StatusCreated}, &watch); err != nil {
 			return err
 		}
+		if hookURL == "" || term != terms[0] {
+			continue
+		}
 		rule := map[string]any{"watch_id": watch.ID, "kind": "match", "destination": hookURL, "filters": map[string]any{}}
 		if err := session.sendCall(apiCall{method: http.MethodPost, path: "/v1/alert-rules", authorization: "ApiKey " + t.Key, body: rule, want: http.StatusCreated}, nil); err != nil {
 			return err
