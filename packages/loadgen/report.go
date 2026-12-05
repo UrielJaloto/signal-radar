@@ -46,7 +46,7 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 		stopSearches()
 		return Report{}, err
 	}
-	indexed := run.awaitIndexed(ctx)
+	indexed := run.awaitIndexed(ctx, before)
 	stopSearches()
 	searchers.Wait()
 	delivered := receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(settings.DrainBound, run.expectation.Deliveries))

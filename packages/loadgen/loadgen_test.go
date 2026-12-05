@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -177,4 +179,36 @@ func TestStageCounts_SinceSubtractsTheBaseline(t *testing.T) {
 	if delta["ingest"] != 100 || delta["match"] != 7 {
 		t.Fatalf("delta = %v", delta)
 	}
+}
+
+func TestExpectation_RowsCountsEveryTenant(t *testing.T) {
+	expectation := Expectation{PerTenant: [][]string{{"a", "b"}, {}, {"c"}}}
+	if rows := expectation.Rows(); rows != 3 {
+		t.Fatalf("rows = %d", rows)
+	}
+}
+
+func TestStartSearchers_HoldsTheSharedRate(t *testing.T) {
+	var searches atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		searches.Add(1)
+		_, _ = writer.Write([]byte(`{"items":[]}`))
+	}))
+	defer api.Close()
+	run := &runner{
+		settings:     RunSettings{SearchRate: 20, Endpoints: Endpoints{PublicURL: api.URL}},
+		tenants:      []*Tenant{{Key: "key", Terms: []string{"term"}}},
+		measurements: newMeasurements(),
+	}
+	ctx, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	run.startSearchers(ctx).Wait()
+	if count := searches.Load(); count < 15 || count > 25 {
+		t.Fatalf("searches in one second = %d, want about 20", count)
+	}
+}
+
+func TestStartSearchers_DisabledAtZeroRate(t *testing.T) {
+	run := &runner{settings: RunSettings{SearchRate: 0}}
+	run.startSearchers(context.Background()).Wait()
 }

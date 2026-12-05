@@ -18,6 +18,11 @@ const (
 	tenantParallel = 5
 )
 
+const (
+	counterPollInterval = 2 * time.Second
+	indexCheckInterval  = 30 * time.Second
+)
+
 type RunSettings struct {
 	Signals      int
 	Rate         int
@@ -28,11 +33,20 @@ type RunSettings struct {
 	HookURL      string
 	StageMetrics map[string]string
 	DrainBound   time.Duration
+	SearchRate   int
 }
 
 type Expectation struct {
 	PerTenant  [][]string
 	Deliveries int
+}
+
+func (e Expectation) Rows() int {
+	rows := 0
+	for _, urls := range e.PerTenant {
+		rows += len(urls)
+	}
+	return rows
 }
 
 func buildTerms(count int) []string {

@@ -71,16 +71,26 @@ func sendBatch(ctx context.Context, client *http.Client, jetstream string, posts
 
 func (r *runner) startSearchers(ctx context.Context) *sync.WaitGroup {
 	var group sync.WaitGroup
+	if r.settings.SearchRate <= 0 {
+		return &group
+	}
+	pace := time.NewTicker(time.Second / time.Duration(r.settings.SearchRate))
+	context.AfterFunc(ctx, pace.Stop)
 	for client := range searchClients {
-		group.Go(func() { r.search(ctx, uint64(client)) })
+		group.Go(func() { r.search(ctx, uint64(client), pace.C) })
 	}
 	return &group
 }
 
-func (r *runner) search(ctx context.Context, seed uint64) {
+func (r *runner) search(ctx context.Context, seed uint64, pace <-chan time.Time) {
 	random := rand.New(rand.NewPCG(seed, 7))
 	browser := newBrowser(r.settings.Endpoints, 0)
-	for ctx.Err() == nil {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-pace:
+		}
 		tenant := r.tenants[random.IntN(len(r.tenants))]
 		started := time.Now()
 		page, err := tenant.search(browser, r.settings.Endpoints, tenant.Terms[random.IntN(len(tenant.Terms))], "")
@@ -88,9 +98,10 @@ func (r *runner) search(ctx context.Context, seed uint64) {
 	}
 }
 
-func (r *runner) awaitIndexed(ctx context.Context) error {
+func (r *runner) awaitIndexed(ctx context.Context, before StageCounts) error {
 	deadline, cancel := context.WithTimeout(ctx, r.settings.DrainBound)
 	defer cancel()
+	r.awaitIndexCounter(deadline, before)
 	for {
 		problems := r.checkTenants()
 		if problems == nil {
@@ -99,7 +110,25 @@ func (r *runner) awaitIndexed(ctx context.Context) error {
 		select {
 		case <-deadline.Done():
 			return problems
-		case <-time.After(5 * time.Second):
+		case <-time.After(indexCheckInterval):
+		}
+	}
+}
+
+func (r *runner) awaitIndexCounter(ctx context.Context, before StageCounts) {
+	address, isMeasured := r.settings.StageMetrics["index"]
+	if !isMeasured {
+		return
+	}
+	want := float64(r.expectation.Rows())
+	for {
+		if readStageCounts(r.browser, map[string]string{"index": address}).Since(before)["index"] >= want {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(counterPollInterval):
 		}
 	}
 }
