@@ -19,6 +19,7 @@ const maximumPeriod = 90 * 24 * time.Hour
 var (
 	ErrForbidden     = errors.New("forbidden")
 	ErrInvalidPeriod = errors.New("invalid period")
+	ErrMissingWatch  = errors.New("missing watch")
 	ErrWatchNotFound = errors.New("watch not found")
 	ErrRuleNotFound  = errors.New("alert rule not found")
 )
@@ -101,6 +102,9 @@ func (s *Service) Summarize(ctx context.Context, requester actor.Actor, input Su
 	}
 	if err := validatePeriod(input.From, input.To); err != nil {
 		return SummaryResult{}, err
+	}
+	if input.WatchID == "" {
+		return SummaryResult{}, ErrMissingWatch
 	}
 	if err := s.validateWatch(ctx, requester.TenantID(), input.WatchID); err != nil {
 		return SummaryResult{}, err

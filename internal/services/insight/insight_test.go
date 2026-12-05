@@ -159,6 +159,7 @@ func TestService_Summarize_Cases(t *testing.T) {
 		{name: "other tenant", requester: func(t *testing.T) actor.Actor { return userActor(t, "t2", tenant.RoleViewer) }, input: SummaryInput{WatchID: "w1", From: from, To: to}, err: ErrWatchNotFound},
 		{name: "key with only alerts read", requester: func(t *testing.T) actor.Actor { return keyActor(t, apikey.ScopeReadAlerts) }, input: SummaryInput{WatchID: "w1", From: from, To: to}, err: ErrForbidden},
 		{name: "from after to", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SummaryInput{WatchID: "w1", From: to, To: from}, err: ErrInvalidPeriod},
+		{name: "missing watch", requester: func(t *testing.T) actor.Actor { return userActor(t, "t1", tenant.RoleViewer) }, input: SummaryInput{From: from, To: to}, err: ErrMissingWatch},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

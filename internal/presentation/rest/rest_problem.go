@@ -80,7 +80,7 @@ var problemRules = []problemRule{
 	{status: http.StatusUnprocessableEntity, sentinels: []error{
 		watch.ErrInvalidQuery, watch.ErrInvalidWatchName, watch.ErrInvalidSource, watch.ErrInvalidLanguage, alert.ErrInvalidKind,
 		alert.ErrInvalidFilter, alert.ErrInvalidRule, alert.ErrBlockedDestination, apikey.ErrUnknownScope, apikey.ErrNoScope,
-		apikey.ErrInvalidKeyName, tenant.ErrInvalidEmail, tenant.ErrInvalidRole, trend.ErrInvalidWindow, insight.ErrInvalidPeriod,
+		apikey.ErrInvalidKeyName, tenant.ErrInvalidEmail, tenant.ErrInvalidRole, trend.ErrInvalidWindow, insight.ErrInvalidPeriod, insight.ErrMissingWatch,
 		live.ErrTooManyWatches, catalog.ErrWatchLimitReached, rulebook.ErrRuleLimitReached,
 	}},
 	{status: http.StatusServiceUnavailable, sentinels: []error{signin.ErrProviderUnavailable}, isMatching: isUnavailable},
