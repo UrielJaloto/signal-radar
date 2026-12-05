@@ -34,6 +34,7 @@ type RunSettings struct {
 	StageMetrics map[string]string
 	DrainBound   time.Duration
 	SearchRate   int
+	StallBound   time.Duration
 }
 
 type Expectation struct {

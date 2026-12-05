@@ -30,6 +30,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	flags.StringVar(&parsed.settings.HookURL, "hook-url", "https://host.docker.internal:8443/hook", "webhook URL the rules deliver to")
 	flags.StringVar(&parsed.stageMetrics, "metrics", defaultStageMetrics, "comma separated <stage>=<metrics url> of the pipeline executables")
 	flags.DurationVar(&parsed.settings.DrainBound, "drain", 10*time.Minute, "how long to wait for every expected row after emitting")
+	flags.DurationVar(&parsed.settings.StallBound, "stall", time.Minute, "fail when the index stops advancing for this long while rows are missing")
 	flags.IntVar(&parsed.settings.SearchRate, "search-rate", 50, "searches per second while emitting, shared by every search client")
 	flags.StringVar(&parsed.hookAddress, "hook-addr", ":8443", "listen address of the webhook receiver")
 	flags.StringVar(&parsed.authority, "ca", "../../env/secrets/tls/loadgen/ca.crt", "certificate authority of the local stack")

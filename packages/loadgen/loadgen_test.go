@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -267,4 +268,36 @@ func TestJetstreamServer_DropsASubscriberThatFellBehind(t *testing.T) {
 		t.Fatalf("subscribers = %v", server.subscribers)
 	}
 	server.unsubscribe(stalled)
+}
+
+func TestProgressWatch_FailsOnlyAfterTheBoundWithoutProgress(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	endpoints := map[string]string{"index": "x"}
+	watch := newProgressWatch(time.Minute, start)
+	steps := []struct {
+		progress float64
+		after    time.Duration
+		isError  bool
+	}{{10, 0, false}, {10, 59 * time.Second, false}, {11, 70 * time.Second, false}, {11, 129 * time.Second, false}, {11, 130 * time.Second, true}}
+	for _, step := range steps {
+		err := watch.check(endpoints, StageCounts{"index": step.progress}, step.progress, start.Add(step.after))
+		if (err != nil) != step.isError || (err != nil && !errors.Is(err, ErrStageStalled)) {
+			t.Fatalf("after %s: error = %v", step.after, err)
+		}
+	}
+}
+
+func TestProgressWatch_FailsWhenAStageStaysUnreachable(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	endpoints := map[string]string{"index": "x", "ingest": "y"}
+	watch := newProgressWatch(time.Hour, start)
+	for reading := 1; reading <= unreachableReadings; reading++ {
+		err := watch.check(endpoints, StageCounts{"index": float64(reading)}, float64(reading), start)
+		if isLast := reading == unreachableReadings; (err != nil) != isLast {
+			t.Fatalf("reading %d: error = %v", reading, err)
+		}
+		if reading == unreachableReadings && (!errors.Is(err, ErrStageUnreachable) || !strings.Contains(err.Error(), "ingest")) {
+			t.Fatalf("error = %v", err)
+		}
+	}
 }

@@ -101,7 +101,9 @@ func (r *runner) search(ctx context.Context, seed uint64, pace <-chan time.Time)
 func (r *runner) awaitIndexed(ctx context.Context, before StageCounts) error {
 	deadline, cancel := context.WithTimeout(ctx, r.settings.DrainBound)
 	defer cancel()
-	r.awaitIndexCounter(deadline, before)
+	if err := r.awaitIndexCounter(deadline, before); err != nil {
+		return err
+	}
 	for {
 		problems := r.checkTenants()
 		if problems == nil {
@@ -115,19 +117,24 @@ func (r *runner) awaitIndexed(ctx context.Context, before StageCounts) error {
 	}
 }
 
-func (r *runner) awaitIndexCounter(ctx context.Context, before StageCounts) {
-	address, isMeasured := r.settings.StageMetrics["index"]
-	if !isMeasured {
-		return
+func (r *runner) awaitIndexCounter(ctx context.Context, before StageCounts) error {
+	if _, isMeasured := r.settings.StageMetrics["index"]; !isMeasured {
+		return nil
 	}
 	want := float64(r.expectation.Rows())
+	watch := newProgressWatch(r.settings.StallBound, time.Now())
 	for {
-		if readStageCounts(r.browser, map[string]string{"index": address}).Since(before)["index"] >= want {
-			return
+		counts := readStageCounts(r.browser, r.settings.StageMetrics)
+		indexed := counts.Since(before)["index"]
+		if indexed >= want {
+			return nil
+		}
+		if err := watch.check(r.settings.StageMetrics, counts, indexed, time.Now()); err != nil {
+			return fmt.Errorf("%w: %.0f of %.0f rows indexed, stage counts %v", err, indexed, want, counts.Since(before))
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(counterPollInterval):
 		}
 	}
