@@ -22,6 +22,7 @@ const (
 	commitTimeout      = 10 * time.Second
 	poisonReason       = "poison"
 	unknownEpoch       = -1
+	stalledLagTicks    = 20
 )
 
 type GroupSettings struct {
@@ -62,6 +63,8 @@ type groupRun struct {
 	paused   []int32
 	resume   <-chan time.Time
 	failures int
+	received bool
+	idle     int
 }
 
 type franzGroupClient struct {
@@ -117,18 +120,20 @@ func (r *GroupReader) consumeFrom(ctx context.Context, client groupClient) error
 	defer stopLag()
 	run := &groupRun{reader: r, client: client}
 	for ctx.Err() == nil {
-		run.observe(ctx, lagTicks)
+		if err := run.observe(ctx, lagTicks); err != nil {
+			return err
+		}
 		run.processBatch(ctx, client.poll(ctx))
 		client.allowRebalance()
 	}
 	return nil
 }
 
-func (g *groupRun) observe(ctx context.Context, lagTicks <-chan time.Time) {
+func (g *groupRun) observe(ctx context.Context, lagTicks <-chan time.Time) error {
 	select {
 	case <-lagTicks:
-		for partition, lag := range g.client.measureLag(ctx) {
-			g.reader.observers.Lag.RecordLag(g.reader.settings.Topic, partition, lag)
+		if err := g.recordLag(ctx); err != nil {
+			return err
 		}
 	default:
 	}
@@ -138,11 +143,30 @@ func (g *groupRun) observe(ctx context.Context, lagTicks <-chan time.Time) {
 		g.paused, g.resume = nil, nil
 	default:
 	}
+	return nil
+}
+
+func (g *groupRun) recordLag(ctx context.Context) error {
+	var total int64
+	for partition, lag := range g.client.measureLag(ctx) {
+		g.reader.observers.Lag.RecordLag(g.reader.settings.Topic, partition, lag)
+		total += lag
+	}
+	g.idle++
+	if g.received || total == 0 || len(g.paused) > 0 {
+		g.idle = 0
+	}
+	g.received = false
+	if g.idle >= stalledLagTicks {
+		return fmt.Errorf("%w: %s has lag %d and received nothing for %d lag checks", ErrConsumerStalled, g.reader.settings.Topic, total, g.idle)
+	}
+	return nil
 }
 
 func (g *groupRun) processBatch(ctx context.Context, records []Record) {
 	batchContext := ctx
 	if len(records) > 0 {
+		g.received = true
 		batchContext = g.reader.observers.Tracer.ExtractHeaders(ctx, records[0].Headers)
 	}
 	result, err := g.retryBatch(batchContext, records)

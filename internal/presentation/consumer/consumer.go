@@ -23,9 +23,10 @@ const (
 )
 
 var (
-	ErrMissingTLS  = errors.New("kafka consumer requires a tls configuration")
-	errMalformed   = errors.New("malformed record")
-	decodeSettings = protojson.UnmarshalOptions{DiscardUnknown: true}
+	ErrMissingTLS      = errors.New("kafka consumer requires a tls configuration")
+	ErrConsumerStalled = errors.New("kafka consumer stalled")
+	errMalformed       = errors.New("malformed record")
+	decodeSettings     = protojson.UnmarshalOptions{DiscardUnknown: true}
 )
 
 type Record struct {

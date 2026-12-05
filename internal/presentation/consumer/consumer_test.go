@@ -252,6 +252,35 @@ func TestGroupReader_Run_IdleLagGateAndCancel(t *testing.T) {
 	}
 }
 
+func TestGroupReader_Run_FailsWhenStalledWithLag(t *testing.T) {
+	handler := &scriptedHandler{respond: func(int, []Record) (BatchResult, error) { return BatchResult{}, nil }}
+	idle := make([][]Record, stalledLagTicks+1)
+	rig := newReaderRig(handler, idle...)
+	rig.clock.ticks = make(chan time.Time, stalledLagTicks)
+	for range stalledLagTicks {
+		rig.clock.ticks <- time.Time{}
+	}
+	if err := rig.reader.consumeFrom(rig.ctx, rig.client); !errors.Is(err, ErrConsumerStalled) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestGroupReader_Run_KeepsRunningWhileRecordsArrive(t *testing.T) {
+	handler := &scriptedHandler{respond: func(int, []Record) (BatchResult, error) { return BatchResult{}, nil }}
+	batches := make([][]Record, 0, stalledLagTicks)
+	for offset := range int64(stalledLagTicks) {
+		batches = append(batches, records(0, offset))
+	}
+	rig := newReaderRig(handler, batches...)
+	rig.clock.ticks = make(chan time.Time, stalledLagTicks)
+	for range stalledLagTicks {
+		rig.clock.ticks <- time.Time{}
+	}
+	if err := rig.reader.consumeFrom(rig.ctx, rig.client); err != nil {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestGroupReader_Run_StopsRetryingWhenCanceled(t *testing.T) {
 	handler := &scriptedHandler{}
 	rig := newReaderRig(handler, records(0, 0))
