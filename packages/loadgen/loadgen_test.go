@@ -226,3 +226,31 @@ func TestJetstreamServer_BoundsTheHistoryAndKeepsTheNewestFrames(t *testing.T) {
 		t.Fatalf("newest = %d, want %d", newest, last)
 	}
 }
+
+func TestTenantClose_DeletesTheRuleBeforeItsWatches(t *testing.T) {
+	var deleted []string
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodDelete && request.Header.Get("Authorization") == "ApiKey key" {
+			deleted = append(deleted, request.URL.Path)
+		}
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	defer api.Close()
+	tenant := &Tenant{Key: "key", RuleID: "r1", WatchIDs: []string{"w1", "w2"}}
+	if err := tenant.close(Endpoints{PublicURL: api.URL}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/v1/alert-rules/r1", "/v1/watches/w1", "/v1/watches/w2"}
+	if strings.Join(deleted, ",") != strings.Join(want, ",") {
+		t.Fatalf("deleted = %v", deleted)
+	}
+}
+
+func TestTenantClose_ReportsARefusedDelete(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusConflict) }))
+	defer api.Close()
+	tenant := &Tenant{Key: "key", WatchIDs: []string{"w1"}}
+	if err := tenant.close(Endpoints{PublicURL: api.URL}); err == nil {
+		t.Fatal("refused delete accepted")
+	}
+}

@@ -29,6 +29,7 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	pool := buildTerms(termPool)
 	runID := fmt.Sprintf("load%d", time.Now().Unix())
 	tenants, err := openTenants(settings, runID, pool, random)
+	defer closeTenants(settings.Endpoints, tenants)
 	if err != nil {
 		return Report{}, err
 	}
@@ -53,6 +54,14 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	report := run.report(len(posts), took, errors.Join(indexed, delivered))
 	report.Stages = readStageCounts(run.browser, settings.StageMetrics).Since(before)
 	return report, nil
+}
+
+func closeTenants(endpoints Endpoints, tenants []*Tenant) {
+	for _, tenant := range tenants {
+		if tenant != nil {
+			_ = tenant.close(endpoints)
+		}
+	}
 }
 
 func (r *runner) report(emitted int, took time.Duration, correctness error) Report {
