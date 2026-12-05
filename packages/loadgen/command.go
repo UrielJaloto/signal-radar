@@ -5,14 +5,16 @@ import (
 	"flag"
 	"io"
 	"os"
+	"time"
 )
 
 type runFlags struct {
-	settings    RunSettings
-	authority   string
-	hookAddress string
-	certificate string
-	key         string
+	settings     RunSettings
+	authority    string
+	hookAddress  string
+	stageMetrics string
+	certificate  string
+	key          string
 }
 
 func parseRunFlags(args []string) (runFlags, error) {
@@ -26,12 +28,16 @@ func parseRunFlags(args []string) (runFlags, error) {
 	flags.StringVar(&parsed.settings.Endpoints.KeycloakURL, "keycloak", "https://kubernetes.docker.internal:18443", "Keycloak URL")
 	flags.StringVar(&parsed.settings.Jetstream, "jetstream", "https://localhost:18445", "control URL of the fake Jetstream")
 	flags.StringVar(&parsed.settings.HookURL, "hook-url", "https://host.docker.internal:8443/hook", "webhook URL the rules deliver to")
-	flags.StringVar(&parsed.settings.IngestMetrics, "ingest-metrics", "", "metrics URL of radar-ingest")
+	flags.StringVar(&parsed.stageMetrics, "metrics", defaultStageMetrics, "comma separated <stage>=<metrics url> of the pipeline executables")
+	flags.DurationVar(&parsed.settings.DrainBound, "drain", 10*time.Minute, "how long to wait for every expected row after emitting")
 	flags.StringVar(&parsed.hookAddress, "hook-addr", ":8443", "listen address of the webhook receiver")
 	flags.StringVar(&parsed.authority, "ca", "../../env/secrets/tls/loadgen/ca.crt", "certificate authority of the local stack")
 	flags.StringVar(&parsed.certificate, "cert", "../../env/secrets/tls/loadgen/tls.crt", "TLS certificate of the webhook receiver")
 	flags.StringVar(&parsed.key, "key", "../../env/secrets/tls/loadgen/tls.key", "TLS key of the webhook receiver")
 	err := flags.Parse(args)
+	if err == nil {
+		parsed.settings.StageMetrics, err = ParseStageEndpoints(parsed.stageMetrics)
+	}
 	parsed.settings.Endpoints.AdminUser = os.Getenv("RADAR_KEYCLOAK_ADMIN_USERNAME")
 	parsed.settings.Endpoints.AdminPassword = os.Getenv("RADAR_KEYCLOAK_ADMIN_PASSWORD")
 	return parsed, err

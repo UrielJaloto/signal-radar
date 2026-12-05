@@ -14,20 +14,20 @@ const (
 	termPool       = 100
 	searchClients  = 50
 	emitBatch      = 500
-	drainBound     = 10 * time.Minute
 	hostSendsRate  = 60
 	tenantParallel = 5
 )
 
 type RunSettings struct {
-	Signals       int
-	Rate          int
-	Tenants       int
-	Watches       int
-	Endpoints     Endpoints
-	Jetstream     string
-	HookURL       string
-	IngestMetrics string
+	Signals      int
+	Rate         int
+	Tenants      int
+	Watches      int
+	Endpoints    Endpoints
+	Jetstream    string
+	HookURL      string
+	StageMetrics map[string]string
+	DrainBound   time.Duration
 }
 
 type Expectation struct {

@@ -17,10 +17,14 @@ type Report struct {
 	Searches       []time.Duration
 	SearchErrors   int
 	ProduceP99     float64
+	Stages         StageCounts
 	CorrectnessErr error
 }
 
 func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (Report, error) {
+	if err := preflight(newBrowser(settings.Endpoints, 0), settings); err != nil {
+		return Report{}, fmt.Errorf("preflight: %w", err)
+	}
 	random := rand.New(rand.NewPCG(uint64(settings.Signals), uint64(settings.Rate)))
 	pool := buildTerms(termPool)
 	runID := fmt.Sprintf("load%d", time.Now().Unix())
@@ -34,6 +38,7 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	posts := StampRun(BuildPosts(settings.Signals, pool, random), runID)
 	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
 		browser: newBrowser(settings.Endpoints, 0)}
+	before := readStageCounts(run.browser, settings.StageMetrics)
 	searchContext, stopSearches := context.WithCancel(ctx)
 	searchers := run.startSearchers(searchContext)
 	took, err := emit(ctx, run.browser, settings, posts)
@@ -44,8 +49,10 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	indexed := run.awaitIndexed(ctx)
 	stopSearches()
 	searchers.Wait()
-	delivered := receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(run.expectation.Deliveries))
-	return run.report(len(posts), took, errors.Join(indexed, delivered)), nil
+	delivered := receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(settings.DrainBound, run.expectation.Deliveries))
+	report := run.report(len(posts), took, errors.Join(indexed, delivered))
+	report.Stages = readStageCounts(run.browser, settings.StageMetrics).Since(before)
+	return report, nil
 }
 
 func (r *runner) report(emitted int, took time.Duration, correctness error) Report {
@@ -58,10 +65,11 @@ func (r *runner) report(emitted int, took time.Duration, correctness error) Repo
 }
 
 func (r *runner) produceP99() float64 {
-	if r.settings.IngestMetrics == "" {
+	address, hasIngest := r.settings.StageMetrics["ingest"]
+	if !hasIngest {
 		return 0
 	}
-	response, err := r.browser.Get(r.settings.IngestMetrics)
+	response, err := r.browser.Get(address)
 	if err != nil {
 		return 0
 	}
@@ -78,5 +86,11 @@ func (r Report) Write(output io.Writer) {
 	fmt.Fprintf(table, "produce latency p99\t%.0f ms\n", r.ProduceP99*1000)
 	fmt.Fprintf(table, "search p95\t%s\n", Percentile(r.Searches, 95))
 	fmt.Fprintf(table, "search errors\t%d\n", r.SearchErrors)
+	fmt.Fprintf(table, "emitted\t%d\n", r.Emitted)
+	for _, stage := range stageOrder {
+		if count, isMeasured := r.Stages[stage]; isMeasured {
+			fmt.Fprintf(table, "%s\t%.0f\n", stageLabels[stage], count)
+		}
+	}
 	_ = table.Flush()
 }

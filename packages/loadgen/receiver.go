@@ -42,8 +42,8 @@ func (r *WebhookReceiver) ServeHTTP(writer http.ResponseWriter, request *http.Re
 	writer.WriteHeader(http.StatusNoContent)
 }
 
-func deliveryBound(expected int) time.Duration {
-	return drainBound + time.Duration(expected)*time.Minute/hostSendsRate
+func deliveryBound(drain time.Duration, expected int) time.Duration {
+	return drain + time.Duration(expected)*time.Minute/hostSendsRate
 }
 
 func (r *WebhookReceiver) AwaitDeliveries(ctx context.Context, expected int, bound time.Duration) error {

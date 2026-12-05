@@ -89,7 +89,7 @@ func (r *runner) search(ctx context.Context, seed uint64) {
 }
 
 func (r *runner) awaitIndexed(ctx context.Context) error {
-	deadline, cancel := context.WithTimeout(ctx, drainBound)
+	deadline, cancel := context.WithTimeout(ctx, r.settings.DrainBound)
 	defer cancel()
 	for {
 		problems := r.checkTenants()

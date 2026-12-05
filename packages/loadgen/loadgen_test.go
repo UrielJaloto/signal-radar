@@ -90,7 +90,7 @@ func TestExpectIndexed_DeliveriesFollowOnlyTheFirstWatchOfTheFirstTenant(t *test
 }
 
 func TestDeliveryBound_CoversTheHostSendRate(t *testing.T) {
-	if bound := deliveryBound(1200); bound != drainBound+20*time.Minute {
+	if bound := deliveryBound(3*time.Minute, 1200); bound != 23*time.Minute {
 		t.Fatalf("bound = %v", bound)
 	}
 }
@@ -129,5 +129,52 @@ func TestJetstreamServer_ReplaysFramesSinceTheCursor(t *testing.T) {
 	}
 	if replayed := server.replaySince(31); len(replayed) != 0 {
 		t.Fatalf("replayed = %v", replayed)
+	}
+}
+
+func TestParseCounter_SumsSeriesThatMatchTheLabel(t *testing.T) {
+	exposition := strings.Join([]string{
+		"# TYPE radar_webhook_deliveries_total counter",
+		`radar_webhook_deliveries_total{status="succeeded",host="a"} 3`,
+		`radar_webhook_deliveries_total{status="succeeded",host="b"} 4`,
+		`radar_webhook_deliveries_total{status="failed"} 9`,
+		"radar_signals_ingested_total 12",
+		"radar_signals_ingested_total_extra 99",
+	}, "\n")
+	delivered := ParseCounter(strings.NewReader(exposition), counter{metric: "radar_webhook_deliveries_total", label: `status="succeeded"`})
+	ingested := ParseCounter(strings.NewReader(exposition), counter{metric: "radar_signals_ingested_total"})
+	if delivered != 7 || ingested != 12 {
+		t.Fatalf("delivered = %v, ingested = %v", delivered, ingested)
+	}
+}
+
+func TestParseStageEndpoints_RejectsUnknownStage(t *testing.T) {
+	if _, err := ParseStageEndpoints("ingest=https://a/metrics,cache=https://b/metrics"); err == nil {
+		t.Fatal("unknown stage accepted")
+	}
+	endpoints, err := ParseStageEndpoints(defaultStageMetrics)
+	if err != nil || len(endpoints) != len(stageOrder) {
+		t.Fatalf("endpoints = %v, error = %v", endpoints, err)
+	}
+}
+
+func TestPreflight_ReportsAnUndeliverableHookAndUnreachableEndpoints(t *testing.T) {
+	healthy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusBadRequest) }))
+	defer healthy.Close()
+	settings := RunSettings{
+		HookURL: "https://host.docker.internal:18444/hook", Jetstream: healthy.URL,
+		Endpoints:    Endpoints{PublicURL: healthy.URL},
+		StageMetrics: map[string]string{"match": "http://127.0.0.1:1/metrics"},
+	}
+	err := preflight(healthy.Client(), settings)
+	if err == nil || !strings.Contains(err.Error(), "port 443 or 8443") || !strings.Contains(err.Error(), "match metrics") || strings.Contains(err.Error(), "api:") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestStageCounts_SinceSubtractsTheBaseline(t *testing.T) {
+	delta := StageCounts{"ingest": 150, "match": 7}.Since(StageCounts{"ingest": 50})
+	if delta["ingest"] != 100 || delta["match"] != 7 {
+		t.Fatalf("delta = %v", delta)
 	}
 }
