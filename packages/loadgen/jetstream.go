@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -9,15 +10,27 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
 
-const websocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+const (
+	websocketGUID  = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	historyLimit   = 500_000
+	subscriberRoom = 65536
+)
+
+type sentFrame struct {
+	timeMicros int64
+	payload    []byte
+}
 
 type JetstreamServer struct {
 	mutex       sync.Mutex
 	subscribers map[chan []byte]struct{}
+	history     []sentFrame
 }
 
 func NewJetstreamServer() *JetstreamServer {
@@ -38,7 +51,8 @@ func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http
 		return
 	}
 	for _, post := range posts {
-		s.broadcast(encodeFrame(post, time.Now()))
+		now := time.Now()
+		s.broadcast(sentFrame{timeMicros: now.UnixMicro(), payload: encodeFrame(post, now)})
 	}
 	writer.WriteHeader(http.StatusNoContent)
 }
@@ -49,12 +63,23 @@ func encodeFrame(post Post, now time.Time) []byte {
 		post.Author, now.UnixMicro(), post.RecordKey, record)
 }
 
-func (s *JetstreamServer) broadcast(frame []byte) {
+func (s *JetstreamServer) broadcast(frame sentFrame) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	for subscriber := range s.subscribers {
-		subscriber <- frame
+	s.history = append(s.history, frame)
+	if len(s.history) > historyLimit {
+		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
 	}
+	for subscriber := range s.subscribers {
+		subscriber <- frame.payload
+	}
+}
+
+func (s *JetstreamServer) replaySince(cursor int64) []sentFrame {
+	first, _ := slices.BinarySearchFunc(s.history, cursor, func(frame sentFrame, target int64) int {
+		return cmp.Compare(frame.timeMicros, target)
+	})
+	return slices.Clone(s.history[first:])
 }
 
 func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Request) {
@@ -63,16 +88,31 @@ func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Re
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
-	frames := make(chan []byte, 65536)
+	cursor, hasCursor := readCursor(request)
+	frames := make(chan []byte, subscriberRoom)
 	s.mutex.Lock()
+	var missed []sentFrame
+	if hasCursor {
+		missed = s.replaySince(cursor)
+	}
 	s.subscribers[frames] = struct{}{}
 	s.mutex.Unlock()
 	defer s.unsubscribe(frames)
+	for _, frame := range missed {
+		if err := writeTextFrame(connection, frame.payload); err != nil {
+			return
+		}
+	}
 	for frame := range frames {
 		if err := writeTextFrame(connection, frame); err != nil {
 			return
 		}
 	}
+}
+
+func readCursor(request *http.Request) (int64, bool) {
+	cursor, err := strconv.ParseInt(request.URL.Query().Get("cursor"), 10, 64)
+	return cursor, err == nil
 }
 
 func (s *JetstreamServer) unsubscribe(frames chan []byte) {

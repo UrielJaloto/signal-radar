@@ -117,3 +117,17 @@ func TestStampRun_GivesEveryRunItsOwnRecordKeys(t *testing.T) {
 		t.Fatalf("first = %v, second = %v", first, second)
 	}
 }
+
+func TestJetstreamServer_ReplaysFramesSinceTheCursor(t *testing.T) {
+	server := NewJetstreamServer()
+	for micros := int64(1); micros <= 3; micros++ {
+		server.broadcast(sentFrame{timeMicros: micros * 10, payload: []byte{byte(micros)}})
+	}
+	missed := server.replaySince(20)
+	if len(missed) != 2 || missed[0].timeMicros != 20 || missed[1].timeMicros != 30 {
+		t.Fatalf("missed = %v", missed)
+	}
+	if replayed := server.replaySince(31); len(replayed) != 0 {
+		t.Fatalf("replayed = %v", replayed)
+	}
+}
