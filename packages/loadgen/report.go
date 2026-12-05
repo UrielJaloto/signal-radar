@@ -23,14 +23,15 @@ type Report struct {
 func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (Report, error) {
 	random := rand.New(rand.NewPCG(uint64(settings.Signals), uint64(settings.Rate)))
 	pool := buildTerms(termPool)
-	tenants, err := openTenants(settings, pool, random)
+	runID := fmt.Sprintf("load%d", time.Now().Unix())
+	tenants, err := openTenants(settings, runID, pool, random)
 	if err != nil {
 		return Report{}, err
 	}
 	for _, tenant := range tenants {
 		receiver.ExpectRule(tenant.RuleID)
 	}
-	posts := BuildPosts(settings.Signals, pool, random)
+	posts := StampRun(BuildPosts(settings.Signals, pool, random), runID)
 	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
 		browser: newBrowser(settings.Endpoints, 0)}
 	searchContext, stopSearches := context.WithCancel(ctx)

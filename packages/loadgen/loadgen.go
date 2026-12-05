@@ -44,6 +44,13 @@ func BuildPosts(count int, terms []string, random *rand.Rand) []Post {
 	return posts
 }
 
+func StampRun(posts []Post, run string) []Post {
+	for index := range posts {
+		posts[index].RecordKey = run + "-" + posts[index].RecordKey
+	}
+	return posts
+}
+
 func buildPost(index int, isMatching bool, terms []string, random *rand.Rand) Post {
 	words := make([]string, 0, 8)
 	for range 6 {

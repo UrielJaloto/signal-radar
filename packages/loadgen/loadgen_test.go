@@ -109,3 +109,11 @@ func TestWebhookReceiver_CountsOnlyExpectedRules(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestStampRun_GivesEveryRunItsOwnRecordKeys(t *testing.T) {
+	first := StampRun([]Post{{Author: "a", RecordKey: "r1"}, {Author: "a", RecordKey: "r1"}}, "load1")
+	second := StampRun([]Post{{Author: "a", RecordKey: "r1"}}, "load2")
+	if first[0].URL() != first[1].URL() || first[0].URL() == second[0].URL() {
+		t.Fatalf("first = %v, second = %v", first, second)
+	}
+}

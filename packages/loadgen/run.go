@@ -43,8 +43,7 @@ func buildTerms(count int) []string {
 	return terms
 }
 
-func openTenants(settings RunSettings, pool []string, random *rand.Rand) ([]*Tenant, error) {
-	run := fmt.Sprintf("load%d", time.Now().Unix())
+func openTenants(settings RunSettings, run string, pool []string, random *rand.Rand) ([]*Tenant, error) {
 	tenants := make([]*Tenant, settings.Tenants)
 	choices := make([][]string, settings.Tenants)
 	for index := range choices {
