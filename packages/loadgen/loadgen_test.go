@@ -2,6 +2,8 @@ package main
 
 import (
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +92,20 @@ func TestExpectIndexed_DeliveriesFollowOnlyTheFirstWatchOfTheFirstTenant(t *test
 func TestDeliveryBound_CoversTheHostSendRate(t *testing.T) {
 	if bound := deliveryBound(1200); bound != drainBound+20*time.Minute {
 		t.Fatalf("bound = %v", bound)
+	}
+}
+
+func TestWebhookReceiver_CountsOnlyExpectedRules(t *testing.T) {
+	receiver := NewWebhookReceiver()
+	receiver.ExpectRule("rule-1")
+	for _, body := range []string{`{"rule_id":"rule-1","url":"u1"}`, `{"rule_id":"stale","url":"u2"}`} {
+		recorder := httptest.NewRecorder()
+		receiver.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hook", strings.NewReader(body)))
+		if recorder.Code != http.StatusNoContent {
+			t.Fatalf("status = %d", recorder.Code)
+		}
+	}
+	if err := receiver.CheckDeliveries(1); err != nil {
+		t.Fatalf("error = %v", err)
 	}
 }

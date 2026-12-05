@@ -12,10 +12,17 @@ import (
 type WebhookReceiver struct {
 	mutex      sync.Mutex
 	deliveries map[string]int
+	rules      map[string]bool
 }
 
 func NewWebhookReceiver() *WebhookReceiver {
-	return &WebhookReceiver{deliveries: map[string]int{}}
+	return &WebhookReceiver{deliveries: map[string]int{}, rules: map[string]bool{}}
+}
+
+func (r *WebhookReceiver) ExpectRule(ruleID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.rules[ruleID] = true
 }
 
 func (r *WebhookReceiver) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -28,7 +35,9 @@ func (r *WebhookReceiver) ServeHTTP(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	r.mutex.Lock()
-	r.deliveries[payload.RuleID+" "+payload.URL]++
+	if r.rules[payload.RuleID] {
+		r.deliveries[payload.RuleID+" "+payload.URL]++
+	}
 	r.mutex.Unlock()
 	writer.WriteHeader(http.StatusNoContent)
 }

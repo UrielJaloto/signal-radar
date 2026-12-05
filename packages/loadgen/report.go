@@ -27,6 +27,9 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	if err != nil {
 		return Report{}, err
 	}
+	for _, tenant := range tenants {
+		receiver.ExpectRule(tenant.RuleID)
+	}
 	posts := BuildPosts(settings.Signals, pool, random)
 	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
 		browser: newBrowser(settings.Endpoints, 0)}

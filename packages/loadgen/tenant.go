@@ -10,8 +10,9 @@ import (
 )
 
 type Tenant struct {
-	Key   string
-	Terms []string
+	Key    string
+	Terms  []string
+	RuleID string
 }
 
 type signalPage struct {
@@ -87,10 +88,14 @@ func (t *Tenant) createWatches(endpoints Endpoints, terms []string, hookURL stri
 		if hookURL == "" || term != terms[0] {
 			continue
 		}
+		var created struct {
+			ID string `json:"id"`
+		}
 		rule := map[string]any{"watch_id": watch.ID, "kind": "match", "destination": hookURL, "filters": map[string]any{}}
-		if err := session.sendCall(apiCall{method: http.MethodPost, path: "/v1/alert-rules", authorization: "ApiKey " + t.Key, body: rule, want: http.StatusCreated}, nil); err != nil {
+		if err := session.sendCall(apiCall{method: http.MethodPost, path: "/v1/alert-rules", authorization: "ApiKey " + t.Key, body: rule, want: http.StatusCreated}, &created); err != nil {
 			return err
 		}
+		t.RuleID = created.ID
 	}
 	t.Terms = terms
 	return nil
