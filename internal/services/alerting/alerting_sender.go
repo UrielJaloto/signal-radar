@@ -32,21 +32,21 @@ func (s *Service) DeliverDue(ctx context.Context, limit int) (int, error) {
 	defer cancel()
 	var failures []error
 	for _, due := range claimed {
-		if err := s.deliver(sendContext, due.Delivery); err != nil {
+		if err := s.deliver(ctx, sendContext, due.Delivery); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return len(claimed), errors.Join(failures...)
 }
 
-func (s *Service) deliver(ctx context.Context, delivery alert.Delivery) error {
+func (s *Service) deliver(ctx, sendContext context.Context, delivery alert.Delivery) error {
 	rule, isFound := s.dependencies.Rules.FindRule(RuleKey{TenantID: delivery.TenantID(), RuleID: delivery.RuleID()})
 	if !isFound {
 		return s.saveDeliveryOutcome(ctx, &delivery, func(at time.Time) error {
 			return delivery.RecordFailure(removedRuleReason, at, removedRuleAttempts)
 		})
 	}
-	sendError := s.dependencies.Sender.SendWebhook(ctx, WebhookRequest{
+	sendError := s.dependencies.Sender.SendWebhook(sendContext, WebhookRequest{
 		DeliveryID: delivery.ID(), Destination: rule.Destination().String(), Secret: rule.Secret(), Payload: delivery.Payload(),
 	})
 	return s.saveDeliveryOutcome(ctx, &delivery, func(at time.Time) error {

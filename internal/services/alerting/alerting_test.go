@@ -34,6 +34,7 @@ type alertingFakes struct {
 	saveErrors    map[string]error
 	sendError     error
 	sendDeadlines []time.Time
+	saveDeadlines []time.Time
 	sent          []WebhookRequest
 	statuses      map[string][]string
 	statusError   error
@@ -60,7 +61,9 @@ func (a *alertingFakes) ClaimDueDeliveries(_ context.Context, request ClaimReque
 	return a.claimed, a.claimError
 }
 
-func (a *alertingFakes) SaveDelivery(_ context.Context, delivery alert.Delivery) error {
+func (a *alertingFakes) SaveDelivery(ctx context.Context, delivery alert.Delivery) error {
+	deadline, _ := ctx.Deadline()
+	a.saveDeadlines = append(a.saveDeadlines, deadline)
 	if err := a.saveErrors[delivery.ID()]; err != nil {
 		return err
 	}
@@ -297,6 +300,9 @@ func TestService_DeliverDue_HostBusy(t *testing.T) {
 	saved := fakes.saved[0]
 	if saved.Attempts() != 0 || !saved.NextAttemptAt().Equal(now) || saved.Status() != alert.DeliveryPending {
 		t.Fatalf("saved = %+v", saved)
+	}
+	if !fakes.saveDeadlines[0].IsZero() {
+		t.Fatalf("outcome saved under the send deadline %v", fakes.saveDeadlines[0])
 	}
 }
 
