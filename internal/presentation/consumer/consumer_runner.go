@@ -1,6 +1,7 @@
 package consumer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -189,6 +190,7 @@ func (g *groupRun) handleEach(ctx context.Context, records []Record) BatchResult
 			merged.CommitOffsets[partition] = offset
 		}
 		merged.PausedPartitions = append(merged.PausedPartitions, result.PausedPartitions...)
+		merged.PauseCause = cmp.Or(merged.PauseCause, result.PauseCause)
 	}
 	return merged
 }
@@ -211,10 +213,11 @@ func (g *groupRun) applyResult(ctx context.Context, records []Record, result Bat
 		}
 		return
 	}
-	g.pause(records, result)
+	g.pause(ctx, records, result)
 }
 
-func (g *groupRun) pause(records []Record, result BatchResult) {
+func (g *groupRun) pause(ctx context.Context, records []Record, result BatchResult) {
+	g.reader.observers.Logger.WarnContext(ctx, "consumer paused", "topic", g.reader.settings.Topic, "partitions", result.PausedPartitions, "error", result.PauseCause)
 	rewind := make(map[int32]int64, len(result.PausedPartitions))
 	for _, partition := range result.PausedPartitions {
 		rewind[partition] = findFirstUncommitted(records, result.CommitOffsets, partition)

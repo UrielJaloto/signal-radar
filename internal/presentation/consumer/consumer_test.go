@@ -223,7 +223,7 @@ func TestGroupReader_Run_PausesDuringRecordByRecordPass(t *testing.T) {
 			return BatchResult{}, errPlain
 		}
 		if records[0].Partition == 1 && records[0].Offset == 1 {
-			return BatchResult{PausedPartitions: []int32{1}}, nil
+			return BatchResult{PausedPartitions: []int32{1}, PauseCause: errPlain}, nil
 		}
 		return commitEveryOffset(records), nil
 	}}
@@ -231,6 +231,9 @@ func TestGroupReader_Run_PausesDuringRecordByRecordPass(t *testing.T) {
 	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
 	if !reflect.DeepEqual(rig.client.paused, [][]int32{{1}}) || rig.client.rewound[0][1] != 1 || rig.client.commits[0][1] != 1 || rig.client.commits[0][0] != 4 || rig.skips.count() != 0 {
 		t.Fatalf("paused %v rewound %v commits %v", rig.client.paused, rig.client.rewound, rig.client.commits)
+	}
+	if logs := rig.logs.String(); !strings.Contains(logs, `msg="consumer paused"`) || !strings.Contains(logs, "partitions=[1]") || !strings.Contains(logs, errPlain.Error()) {
+		t.Fatalf("logs = %s", logs)
 	}
 }
 
@@ -412,7 +415,7 @@ func TestMatchHandler_HandleBatch_SkipsUndecodable(t *testing.T) {
 		t.Fatalf("all undecodable: %v", result)
 	}
 	matcher.failure = outageError{}
-	if result, err := NewMatchHandler(matcher, skips).HandleBatch(context.Background(), records(4, 0)); err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{4}) {
+	if result, err := NewMatchHandler(matcher, skips).HandleBatch(context.Background(), records(4, 0)); err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{4}) || !errors.As(result.PauseCause, new(outageError)) {
 		t.Fatalf("outage: %v %v", result, err)
 	}
 	matcher.failure = errPlain
@@ -494,7 +497,7 @@ func TestEnrichHandler_HandleBatch_PausesWhenUnavailable(t *testing.T) {
 	skips := &fakeSkips{}
 	batch := []Record{matched(1, 7, "ok"), matched(2, 3, "bad"), matched(2, 4, "later"), {Topic: "signals.matched", Partition: 1, Offset: 8, Value: []byte("nope")}}
 	result, err := NewEnrichHandler(enricher, 2, skips).HandleBatch(context.Background(), batch)
-	if err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{2}) || result.CommitOffsets[1] != 9 || skips.count() != 1 {
+	if err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{2}) || result.CommitOffsets[1] != 9 || skips.count() != 1 || !errors.Is(result.PauseCause, enrichment.ErrClassifierUnavailable) {
 		t.Fatalf("result %+v err %v", result, err)
 	}
 	if _, isCommitted := result.CommitOffsets[2]; isCommitted {
@@ -653,7 +656,7 @@ func TestArchiveHandler_HandleBatch_EmptyCall(t *testing.T) {
 func TestArchiveHandler_HandleBatch_Failures(t *testing.T) {
 	archiver := &fakeArchiver{failure: outageError{}}
 	result, err := NewArchiveHandler(archiver).HandleBatch(context.Background(), append(records(1, 0), records(2, 0)...))
-	if err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{1, 2}) {
+	if err != nil || !reflect.DeepEqual(result.PausedPartitions, []int32{1, 2}) || !errors.As(result.PauseCause, new(outageError)) {
 		t.Fatalf("outage = %+v %v", result, err)
 	}
 	archiver.failure = errPlain

@@ -1,6 +1,7 @@
 package consumer
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -48,6 +49,7 @@ type ClientSettings struct {
 type BatchResult struct {
 	CommitOffsets    map[int32]int64
 	PausedPartitions []int32
+	PauseCause       error
 }
 
 type BatchHandler interface {
@@ -157,7 +159,7 @@ func settleWhole(records []Record, err error) (BatchResult, error) {
 	case err == nil:
 		return commitEveryOffset(records), nil
 	case isPausing(err):
-		return BatchResult{PausedPartitions: listPartitions(records)}, nil
+		return BatchResult{PausedPartitions: listPartitions(records), PauseCause: err}, nil
 	}
 	return BatchResult{}, err
 }
@@ -173,6 +175,7 @@ func settleEach(records []Record, failures []error, pauses func(error) bool) (Ba
 			result.CommitOffsets[record.Partition] = record.Offset + 1
 		case pauses(failure):
 			result.PausedPartitions = append(result.PausedPartitions, record.Partition)
+			result.PauseCause = cmp.Or(result.PauseCause, failure)
 		default:
 			return BatchResult{}, failure
 		}

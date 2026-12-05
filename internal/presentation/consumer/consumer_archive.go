@@ -1,6 +1,7 @@
 package consumer
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/UrielJaloto/signal-radar/internal/services/archiving"
@@ -41,6 +42,7 @@ func (h *ArchiveHandler) archivePartition(ctx context.Context, input archiving.A
 	if isPausing(err) {
 		if len(input.Records) > 0 {
 			result.PausedPartitions = append(result.PausedPartitions, input.Partition)
+			result.PauseCause = cmp.Or(result.PauseCause, err)
 		}
 		return nil
 	}
