@@ -21,7 +21,7 @@ const (
 	sslModeParameter       = "sslmode"
 	sslModeVerifyFull      = "verify-full"
 
-	defaultMaximumBufferedRecords = 10_000
+	defaultMaximumBufferedRecords = 50_000
 	maximumBufferedRecords        = 1_000_000
 )
 
