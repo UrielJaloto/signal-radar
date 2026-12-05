@@ -47,6 +47,7 @@ type HTTPSettings struct {
 	Limits                   LimitSettings
 	Live                     LiveSettings
 	IdempotencyPurgeInterval time.Duration
+	SessionLifetime          time.Duration
 }
 
 type APISettings struct {
@@ -123,6 +124,7 @@ func readHTTPSettings(reader *Reader) HTTPSettings {
 			ReauthorizeInterval: reader.ReadDuration("RADAR_LIVE_REAUTHORIZE_INTERVAL", DurationRule{Fallback: time.Minute, Minimum: 10 * time.Second, Maximum: 10 * time.Minute}),
 		},
 		IdempotencyPurgeInterval: reader.ReadDuration("RADAR_IDEMPOTENCY_PURGE_INTERVAL", DurationRule{Fallback: 10 * time.Minute, Minimum: time.Minute, Maximum: 24 * time.Hour}),
+		SessionLifetime:          reader.ReadDuration("RADAR_SESSION_LIFETIME", DurationRule{Fallback: 8 * time.Hour, Minimum: 15 * time.Minute, Maximum: 30 * 24 * time.Hour}),
 	}
 }
 

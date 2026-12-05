@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/services/authentication"
 	"github.com/UrielJaloto/signal-radar/internal/services/signin"
@@ -14,7 +15,6 @@ const (
 	loginCookieName = "radar_login"
 	loginCookiePath = "/auth"
 	loginMaxAge     = 600
-	sessionMaxAge   = 28800
 	csrfHeaderName  = "X-CSRF-Token"
 	csrfFieldName   = "csrf_token"
 	maxLogoutBody   = 4096
@@ -35,10 +35,11 @@ type LoginHandler struct {
 	flow   SignInFlow
 	logins LoginCompleter
 	ids    IDGenerator
+	maxAge time.Duration
 }
 
-func NewLoginHandler(flow SignInFlow, logins LoginCompleter, ids IDGenerator) *LoginHandler {
-	return &LoginHandler{flow: flow, logins: logins, ids: ids}
+func NewLoginHandler(flow SignInFlow, logins LoginCompleter, ids IDGenerator, maxAge time.Duration) *LoginHandler {
+	return &LoginHandler{flow: flow, logins: logins, ids: ids, maxAge: maxAge}
 }
 
 func (h *LoginHandler) StartLogin(writer http.ResponseWriter, request *http.Request) {
@@ -67,7 +68,7 @@ func (h *LoginHandler) FinishLogin(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	http.SetCookie(writer, buildCookie(loginCookieName, "", loginCookiePath, -1))
-	http.SetCookie(writer, buildCookie(sessionCookieName, session, "/", sessionMaxAge))
+	http.SetCookie(writer, buildCookie(sessionCookieName, session, "/", int(h.maxAge.Seconds())))
 	http.Redirect(writer, request, "/", http.StatusSeeOther)
 }
 

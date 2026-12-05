@@ -68,7 +68,7 @@ func buildServices(settings config.APISettings, database *postgres.Database, cac
 	watches := catalog.NewService(watchRepository, audits, transaction, stamper, writer)
 	rules := rulebook.NewService(ruleRepository, audits, transaction, stamper, issuer)
 	sealer := secret.NewSealer(buildCipher(settings.Keys.SessionKey, secret.PurposeLogin), buildCipher(settings.Keys.SessionKey, secret.PurposeSession))
-	signIn := signin.NewService(provider, sealer, issuer, systemClock, redis.NewSessionRevoker(cache))
+	signIn := signin.NewService(provider, sealer, issuer, systemClock, redis.NewSessionRevoker(cache), settings.HTTP.SessionLifetime)
 	return services{
 		members: members, keys: keys, watches: watches, rules: rules, signIn: signIn,
 		insight:        buildInsight(settings, watchRepository, ruleRepository),
@@ -127,7 +127,7 @@ func buildHTTPServer(settings config.APISettings, wired services, cache *redis.C
 			Watches: rest.NewWatchHandler(wired.watches), Signals: rest.NewSignalHandler(wired.insight), Rules: rest.NewRuleHandler(wired.rules),
 			Keys: rest.NewKeyHandler(wired.keys), Members: rest.NewMemberHandler(wired.members), Audit: rest.NewAuditHandler(wired.keys),
 		},
-		Live: liveHandler, Site: web.NewSite(pages, web.NewLoginHandler(wired.signIn, wired.authentication, stamper), assets),
+		Live: liveHandler, Site: web.NewSite(pages, web.NewLoginHandler(wired.signIn, wired.authentication, stamper, settings.HTTP.SessionLifetime), assets),
 		Logger: logger, Clock: systemClock, WrapRoute: recorder.WrapRoute,
 		Settings: rest.RouterSettings{RequestTimeout: settings.HTTP.RequestTimeout, TrustedProxies: settings.HTTP.TrustedProxyCIDRs},
 	})

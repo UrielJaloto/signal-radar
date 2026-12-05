@@ -116,7 +116,7 @@ func TestLoadAPISettings_OperatorDefaults(t *testing.T) {
 	if err != nil || redis.DialTimeout != 2*time.Second || redis.CommandTimeout != 500*time.Millisecond || redis.PoolSize != 50 {
 		t.Fatalf("redis = %+v, error = %v", redis, err)
 	}
-	if grpc.CallTimeout != 2*time.Second || grpc.Keepalive != 30*time.Second || settings.HTTP.IdempotencyPurgeInterval != 10*time.Minute {
+	if grpc.CallTimeout != 2*time.Second || grpc.Keepalive != 30*time.Second || settings.HTTP.IdempotencyPurgeInterval != 10*time.Minute || settings.HTTP.SessionLifetime != 8*time.Hour {
 		t.Fatalf("grpc = %+v, purge = %v", grpc, settings.HTTP.IdempotencyPurgeInterval)
 	}
 }
@@ -248,6 +248,15 @@ func TestReader_ReadPrefixList_Invalid(t *testing.T) {
 func TestLoadAPISettings_BurstBelowRate(t *testing.T) {
 	_, err := loadAPI(map[string]string{"RADAR_RATE_LIMIT_RPS": "50", "RADAR_RATE_LIMIT_BURST": "10"})
 	requireProblem(t, err, "RADAR_RATE_LIMIT_BURST: must be at least RADAR_RATE_LIMIT_RPS")
+}
+
+func TestLoadAPISettings_SessionLifetime(t *testing.T) {
+	settings, err := loadAPI(map[string]string{"RADAR_SESSION_LIFETIME": "720h"})
+	if err != nil || settings.HTTP.SessionLifetime != 720*time.Hour {
+		t.Fatalf("lifetime = %v, error = %v", settings.HTTP.SessionLifetime, err)
+	}
+	_, err = loadAPI(map[string]string{"RADAR_SESSION_LIFETIME": "721h"})
+	requireProblem(t, err, "RADAR_SESSION_LIFETIME: out of range 900s..2592000s")
 }
 
 func TestLoadAPISettings_IssuerScheme(t *testing.T) {

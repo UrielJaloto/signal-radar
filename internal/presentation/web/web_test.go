@@ -166,7 +166,7 @@ func newWebRig() *webRig {
 		IDs: fixedIDs{}, Assets: NewStaticFiles(),
 	})
 	logins := &fakeCompleter{}
-	return &webRig{sessions: sessions, services: services, pages: pages, login: NewLoginHandler(sessions, logins, fixedIDs{}), logins: logins}
+	return &webRig{sessions: sessions, services: services, pages: pages, login: NewLoginHandler(sessions, logins, fixedIDs{}, 8*time.Hour), logins: logins}
 }
 
 func pageRequest(method, target string, cookies ...*http.Cookie) *http.Request {

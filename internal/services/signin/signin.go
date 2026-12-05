@@ -10,7 +10,6 @@ import (
 
 const (
 	loginLifetime      = 10 * time.Minute
-	sessionLifetime    = 8 * time.Hour
 	loginSecretCount   = 3
 	sessionSecretCount = 2
 )
@@ -57,10 +56,11 @@ type Service struct {
 	secrets  SecretIssuer
 	clock    Clock
 	revoker  SessionRevoker
+	lifetime time.Duration
 }
 
-func NewService(provider IdentityProvider, sealer Sealer, secrets SecretIssuer, clock Clock, revoker SessionRevoker) *Service {
-	return &Service{provider: provider, sealer: sealer, secrets: secrets, clock: clock, revoker: revoker}
+func NewService(provider IdentityProvider, sealer Sealer, secrets SecretIssuer, clock Clock, revoker SessionRevoker, lifetime time.Duration) *Service {
+	return &Service{provider: provider, sealer: sealer, secrets: secrets, clock: clock, revoker: revoker, lifetime: lifetime}
 }
 
 func (s *Service) StartLogin() (LoginStart, error) {
@@ -102,7 +102,7 @@ func (s *Service) IssueSession(identity Identity) (string, error) {
 	}
 	session := Session{
 		SessionID: values[0], UserID: identity.UserID, Email: identity.Email, IDTokenHint: identity.IDToken,
-		CSRFToken: values[1], ExpiresAt: s.clock.Now().Add(sessionLifetime),
+		CSRFToken: values[1], ExpiresAt: s.clock.Now().Add(s.lifetime),
 	}
 	sealed, err := s.sealer.SealSession(session)
 	if err != nil {

@@ -101,7 +101,7 @@ func (f *signinFakes) IsRevoked(_ context.Context, sessionID string) (bool, erro
 }
 
 func newService(fakes *signinFakes) *Service {
-	return NewService(fakes, fakes, fakes, fakes, fakes)
+	return NewService(fakes, fakes, fakes, fakes, fakes, 8*time.Hour)
 }
 
 func TestService_StartLogin_PKCE(t *testing.T) {
