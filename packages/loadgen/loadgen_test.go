@@ -212,3 +212,17 @@ func TestStartSearchers_DisabledAtZeroRate(t *testing.T) {
 	run := &runner{settings: RunSettings{SearchRate: 0}}
 	run.startSearchers(context.Background()).Wait()
 }
+
+func TestJetstreamServer_BoundsTheHistoryAndKeepsTheNewestFrames(t *testing.T) {
+	server := NewJetstreamServer()
+	last := int64(2*historyLimit + 10)
+	for micros := int64(1); micros <= last; micros++ {
+		server.broadcast(sentFrame{timeMicros: micros})
+	}
+	if size := len(server.history); size < historyLimit || size >= 2*historyLimit {
+		t.Fatalf("history size = %d", size)
+	}
+	if newest := server.history[len(server.history)-1].timeMicros; newest != last {
+		t.Fatalf("newest = %d, want %d", newest, last)
+	}
+}

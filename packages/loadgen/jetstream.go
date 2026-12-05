@@ -67,7 +67,7 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.history = append(s.history, frame)
-	if len(s.history) > historyLimit {
+	if len(s.history) >= 2*historyLimit {
 		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
 	}
 	for subscriber := range s.subscribers {
