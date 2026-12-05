@@ -53,7 +53,6 @@ spec:
               process.roles=broker,controller
               node.id=1
               controller.quorum.bootstrap.servers=localhost:9094
-              controller.quorum.voters=1@localhost:9094
               listeners=INTERNAL://:9093,CONTROLLER://127.0.0.1:9094
               advertised.listeners=INTERNAL://kafka.radar-data.svc.cluster.local:9093
               listener.security.protocol.map=INTERNAL:SASL_SSL,CONTROLLER:SSL
