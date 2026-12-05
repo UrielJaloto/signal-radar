@@ -36,6 +36,9 @@ services:
     command: ["go", "run", ".", "serve-jetstream", "-addr", ":8443", "-cert", "/src/env/secrets/tls/loadgen/tls.crt", "-key", "/src/env/secrets/tls/loadgen/tls.key"]
     ports:
       - "127.0.0.1:18445:8443"
+    networks:
+      default:
+        aliases: [loadgen]
   classifier:
     <<: *loadgen
     command: ["go", "run", ".", "serve-classifier", "-addr", ":8081", "-delay", "40ms"]
@@ -69,7 +72,8 @@ services:
     extends: { file: compose.yaml, service: radar-ingest }
     environment:
       RADAR_SOURCES: bluesky
-      RADAR_JETSTREAM_URLS: wss://jetstream:8443/subscribe
+      RADAR_JETSTREAM_URLS: wss://loadgen:8443/subscribe
+      SSL_CERT_FILE: /etc/radar/tls/ca.crt
     depends_on:
       radar-provision:
         condition: service_completed_successfully
