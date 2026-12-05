@@ -13,7 +13,8 @@
       return field.checked;
     }
     if (field.hasAttribute("data-list")) {
-      return field.value.split(",").map((item) => item.trim()).filter(Boolean);
+      const items = field.value.split(",").map((item) => item.trim()).filter(Boolean);
+      return items.length > 0 ? items : undefined;
     }
     return field.value === "" ? undefined : field.value;
   }
