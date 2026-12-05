@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ const (
 	websocketGUID  = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	historyLimit   = 500_000
 	subscriberRoom = 65536
+	writeTimeout   = 10 * time.Second
 )
 
 type sentFrame struct {
@@ -71,7 +73,12 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
 	}
 	for subscriber := range s.subscribers {
-		subscriber <- frame.payload
+		select {
+		case subscriber <- frame.payload:
+		default:
+			delete(s.subscribers, subscriber)
+			close(subscriber)
+		}
 	}
 }
 
@@ -83,7 +90,7 @@ func (s *JetstreamServer) replaySince(cursor int64) []sentFrame {
 }
 
 func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Request) {
-	connection, err := upgrade(writer, request)
+	connection, buffered, err := upgrade(writer, request)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
@@ -98,16 +105,48 @@ func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Re
 	s.subscribers[frames] = struct{}{}
 	s.mutex.Unlock()
 	defer s.unsubscribe(frames)
+	defer connection.Close()
+	stream := frameStream{connection: connection, buffered: buffered}
+	if err := stream.replay(missed); err != nil {
+		return
+	}
+	_ = stream.forward(frames)
+}
+
+type frameStream struct {
+	connection net.Conn
+	buffered   *bufio.ReadWriter
+}
+
+func (f frameStream) replay(missed []sentFrame) error {
 	for _, frame := range missed {
-		if err := writeTextFrame(connection, frame.payload); err != nil {
-			return
+		if err := f.write(frame.payload); err != nil {
+			return err
 		}
 	}
+	return f.buffered.Flush()
+}
+
+func (f frameStream) forward(frames chan []byte) error {
 	for frame := range frames {
-		if err := writeTextFrame(connection, frame); err != nil {
-			return
+		if err := f.write(frame); err != nil {
+			return err
+		}
+		if len(frames) > 0 {
+			continue
+		}
+		if err := f.buffered.Flush(); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func (f frameStream) write(payload []byte) error {
+	if err := f.connection.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+		return err
+	}
+	return writeTextFrame(f.buffered, payload)
 }
 
 func readCursor(request *http.Request) (int64, bool) {
@@ -118,25 +157,27 @@ func readCursor(request *http.Request) (int64, bool) {
 func (s *JetstreamServer) unsubscribe(frames chan []byte) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	delete(s.subscribers, frames)
+	if _, isSubscribed := s.subscribers[frames]; isSubscribed {
+		delete(s.subscribers, frames)
+	}
 }
 
-func upgrade(writer http.ResponseWriter, request *http.Request) (*bufio.ReadWriter, error) {
+func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, *bufio.ReadWriter, error) {
 	key := request.Header.Get("Sec-WebSocket-Key")
 	if key == "" {
-		return nil, errors.New("not a websocket handshake")
+		return nil, nil, errors.New("not a websocket handshake")
 	}
 	hijacker, isHijacker := writer.(http.Hijacker)
 	if !isHijacker {
-		return nil, errors.New("connection cannot be hijacked")
+		return nil, nil, errors.New("connection cannot be hijacked")
 	}
-	_, buffered, err := hijacker.Hijack()
+	connection, buffered, err := hijacker.Hijack()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	digest := sha1.Sum([]byte(key + websocketGUID))
 	fmt.Fprintf(buffered, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", base64.StdEncoding.EncodeToString(digest[:]))
-	return buffered, buffered.Flush()
+	return connection, buffered, buffered.Flush()
 }
 
 func writeTextFrame(connection *bufio.ReadWriter, payload []byte) error {
@@ -149,8 +190,6 @@ func writeTextFrame(connection *bufio.ReadWriter, payload []byte) error {
 	default:
 		header = binary.BigEndian.AppendUint64(append(header, 127), uint64(length))
 	}
-	if _, err := connection.Write(append(header, payload...)); err != nil {
-		return err
-	}
-	return connection.Flush()
+	_, err := connection.Write(append(header, payload...))
+	return err
 }

@@ -254,3 +254,17 @@ func TestTenantClose_ReportsARefusedDelete(t *testing.T) {
 		t.Fatal("refused delete accepted")
 	}
 }
+
+func TestJetstreamServer_DropsASubscriberThatFellBehind(t *testing.T) {
+	server := NewJetstreamServer()
+	stalled, keeping := make(chan []byte), make(chan []byte, 1)
+	server.subscribers[stalled], server.subscribers[keeping] = struct{}{}, struct{}{}
+	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
+	if _, isOpen := <-stalled; isOpen {
+		t.Fatal("stalled subscriber still open")
+	}
+	if _, isSubscribed := server.subscribers[stalled]; isSubscribed || string(<-keeping) != "post" {
+		t.Fatalf("subscribers = %v", server.subscribers)
+	}
+	server.unsubscribe(stalled)
+}
