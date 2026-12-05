@@ -25,11 +25,12 @@ const (
 var ErrMissingTLS = errors.New("kafka connection requires a tls configuration")
 
 type ConnectionSettings struct {
-	Brokers  []string
-	ClientID string
-	Username string
-	Password string
-	TLS      *tls.Config
+	Brokers                []string
+	ClientID               string
+	Username               string
+	Password               string
+	TLS                    *tls.Config
+	MaximumBufferedRecords int
 }
 
 type Connection struct {
@@ -81,7 +82,7 @@ func BuildClientOptions(settings ConnectionSettings) ([]kgo.Opt, error) {
 	mechanism := scram.Auth{User: settings.Username, Pass: settings.Password}.AsSha512Mechanism()
 	return []kgo.Opt{
 		kgo.SeedBrokers(settings.Brokers...), kgo.ClientID(settings.ClientID),
-		kgo.DialTLSConfig(clientConfig), kgo.SASL(mechanism),
+		kgo.DialTLSConfig(clientConfig), kgo.SASL(mechanism), kgo.MaxBufferedRecords(settings.MaximumBufferedRecords),
 	}, nil
 }
 

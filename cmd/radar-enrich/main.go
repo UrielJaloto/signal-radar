@@ -55,7 +55,7 @@ func main() {
 	exitOnError(err, exitFailure)
 	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
 	exitOnError(err, exitFailure)
-	kafkaSettings := kafka.ConnectionSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
+	kafkaSettings := kafka.ConnectionSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, TLS: clientTLS}
 	connection, err := kafka.NewConnection(kafkaSettings)
 	exitOnError(err, exitFailure)
 	cache, err := redis.NewConnection(redis.ConnectionSettings{

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/outbox"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
 )
+
+const testBufferedRecords = 100
 
 var (
 	publishedAt = time.Date(2026, 3, 14, 9, 30, 0, 0, time.UTC)
@@ -54,8 +57,49 @@ type fixedClock struct{ moment time.Time }
 func (c fixedClock) Now() time.Time { return c.moment }
 
 type recordingClient struct {
-	records []*kgo.Record
-	err     error
+	records  []*kgo.Record
+	err      error
+	flushErr error
+	flushes  int
+}
+
+func (c *recordingClient) Produce(_ context.Context, record *kgo.Record, promise func(*kgo.Record, error)) {
+	c.records = append(c.records, record)
+	promise(record, c.err)
+}
+
+func (c *recordingClient) Flush(context.Context) error {
+	c.flushes++
+	return c.flushErr
+}
+
+type publishObserver struct {
+	ticks     int
+	latencies map[string][]time.Duration
+	ingested  map[string]int
+}
+
+func newPublishObserver() *publishObserver {
+	return &publishObserver{latencies: map[string][]time.Duration{}, ingested: map[string]int{}}
+}
+
+func (o *publishObserver) Now() time.Time {
+	o.ticks++
+	return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Add(time.Duration(o.ticks) * time.Millisecond)
+}
+
+func (o *publishObserver) ObserveProducerLatency(topic string, latency time.Duration) {
+	o.latencies[topic] = append(o.latencies[topic], latency)
+}
+
+func (o *publishObserver) CountIngested(source string) {
+	o.ingested[source]++
+}
+
+func newRawPublisherDoubles() (RawPublisher, *recordingClient, *publishObserver) {
+	producer, client := newRecordingProducer()
+	observer := newPublishObserver()
+	return NewRawPublisher(producer, NewTopicNames(""), observer, observer), client, observer
 }
 
 func (c *recordingClient) ProduceSync(_ context.Context, records ...*kgo.Record) kgo.ProduceResults {
@@ -128,7 +172,7 @@ func TestNewConnection_RefusesWithoutTLS(t *testing.T) {
 }
 
 func TestNewConnection_RefusesInvalidBroker(t *testing.T) {
-	settings := ConnectionSettings{Brokers: []string{"host:notaport"}, TLS: &tls.Config{}}
+	settings := ConnectionSettings{Brokers: []string{"host:notaport"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords}
 	if _, err := NewConnection(settings); err == nil || !strings.Contains(err.Error(), "creating kafka producer client") {
 		t.Fatalf("error = %v", err)
 	}
@@ -141,7 +185,7 @@ func TestNewConnection_RefusesInvalidBroker(t *testing.T) {
 }
 
 func TestNewConnection_Name(t *testing.T) {
-	connection, err := NewConnection(ConnectionSettings{Brokers: []string{"localhost:1"}, TLS: &tls.Config{}})
+	connection, err := NewConnection(ConnectionSettings{Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords})
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -169,9 +213,15 @@ func TestNewTopicNames_Prefix(t *testing.T) {
 }
 
 func TestRawPublisher_DecodesExample(t *testing.T) {
-	producer, client := newRecordingProducer()
-	if err := NewRawPublisher(producer, NewTopicNames("")).PublishRaw(context.Background(), exampleRaw); err != nil {
+	publisher, client, observer := newRawPublisherDoubles()
+	if err := publisher.PublishRaw(context.Background(), exampleRaw); err != nil {
 		t.Fatalf("error = %v", err)
+	}
+	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); err != nil || client.flushes != 1 {
+		t.Fatalf("await error = %v, flushes = %d", err, client.flushes)
+	}
+	if observer.ingested[exampleRaw.Source] != 1 || !slices.Equal(observer.latencies["signals.raw"], []time.Duration{time.Millisecond}) {
+		t.Fatalf("ingested = %v, latencies = %v", observer.ingested, observer.latencies)
 	}
 	decoded := &eventsv1.RawSignal{}
 	record := decodeSingle(t, client, decoded)
@@ -304,25 +354,68 @@ func TestSpikePublisher_DecodesExample(t *testing.T) {
 }
 
 func TestProducer_RefusesInvalidText(t *testing.T) {
-	producer, client := newRecordingProducer()
+	publisher, client, _ := newRawPublisherDoubles()
 	invalid := exampleRaw
 	invalid.Text = "\xff"
-	err := NewRawPublisher(producer, NewTopicNames("")).PublishRaw(context.Background(), invalid)
+	err := publisher.PublishRaw(context.Background(), invalid)
 	if err == nil || !strings.Contains(err.Error(), "encoding signals.raw record") || len(client.records) != 0 {
 		t.Fatalf("error = %v, records = %d", err, len(client.records))
+	}
+}
+
+func TestRawPublisher_AwaitPublished_ReturnsTheFirstFailureOfThatSourceOnce(t *testing.T) {
+	publisher, client, observer := newRawPublisherDoubles()
+	client.err = errBroker
+	if err := publisher.PublishRaw(context.Background(), exampleRaw); err != nil {
+		t.Fatalf("publish error = %v", err)
+	}
+	client.err = timeoutError{}
+	_ = publisher.PublishRaw(context.Background(), exampleRaw)
+	if err := publisher.AwaitPublished(context.Background(), "feed"); err != nil {
+		t.Fatalf("other source error = %v", err)
+	}
+	err := publisher.AwaitPublished(context.Background(), exampleRaw.Source)
+	var unavailable *resilience.UnavailableError
+	if !errors.Is(err, errBroker) || errors.As(err, &unavailable) {
+		t.Fatalf("error = %v", err)
+	}
+	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); err != nil {
+		t.Fatalf("second await error = %v", err)
+	}
+	if len(observer.ingested) != 0 || len(observer.latencies) != 0 {
+		t.Fatalf("failed records observed: %v %v", observer.ingested, observer.latencies)
+	}
+}
+
+func TestRawPublisher_AwaitPublished_MarksATimeoutUnavailable(t *testing.T) {
+	publisher, client, _ := newRawPublisherDoubles()
+	client.err = timeoutError{}
+	_ = publisher.PublishRaw(context.Background(), exampleRaw)
+	var unavailable *resilience.UnavailableError
+	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); !errors.As(err, &unavailable) || unavailable.Dependency != "kafka" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRawPublisher_AwaitPublished_WrapsAFlushFailure(t *testing.T) {
+	publisher, client, _ := newRawPublisherDoubles()
+	client.flushErr = context.DeadlineExceeded
+	err := publisher.AwaitPublished(context.Background(), exampleRaw.Source)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "flushing raw signals") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestProducer_WrapsBrokerErrors(t *testing.T) {
 	producer, client := newRecordingProducer()
 	client.err = errBroker
-	err := NewRawPublisher(producer, NewTopicNames("")).PublishRaw(context.Background(), exampleRaw)
+	err := NewMatchedPublisher(producer, NewTopicNames("")).PublishMatched(context.Background(), []matching.MatchedSignal{exampleMatched()})
 	var unavailable *resilience.UnavailableError
 	if !errors.Is(err, errBroker) || errors.As(err, &unavailable) {
 		t.Fatalf("error = %v", err)
 	}
 	client.err = timeoutError{}
-	err = NewRawPublisher(producer, NewTopicNames("")).PublishRaw(context.Background(), exampleRaw)
+	err = NewMatchedPublisher(producer, NewTopicNames("")).PublishMatched(context.Background(), []matching.MatchedSignal{exampleMatched()})
 	if !errors.As(err, &unavailable) || unavailable.Dependency != "kafka" {
 		t.Fatalf("error = %v", err)
 	}

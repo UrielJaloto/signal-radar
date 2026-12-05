@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/archiving"
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
 	"github.com/UrielJaloto/signal-radar/internal/services/indexing"
-	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
 	"github.com/UrielJaloto/signal-radar/internal/services/matching"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
 )
@@ -19,12 +17,6 @@ const (
 	statusSucceeded = "succeeded"
 	statusFailed    = "failed"
 )
-
-type CountingRawPublisher struct {
-	next     ingestion.RawPublisher
-	recorder IngestRecorder
-	topic    string
-}
 
 type CountingMatchedPublisher struct {
 	next     matching.MatchedPublisher
@@ -54,20 +46,6 @@ type CountingObjectWriter struct {
 type CountingSpikePublisher struct {
 	next     trending.SpikePublisher
 	recorder ConsumerRecorder
-}
-
-func NewCountingRawPublisher(next ingestion.RawPublisher, recorder IngestRecorder, topic string) CountingRawPublisher {
-	return CountingRawPublisher{next: next, recorder: recorder, topic: topic}
-}
-
-func (p CountingRawPublisher) PublishRaw(ctx context.Context, raw ingestion.RawSignal) error {
-	started := time.Now()
-	if err := p.next.PublishRaw(ctx, raw); err != nil {
-		return err
-	}
-	p.recorder.ObserveProducerLatency(p.topic, time.Since(started))
-	p.recorder.CountIngested(raw.Source)
-	return nil
 }
 
 func NewCountingMatchedPublisher(next matching.MatchedPublisher, recorder ConsumerRecorder) CountingMatchedPublisher {

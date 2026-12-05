@@ -47,7 +47,7 @@ func buildMigrator(settings config.ProvisionSettings, tlsConfig *tls.Config) pos
 
 func buildTopicProvisioner(settings config.ProvisionSettings, tlsConfig *tls.Config) *kafka.Provisioner {
 	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: tlsConfig,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, TLS: tlsConfig,
 	})
 	exitOnError(err, exitFailure)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)

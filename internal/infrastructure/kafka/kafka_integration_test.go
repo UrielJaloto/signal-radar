@@ -61,7 +61,7 @@ func buildSettings(t *testing.T, user string) ConnectionSettings {
 	if err != nil {
 		t.Fatalf("tls: %v", err)
 	}
-	return ConnectionSettings{Brokers: []string{testBroker}, ClientID: "radar-test", Username: user, Password: readPassword(t, user), TLS: config}
+	return ConnectionSettings{Brokers: []string{testBroker}, ClientID: "radar-test", Username: user, Password: readPassword(t, user), TLS: config, MaximumBufferedRecords: testBufferedRecords}
 }
 
 func connect(t *testing.T, user string) *Connection {
@@ -152,9 +152,13 @@ func TestProducer_RoundTrip(t *testing.T) {
 	admin := connect(t, "radar_admin")
 	topics := uniqueTopics(t)
 	provision(t, admin, topics, nil)
-	publisher := NewRawPublisher(NewProducer(admin, tracing.NewPropagator()), topics)
+	observer := newPublishObserver()
+	publisher := NewRawPublisher(NewProducer(admin, tracing.NewPropagator()), topics, observer, observer)
 	if err := publisher.PublishRaw(testContext(t), exampleRaw); err != nil {
 		t.Fatalf("publish: %v", err)
+	}
+	if err := publisher.AwaitPublished(testContext(t), exampleRaw.Source); err != nil || observer.ingested[exampleRaw.Source] != 1 {
+		t.Fatalf("await: %v, ingested = %v", err, observer.ingested)
 	}
 	record := consumeRecords(t, topics.Raw, 1)[0]
 	decoded := exampleRawMessage.ProtoReflect().New().Interface()

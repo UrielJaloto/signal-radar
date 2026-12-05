@@ -155,15 +155,10 @@ func TestDeliveryRecorder_CountBlocked(t *testing.T) {
 	}
 }
 
-func TestCountingRawPublisher_Cases(t *testing.T) {
+func TestIngestRecorder_CountsIngestedAndObservesLatency(t *testing.T) {
 	recorder := NewIngestRecorder(prometheus.NewRegistry())
-	raw := ingestion.RawSignal{Source: "feed"}
-	if err := NewCountingRawPublisher(stageDoubles{}, recorder, "signals.raw").PublishRaw(context.Background(), raw); err != nil {
-		t.Fatalf("error = %v", err)
-	}
-	if err := NewCountingRawPublisher(stageDoubles{err: errStore}, recorder, "signals.raw").PublishRaw(context.Background(), raw); !errors.Is(err, errStore) {
-		t.Fatalf("error = %v, want %v", err, errStore)
-	}
+	recorder.CountIngested("feed")
+	recorder.ObserveProducerLatency("signals.raw", time.Millisecond)
 	if count := testutil.ToFloat64(recorder.ingested.WithLabelValues("feed")); count != 1 {
 		t.Fatalf("count = %v, want 1", count)
 	}

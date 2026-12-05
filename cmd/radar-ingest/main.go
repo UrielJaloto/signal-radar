@@ -52,7 +52,7 @@ func main() {
 	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
 	exitOnError(err, exitFailure)
 	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, TLS: clientTLS,
 	})
 	exitOnError(err, exitFailure)
 	cache, err := redis.NewConnection(redis.ConnectionSettings{
@@ -62,12 +62,12 @@ func main() {
 	exitOnError(err, exitFailure)
 	recorder := metrics.NewIngestRecorder(registry)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
-	publisher := metrics.NewCountingRawPublisher(kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics), recorder, topics.Raw)
+	publisher := kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics, systemClock, recorder)
 	connectors := buildConnectors(settings.Sources, cache, recorder, logger)
 	resources := []lifecycle.Resource{connection, cache}
 	components := []lifecycle.Component{buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources)}
 	for _, name := range settings.Sources.Sources {
-		service := ingestion.NewService(connectors[name], publisher, redis.NewCursorStore(cache), systemClock)
+		service := ingestion.NewService(connectors[name], publisher, redis.NewCursorStore(cache), systemClock, settings.CursorInterval)
 		components = append(components, schedule.NewRestartingJob(schedule.RestartSettings{
 			Name: "source:" + name, Work: service.RunConnector, Backoff: backoff, Clock: systemClock, Logger: logger,
 		}))

@@ -8,6 +8,8 @@ import (
 
 const (
 	defaultJetstreamIdleTimeout = 30 * time.Second
+	defaultCursorWriteInterval  = 1000
+	maximumCursorWriteInterval  = 1_000_000
 	defaultSources              = "bluesky,hackernews,github,feed"
 	defaultJetstreamURLs        = "wss://jetstream.us-east.bsky.network/subscribe,wss://jetstream.us-west.bsky.network/subscribe,wss://jetstream2.us-east.bsky.network/subscribe"
 )
@@ -72,11 +74,12 @@ type MinIOSettings struct {
 }
 
 type IngestSettings struct {
-	Common  CommonSettings
-	TLS     TLSSettings
-	Kafka   KafkaSettings
-	Redis   RedisSettings
-	Sources SourceSettings
+	Common         CommonSettings
+	TLS            TLSSettings
+	Kafka          KafkaSettings
+	Redis          RedisSettings
+	Sources        SourceSettings
+	CursorInterval int
 }
 
 type MatchSettings struct {
@@ -136,6 +139,9 @@ func LoadIngestSettings(reader *Reader) (IngestSettings, error) {
 	settings := IngestSettings{
 		Common: readCommonSettings(reader), TLS: readTLSSettings(reader), Kafka: readKafkaSettings(reader),
 		Redis: readRedisSettings(reader), Sources: readSourceSettings(reader),
+		CursorInterval: reader.ReadInteger("RADAR_CURSOR_WRITE_INTERVAL", IntegerRule{
+			Fallback: defaultCursorWriteInterval, Minimum: 1, Maximum: maximumCursorWriteInterval,
+		}),
 	}
 	return settings, reader.ValidateValues()
 }

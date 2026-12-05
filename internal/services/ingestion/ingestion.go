@@ -9,10 +9,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 )
 
-const (
-	cursorWriteInterval     = 1000
-	finalCursorWriteTimeout = 5 * time.Second
-)
+const finalCursorWriteTimeout = 5 * time.Second
 
 var dropReasons = map[error]string{
 	signal.ErrEmptyText:          "empty",
@@ -28,6 +25,7 @@ type Connector interface {
 
 type RawPublisher interface {
 	PublishRaw(ctx context.Context, raw RawSignal) error
+	AwaitPublished(ctx context.Context, source string) error
 }
 
 type CursorStore interface {
@@ -48,10 +46,11 @@ func (e *DroppedItemError) Error() string {
 }
 
 type Service struct {
-	connector Connector
-	publisher RawPublisher
-	cursors   CursorStore
-	clock     Clock
+	connector      Connector
+	publisher      RawPublisher
+	cursors        CursorStore
+	clock          Clock
+	cursorInterval int
 }
 
 type connectorRun struct {
@@ -61,8 +60,8 @@ type connectorRun struct {
 	writtenCursor string
 }
 
-func NewService(connector Connector, publisher RawPublisher, cursors CursorStore, clock Clock) *Service {
-	return &Service{connector: connector, publisher: publisher, cursors: cursors, clock: clock}
+func NewService(connector Connector, publisher RawPublisher, cursors CursorStore, clock Clock, cursorInterval int) *Service {
+	return &Service{connector: connector, publisher: publisher, cursors: cursors, clock: clock, cursorInterval: cursorInterval}
 }
 
 func (s *Service) RunConnector(ctx context.Context) error {
@@ -97,7 +96,7 @@ func (r *connectorRun) emitItem(ctx context.Context, item SourceItem) error {
 	}
 	r.published++
 	r.lastCursor = item.Cursor
-	if r.published%cursorWriteInterval == 0 {
+	if r.published%r.service.cursorInterval == 0 {
 		return r.writeCursor(ctx)
 	}
 	return nil
@@ -122,6 +121,9 @@ func (r *connectorRun) writeFinalCursor(ctx context.Context) error {
 }
 
 func (r *connectorRun) writeCursor(ctx context.Context) error {
+	if err := r.service.publisher.AwaitPublished(ctx, r.service.connector.Name()); err != nil {
+		return fmt.Errorf("awaiting published signals: %w", err)
+	}
 	if err := r.service.cursors.WriteCursor(ctx, r.service.connector.Name(), r.lastCursor); err != nil {
 		return fmt.Errorf("writing cursor: %w", err)
 	}

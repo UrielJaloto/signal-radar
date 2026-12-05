@@ -413,6 +413,22 @@ func TestLoadIngestSettings_Defaults(t *testing.T) {
 	}
 }
 
+func TestLoadIngestSettings_PublishTuning(t *testing.T) {
+	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables)))
+	if err != nil || settings.CursorInterval != 1000 || settings.Kafka.MaximumBufferedRecords != 10_000 {
+		t.Fatalf("cursor interval = %d, buffered = %d, error = %v", settings.CursorInterval, settings.Kafka.MaximumBufferedRecords, err)
+	}
+	tuned := map[string]string{"RADAR_CURSOR_WRITE_INTERVAL": "1", "RADAR_KAFKA_MAX_BUFFERED_RECORDS": "1000000"}
+	settings, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, tuned)))
+	if err != nil || settings.CursorInterval != 1 || settings.Kafka.MaximumBufferedRecords != 1_000_000 {
+		t.Fatalf("cursor interval = %d, buffered = %d, error = %v", settings.CursorInterval, settings.Kafka.MaximumBufferedRecords, err)
+	}
+	outOfRange := map[string]string{"RADAR_CURSOR_WRITE_INTERVAL": "0", "RADAR_KAFKA_MAX_BUFFERED_RECORDS": "1000001"}
+	_, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, outOfRange)))
+	requireProblem(t, err, "RADAR_CURSOR_WRITE_INTERVAL: out of range 1..1000000")
+	requireProblem(t, err, "RADAR_KAFKA_MAX_BUFFERED_RECORDS: out of range 1..1000000")
+}
+
 func TestLoadIngestSettings_UnknownSource(t *testing.T) {
 	_, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SOURCES": "bluesky,mastodon"})))
 	requireProblem(t, err, "RADAR_SOURCES: unknown source mastodon")

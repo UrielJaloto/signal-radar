@@ -20,6 +20,9 @@ const (
 	callbackPath           = "/auth/callback"
 	sslModeParameter       = "sslmode"
 	sslModeVerifyFull      = "verify-full"
+
+	defaultMaximumBufferedRecords = 10_000
+	maximumBufferedRecords        = 1_000_000
 )
 
 var (
@@ -55,10 +58,11 @@ type DatabaseSettings struct {
 }
 
 type KafkaSettings struct {
-	Brokers     []string
-	Username    string
-	Password    string
-	TopicPrefix string
+	Brokers                []string
+	Username               string
+	Password               string
+	TopicPrefix            string
+	MaximumBufferedRecords int
 }
 
 type RedisSettings struct {
@@ -122,6 +126,9 @@ func readKafkaSettings(reader *Reader) KafkaSettings {
 		Username:    reader.RequireString("RADAR_KAFKA_USERNAME"),
 		Password:    reader.ReadSecret("RADAR_KAFKA_PASSWORD"),
 		TopicPrefix: prefix,
+		MaximumBufferedRecords: reader.ReadInteger("RADAR_KAFKA_MAX_BUFFERED_RECORDS", IntegerRule{
+			Fallback: defaultMaximumBufferedRecords, Minimum: 1, Maximum: maximumBufferedRecords,
+		}),
 	}
 }
 
