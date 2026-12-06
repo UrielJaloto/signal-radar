@@ -22,7 +22,10 @@ const (
 	maximumSummaryLength = 280
 )
 
-var ErrInvalidClassification = errors.New("invalid classification")
+var (
+	ErrInvalidClassification = errors.New("invalid classification")
+	ErrInvalidSentiment      = errors.New("invalid sentiment")
+)
 
 var knownSentiments = []string{SentimentPositive, SentimentNeutral, SentimentNegative}
 
@@ -47,7 +50,7 @@ func NewClassification(input ClassificationInput) (Classification, error) {
 	if !isValid {
 		return Classification{}, wrapInvalidField("topics")
 	}
-	if !slices.Contains(knownSentiments, input.Sentiment) {
+	if ValidateSentiment(input.Sentiment) != nil {
 		return Classification{}, wrapInvalidField("sentiment")
 	}
 	summary := strings.TrimSpace(input.Summary)
@@ -107,4 +110,11 @@ func (c Classification) Summary() string {
 
 func (c Classification) Language() string {
 	return c.language
+}
+
+func ValidateSentiment(sentiment string) error {
+	if !slices.Contains(knownSentiments, sentiment) {
+		return ErrInvalidSentiment
+	}
+	return nil
 }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -58,7 +59,7 @@ func (r RuleRepository) DeleteRule(ctx context.Context, tenantID, id string, cha
 }
 
 func (r RuleRepository) FindRule(ctx context.Context, tenantID, id string) (alert.Rule, bool, error) {
-	return findInTenant(ctx, r.database, tenantID, rowQuery{statement: findRuleStatement, arguments: []any{tenantID, id}}, r.scanRule)
+	return findTenantRow(ctx, r.database, tenantID, rowQuery{statement: findRuleStatement, arguments: []any{tenantID, id}}, r.scanRule)
 }
 
 func (r RuleRepository) ListRules(ctx context.Context, tenantID string, cursor page.Cursor, limit page.Limit) ([]alert.Rule, page.Cursor, error) {
@@ -84,6 +85,6 @@ func (r RuleRepository) scanRule(row pgx.CollectableRow) (alert.Rule, page.Curso
 	}
 	snapshot.Secret, snapshot.CreatedAt, snapshot.UpdatedAt = string(plain), snapshot.CreatedAt.UTC(), snapshot.UpdatedAt.UTC()
 	rule, err := alert.RestoreRule(snapshot)
-	cursor, _ := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
-	return rule, cursor, err
+	cursor, cursorErr := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
+	return rule, cursor, errors.Join(err, cursorErr)
 }

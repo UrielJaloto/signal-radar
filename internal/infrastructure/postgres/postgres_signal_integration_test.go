@@ -110,18 +110,18 @@ func TestSignalRepository_Search_Filters(t *testing.T) {
 		query indexing.SearchQuery
 		keep  func(indexing.StoredSignal) bool
 	}{
-		"text":      {indexing.SearchQuery{Query: golang}, func(s indexing.StoredSignal) bool { return s.Fingerprint[3]%2 == 1 }},
-		"watch":     {indexing.SearchQuery{Filters: indexing.SignalFilters{WatchID: buildFixtureID(0)}}, func(s indexing.StoredSignal) bool { return s.WatchIDs[0] == buildFixtureID(0) }},
-		"source":    {indexing.SearchQuery{Filters: indexing.SignalFilters{Source: "github"}}, func(s indexing.StoredSignal) bool { return s.Source == "github" }},
-		"topic":     {indexing.SearchQuery{Filters: indexing.SignalFilters{Topic: "topic-1"}}, func(s indexing.StoredSignal) bool { return slices.Contains(s.Topics, "topic-1") }},
-		"sentiment": {indexing.SearchQuery{Filters: indexing.SignalFilters{Sentiment: "neutral"}}, func(s indexing.StoredSignal) bool { return s.Sentiment == "neutral" }},
-		"jobs":      {indexing.SearchQuery{Filters: indexing.SignalFilters{IsJobPostingOnly: true}}, func(s indexing.StoredSignal) bool { return s.IsJobPosting }},
-		"range": {indexing.SearchQuery{From: fixtureTime.Add(10 * time.Minute), To: fixtureTime.Add(20 * time.Minute)}, func(s indexing.StoredSignal) bool {
-			return !s.PublishedAt.Before(fixtureTime.Add(10*time.Minute)) && s.PublishedAt.Before(fixtureTime.Add(20*time.Minute))
+		"text":      {indexing.SearchQuery{Query: golang}, func(stored indexing.StoredSignal) bool { return stored.Fingerprint[3]%2 == 1 }},
+		"watch":     {indexing.SearchQuery{Filters: indexing.SignalFilters{WatchID: buildFixtureID(0)}}, func(stored indexing.StoredSignal) bool { return stored.WatchIDs[0] == buildFixtureID(0) }},
+		"source":    {indexing.SearchQuery{Filters: indexing.SignalFilters{Source: "github"}}, func(stored indexing.StoredSignal) bool { return stored.Source == "github" }},
+		"topic":     {indexing.SearchQuery{Filters: indexing.SignalFilters{Topic: "topic-1"}}, func(stored indexing.StoredSignal) bool { return slices.Contains(stored.Topics, "topic-1") }},
+		"sentiment": {indexing.SearchQuery{Filters: indexing.SignalFilters{Sentiment: "neutral"}}, func(stored indexing.StoredSignal) bool { return stored.Sentiment == "neutral" }},
+		"jobs":      {indexing.SearchQuery{Filters: indexing.SignalFilters{IsJobPostingOnly: true}}, func(stored indexing.StoredSignal) bool { return stored.IsJobPosting }},
+		"range": {indexing.SearchQuery{From: fixtureTime.Add(10 * time.Minute), To: fixtureTime.Add(20 * time.Minute)}, func(stored indexing.StoredSignal) bool {
+			return !stored.PublishedAt.Before(fixtureTime.Add(10*time.Minute)) && stored.PublishedAt.Before(fixtureTime.Add(20*time.Minute))
 		}},
-		"cursor": {indexing.SearchQuery{Cursor: cursor}, func(s indexing.StoredSignal) bool { return s.PublishedAt.Before(cursor.PublishedAt()) }},
-		"combined": {indexing.SearchQuery{Query: golang, Filters: indexing.SignalFilters{Source: "github", Sentiment: "positive"}}, func(s indexing.StoredSignal) bool {
-			return s.Fingerprint[3]%2 == 1 && s.Source == "github" && s.Sentiment == "positive"
+		"cursor": {indexing.SearchQuery{Cursor: cursor}, func(stored indexing.StoredSignal) bool { return stored.PublishedAt.Before(cursor.PublishedAt()) }},
+		"combined": {indexing.SearchQuery{Query: golang, Filters: indexing.SignalFilters{Source: "github", Sentiment: "positive"}}, func(stored indexing.StoredSignal) bool {
+			return stored.Fingerprint[3]%2 == 1 && stored.Source == "github" && stored.Sentiment == "positive"
 		}},
 	}
 	for name, testCase := range cases {

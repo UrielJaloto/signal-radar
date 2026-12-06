@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -80,8 +81,8 @@ func scanMember(row pgx.CollectableRow) (tenant.Member, page.Cursor, error) {
 	}
 	snapshot.UserID = readNullableText(userID)
 	member, err := tenant.RestoreMember(snapshot)
-	cursor, _ := page.NewCursor(createdAt, snapshot.Email)
-	return member, cursor, err
+	cursor, cursorErr := page.NewCursor(createdAt, snapshot.Email)
+	return member, cursor, errors.Join(err, cursorErr)
 }
 
 func buildMemberRecord(member tenant.Member, createdAt time.Time) memberRecord {

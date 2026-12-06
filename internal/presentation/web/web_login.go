@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	loginCookieName = "radar_login"
-	loginCookiePath = "/auth"
-	loginMaxAge     = 600
-	csrfHeaderName  = "X-CSRF-Token"
-	csrfFieldName   = "csrf_token"
-	maxLogoutBody   = 4096
+	loginCookieName   = "radar_login"
+	loginCookiePath   = "/auth"
+	loginLifetime     = 600
+	csrfHeaderName    = "X-CSRF-Token"
+	csrfFieldName     = "csrf_token"
+	maximumLogoutBody = 4096
 )
 
 type SignInFlow interface {
@@ -32,14 +32,14 @@ type LoginCompleter interface {
 }
 
 type LoginHandler struct {
-	flow   SignInFlow
-	logins LoginCompleter
-	ids    IDGenerator
-	maxAge time.Duration
+	flow     SignInFlow
+	logins   LoginCompleter
+	ids      IDGenerator
+	lifetime time.Duration
 }
 
-func NewLoginHandler(flow SignInFlow, logins LoginCompleter, ids IDGenerator, maxAge time.Duration) *LoginHandler {
-	return &LoginHandler{flow: flow, logins: logins, ids: ids, maxAge: maxAge}
+func NewLoginHandler(flow SignInFlow, logins LoginCompleter, ids IDGenerator, lifetime time.Duration) *LoginHandler {
+	return &LoginHandler{flow: flow, logins: logins, ids: ids, lifetime: lifetime}
 }
 
 func (h *LoginHandler) StartLogin(writer http.ResponseWriter, request *http.Request) {
@@ -48,7 +48,7 @@ func (h *LoginHandler) StartLogin(writer http.ResponseWriter, request *http.Requ
 		writeFailure(writer, err)
 		return
 	}
-	http.SetCookie(writer, buildCookie(loginCookieName, start.LoginCookie, loginCookiePath, loginMaxAge))
+	http.SetCookie(writer, buildCookie(loginCookieName, start.LoginCookie, loginCookiePath, loginLifetime))
 	http.Redirect(writer, request, start.AuthorizationURL, http.StatusFound)
 }
 
@@ -68,7 +68,7 @@ func (h *LoginHandler) FinishLogin(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	http.SetCookie(writer, buildCookie(loginCookieName, "", loginCookiePath, -1))
-	http.SetCookie(writer, buildCookie(sessionCookieName, session, "/", int(h.maxAge.Seconds())))
+	http.SetCookie(writer, buildCookie(sessionCookieName, session, "/", int(h.lifetime.Seconds())))
 	http.Redirect(writer, request, "/", http.StatusSeeOther)
 }
 
@@ -110,7 +110,7 @@ func (h *LoginHandler) resolveLogoutURL(session signin.Session) string {
 func hasCSRFToken(writer http.ResponseWriter, request *http.Request, expected string) bool {
 	token := request.Header.Get(csrfHeaderName)
 	if token == "" {
-		request.Body = http.MaxBytesReader(writer, request.Body, maxLogoutBody)
+		request.Body = http.MaxBytesReader(writer, request.Body, maximumLogoutBody)
 		token = request.PostFormValue(csrfFieldName)
 	}
 	return expected != "" && subtle.ConstantTimeCompare([]byte(token), []byte(expected)) == 1
@@ -127,6 +127,6 @@ func writeLoginFailure(writer http.ResponseWriter, err error) {
 	http.Error(writer, http.StatusText(status), status)
 }
 
-func buildCookie(name, value, path string, maxAge int) *http.Cookie {
-	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+func buildCookie(name, value, path string, lifetime int) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: lifetime, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }

@@ -55,7 +55,7 @@ func ParseCounter(exposition io.Reader, wanted counter) float64 {
 	scanner := bufio.NewScanner(exposition)
 	for scanner.Scan() {
 		line := scanner.Text()
-		name := strings.FieldsFunc(line, func(r rune) bool { return r == '{' || r == ' ' })
+		name := strings.FieldsFunc(line, func(character rune) bool { return character == '{' || character == ' ' })
 		fields := strings.Fields(line)
 		if len(name) == 0 || name[0] != wanted.metric || !strings.Contains(line, wanted.label) {
 			continue

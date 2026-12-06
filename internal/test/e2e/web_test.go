@@ -33,13 +33,13 @@ func dialLive(t *testing.T, tenant *Tenant, dialer *net.Dialer) *websocket.Conn 
 	t.Helper()
 	transport := &http.Transport{DialContext: dialer.DialContext}
 	header := http.Header{"Authorization": {"ApiKey " + tenant.Key}}
-	conn, response, err := websocket.Dial(testContext(t), liveURL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, HTTPHeader: header})
+	socket, response, err := websocket.Dial(testContext(t), liveURL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, HTTPHeader: header})
 	if err != nil {
 		t.Fatalf("live dial: %v %v", err, response)
 	}
-	conn.SetReadLimit(1 << 20)
-	t.Cleanup(func() { _ = conn.CloseNow() })
-	return conn
+	socket.SetReadLimit(1 << 20)
+	t.Cleanup(func() { _ = socket.CloseNow() })
+	return socket
 }
 
 func smallReceiveBuffer() *net.Dialer {
@@ -52,8 +52,8 @@ func smallReceiveBuffer() *net.Dialer {
 	}}
 }
 
-func readLiveText(ctx context.Context, conn *websocket.Conn) (string, error) {
-	_, payload, err := conn.Read(ctx)
+func readLiveText(ctx context.Context, socket *websocket.Conn) (string, error) {
+	_, payload, err := socket.Read(ctx)
 	if err != nil {
 		return "", err
 	}

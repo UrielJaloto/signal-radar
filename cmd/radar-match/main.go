@@ -55,7 +55,7 @@ func main() {
 	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
 	exitOnError(err, exitFailure)
 	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, TLS: clientTLS,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
 	})
 	exitOnError(err, exitFailure)
 	cache, err := redis.NewConnection(redis.ConnectionSettings{
@@ -71,7 +71,7 @@ func main() {
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
 		Resources: append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
 		Components: append(buildConsumers(settings, clientTLS, matcher, recorder, logger),
-			schedule.NewTickerJob(schedule.TickerSettings{Name: "publish-spikes", Interval: spikeInterval, Work: publishWith(spikes), Clock: systemClock, Logger: logger}),
+			schedule.NewTickerJob(schedule.TickerSettings{Name: "publish-spikes", Interval: spikeInterval, Work: spikes.PublishSpikes, Clock: systemClock, Logger: logger}),
 			buildTrendServer(settings, spikes, logger),
 			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
 		),
@@ -84,7 +84,7 @@ func main() {
 func buildConsumers(settings config.MatchSettings, clientTLS *tls.Config, matcher *matching.Service, recorder metrics.ConsumerRecorder, logger *slog.Logger) []lifecycle.Component {
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
-	watches := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Watches}, consumer.WatchChangeDecoder{}.FollowWatches(matcher, recorder))
+	watches := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Watches}, consumer.FollowWatches(matcher, recorder))
 	reader := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: watches},
 		consumer.NewMatchHandler(matcher, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
 	return []lifecycle.Component{schedule.NewTask("watches", watches.Run), schedule.NewTask("consumer", reader.Run)}
@@ -96,28 +96,18 @@ func buildTrendServer(settings config.MatchSettings, spikes *trending.Service, l
 	server := grpcapi.NewServer(serverTLS, logger, tracing.BuildGRPCServerOption())
 	trendv1.RegisterTrendServiceServer(server, grpcapi.NewTrendServer(spikes))
 	runner := httpserver.NewGRPCRunner(clock.NewClock(), settings.Common.ShutdownTimeout)
-	return schedule.NewTask("grpc", func(ctx context.Context) error { return runner.ListenAndRun(ctx, server, settings.GRPCAddress) })
+	return httpserver.NewGRPCComponent(httpserver.GRPCComponentSettings{Name: "grpc", Runner: runner, Server: server, Address: settings.GRPCAddress})
 }
 
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
-	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
-	for _, resource := range resources {
-		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
-	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
-	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
-	return schedule.NewTask("probe", func(ctx context.Context) error {
-		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	handler := probe.NewHandler(probe.ProbeDependencies{
+		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
-}
-
-func publishWith(spikes *trending.Service) func(context.Context) error {
-	return func(ctx context.Context) error {
-		_, err := spikes.PublishSpikes(ctx)
-		return err
-	}
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return httpserver.NewHTTPComponent(httpserver.HTTPComponentSettings{Name: "probe", Server: server, TLS: probeTLS, ShutdownTimeout: common.ShutdownTimeout})
 }
 
 func exitOnError(err error, code int) {

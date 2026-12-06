@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
 	"time"
+
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/mtls"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -21,6 +24,29 @@ const roundRobinConfig = `{"loadBalancingConfig":[{"round_robin":{}}]}`
 type ClientSettings struct {
 	CallTimeout time.Duration
 	Keepalive   time.Duration
+}
+
+type nowReader interface {
+	Now() time.Time
+}
+
+type MutualDialSettings struct {
+	Target   string
+	TLSFiles mtls.TLSFiles
+	Client   ClientSettings
+	Clock    nowReader
+}
+
+func DialMutual(settings MutualDialSettings, options ...grpc.DialOption) (*grpc.ClientConn, error) {
+	serverName, _, err := net.SplitHostPort(settings.Target)
+	if err != nil {
+		return nil, fmt.Errorf("reading server name of %s: %w", settings.Target, err)
+	}
+	clientTLS, err := mtls.BuildMutualClientConfig(settings.TLSFiles, serverName, settings.Clock)
+	if err != nil {
+		return nil, err
+	}
+	return Dial(settings.Target, clientTLS, settings.Client, options...)
 }
 
 func Dial(target string, tlsConfig *tls.Config, settings ClientSettings, options ...grpc.DialOption) (*grpc.ClientConn, error) {
@@ -69,7 +95,7 @@ func decodeTimestamp(value *timestamppb.Timestamp) time.Time {
 	return value.AsTime()
 }
 
-func swapKeysAndValues[K comparable, V comparable](mapping map[K]V) map[V]K {
+func invertMapping[K comparable, V comparable](mapping map[K]V) map[V]K {
 	inverted := make(map[V]K, len(mapping))
 	for key, value := range mapping {
 		inverted[value] = key

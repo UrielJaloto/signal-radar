@@ -24,10 +24,10 @@ func (f *fakeApplier) ApplyRuleChanges(changes []alerting.RuleChange) int {
 	return len(changes)
 }
 
-func TestWatchChangeDecoder_FollowWatches_SkipsUndecodable(t *testing.T) {
+func TestFollowWatches_SkipsUndecodable(t *testing.T) {
 	applier, skips := &fakeApplier{}, &fakeSkips{}
 	value := `{"version":1,"name":"Go","query":"golang","sources":["bluesky"],"is_enabled":true}`
-	WatchChangeDecoder{}.FollowWatches(applier, skips)(context.Background(), []Record{
+	FollowWatches(applier, skips)(context.Background(), []Record{
 		{Topic: "catalog.watches", Key: []byte("t-1:w-1"), Value: []byte(value)}, {Topic: "catalog.watches", Key: []byte("t-1:w-2"), Value: []byte("x")},
 	})
 	if len(applier.watches) != 1 || applier.watches[0].WatchID != "w-1" || len(skips.reasons) != 1 {

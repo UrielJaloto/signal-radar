@@ -65,13 +65,13 @@ func main() {
 	publisher := kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics, systemClock, recorder)
 	connectors := buildConnectors(settings.Sources, cache, recorder, logger)
 	resources := []lifecycle.Resource{connection, cache}
-	components := []lifecycle.Component{buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources)}
-	for _, name := range settings.Sources.Sources {
-		service := ingestion.NewService(connectors[name], publisher, redis.NewCursorStore(cache), systemClock, settings.CursorInterval)
-		components = append(components, schedule.NewRestartingJob(schedule.RestartSettings{
-			Name: "source:" + name, Work: service.RunConnector, Backoff: backoff, Clock: systemClock, Logger: logger,
-		}))
-	}
+	services := ingestion.NewServices(connectors, settings.Sources.Sources, ingestion.ServiceDependencies{
+		Publisher: publisher, Cursors: redis.NewCursorStore(cache), Clock: systemClock, CursorInterval: settings.CursorInterval,
+	})
+	components := append(
+		schedule.NewRestartingJobs(services, schedule.RestartGroupSettings{Prefix: "source:", Backoff: backoff, Clock: systemClock, Logger: logger}),
+		buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
+	)
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
 		Resources:  append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
 		Components: components, ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
@@ -97,15 +97,12 @@ func buildConnectors(settings config.SourceSettings, cache *redis.Connection, re
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
-	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
-	for _, resource := range resources {
-		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
-	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
-	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
-	return schedule.NewTask("probe", func(ctx context.Context) error {
-		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	handler := probe.NewHandler(probe.ProbeDependencies{
+		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return httpserver.NewHTTPComponent(httpserver.HTTPComponentSettings{Name: "probe", Server: server, TLS: probeTLS, ShutdownTimeout: common.ShutdownTimeout})
 }
 
 func exitOnError(err error, code int) {

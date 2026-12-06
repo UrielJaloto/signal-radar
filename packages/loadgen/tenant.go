@@ -139,6 +139,13 @@ func (t *Tenant) search(client *http.Client, endpoints Endpoints, term, cursor s
 	return page, readJSON(response, err, http.StatusOK, &page)
 }
 
+func (p signalPage) appendURLs(urls []string) []string {
+	for _, item := range p.Items {
+		urls = append(urls, item.URL)
+	}
+	return urls
+}
+
 func (t *Tenant) termURLs(client *http.Client, endpoints Endpoints, term string) ([]string, error) {
 	var urls []string
 	for cursor, isFirst := "", true; isFirst || cursor != ""; isFirst = false {
@@ -146,9 +153,7 @@ func (t *Tenant) termURLs(client *http.Client, endpoints Endpoints, term string)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range page.Items {
-			urls = append(urls, item.URL)
-		}
+		urls = page.appendURLs(urls)
 		cursor = page.NextCursor
 	}
 	return urls, nil

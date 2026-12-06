@@ -63,11 +63,30 @@ type connectorRun struct {
 	pending       []pendingCheckpoint
 }
 
+type ServiceDependencies struct {
+	Publisher      RawPublisher
+	Cursors        CursorStore
+	Clock          Clock
+	CursorInterval int
+}
+
+func NewServices(available map[string]Connector, enabled []string, dependencies ServiceDependencies) []*Service {
+	services := make([]*Service, 0, len(enabled))
+	for _, name := range enabled {
+		services = append(services, NewService(available[name], dependencies.Publisher, dependencies.Cursors, dependencies.Clock, dependencies.CursorInterval))
+	}
+	return services
+}
+
 func NewService(connector Connector, publisher RawPublisher, cursors CursorStore, clock Clock, cursorInterval int) *Service {
 	return &Service{connector: connector, publisher: publisher, cursors: cursors, clock: clock, cursorInterval: cursorInterval}
 }
 
-func (s *Service) RunConnector(ctx context.Context) error {
+func (s *Service) Name() string {
+	return s.connector.Name()
+}
+
+func (s *Service) Run(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -90,7 +109,7 @@ func (r *connectorRun) emitBatch(ctx context.Context, items []SourceItem) error 
 	if len(items) == 0 {
 		return nil
 	}
-	outcome := r.service.publishInParallel(ctx, items)
+	outcome := r.service.publishChunks(ctx, items)
 	if outcome.err != nil {
 		return outcome.err
 	}
@@ -111,6 +130,9 @@ func (r *connectorRun) emitBatch(ctx context.Context, items []SourceItem) error 
 }
 
 func findDropReason(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
 	for cause, reason := range dropReasons {
 		if errors.Is(err, cause) {
 			return reason, true

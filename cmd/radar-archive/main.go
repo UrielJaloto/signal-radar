@@ -51,7 +51,7 @@ func main() {
 	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
 	exitOnError(err, exitFailure)
 	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, TLS: clientTLS,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
 	})
 	exitOnError(err, exitFailure)
 	store, err := objectstore.NewStore(objectstore.StoreSettings{EndpointURL: settings.ObjectStore.URL, Bucket: settings.ObjectStore.Bucket, Region: settings.ObjectStore.Region, TLS: clientTLS})
@@ -87,15 +87,12 @@ func buildConsumer(settings config.ArchiveSettings, clientTLS *tls.Config, servi
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
-	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
-	for _, resource := range resources {
-		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
-	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
-	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
-	return schedule.NewTask("probe", func(ctx context.Context) error {
-		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	handler := probe.NewHandler(probe.ProbeDependencies{
+		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return httpserver.NewHTTPComponent(httpserver.HTTPComponentSettings{Name: "probe", Server: server, TLS: probeTLS, ShutdownTimeout: common.ShutdownTimeout})
 }
 
 func exitOnError(err error, code int) {

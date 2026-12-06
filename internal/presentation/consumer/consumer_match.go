@@ -2,7 +2,6 @@ package consumer
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 
@@ -24,8 +23,6 @@ type MatchHandler struct {
 	skips   SkipRecorder
 }
 
-type WatchChangeDecoder struct{}
-
 func NewMatchHandler(matcher SignalMatcher, skips SkipRecorder) *MatchHandler {
 	return &MatchHandler{matcher: matcher, skips: skips}
 }
@@ -37,11 +34,6 @@ func (h *MatchHandler) HandleBatch(ctx context.Context, records []Record) (Batch
 	}
 	_, err := h.matcher.MatchBatch(ctx, signals)
 	return settleWhole(records, err)
-}
-
-func (WatchChangeDecoder) DecodeWatchChanges(records []Record) ([]matching.WatchChange, error) {
-	changes, failures := decodeEach(records, decodeWatchChange)
-	return changes, errors.Join(failures...)
 }
 
 func decodeRawSignal(record Record) (matching.RawSignal, error) {

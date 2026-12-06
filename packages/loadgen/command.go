@@ -18,7 +18,7 @@ type runFlags struct {
 	key          string
 }
 
-func parseRunFlags(args []string) (runFlags, error) {
+func parseRunFlags(arguments []string) (runFlags, error) {
 	parsed := runFlags{}
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	flags.IntVar(&parsed.settings.Signals, "signals", 100_000, "posts to emit")
@@ -39,7 +39,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	flags.StringVar(&parsed.certificate, "cert", "../../env/secrets/tls/loadgen/tls.crt", "TLS certificate of the webhook receiver")
 	flags.StringVar(&parsed.key, "key", "../../env/secrets/tls/loadgen/tls.key", "TLS key of the webhook receiver")
 	parsed.settings.Progress = os.Stderr
-	err := flags.Parse(args)
+	err := flags.Parse(arguments)
 	if err == nil {
 		parsed.settings.StageMetrics, err = ParseStageEndpoints(parsed.stageMetrics)
 	}
@@ -48,8 +48,8 @@ func parseRunFlags(args []string) (runFlags, error) {
 	return parsed, err
 }
 
-func runCommand(ctx context.Context, args []string, output io.Writer) error {
-	parsed, err := parseRunFlags(args)
+func runCommand(ctx context.Context, arguments []string, output io.Writer) error {
+	parsed, err := parseRunFlags(arguments)
 	if err != nil {
 		return err
 	}

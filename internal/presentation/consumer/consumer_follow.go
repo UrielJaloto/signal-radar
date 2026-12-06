@@ -15,7 +15,7 @@ type RuleApplier interface {
 	ApplyRuleChanges(changes []alerting.RuleChange) int
 }
 
-func (WatchChangeDecoder) FollowWatches(applier WatchApplier, skips SkipRecorder) func(context.Context, []Record) {
+func FollowWatches(applier WatchApplier, skips SkipRecorder) func(context.Context, []Record) {
 	return func(_ context.Context, records []Record) {
 		applier.ApplyWatchChanges(decodeCounting(records, skips, decodeWatchChange))
 	}

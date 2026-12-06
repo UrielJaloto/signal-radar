@@ -93,12 +93,12 @@ func buildLiveEvent(record Record) (live.Event, error) {
 		return live.Event{}, err
 	}
 	classification := enriched.Classification
-	payload, _ := json.Marshal(publicSignal{
+	payload, err := json.Marshal(publicSignal{
 		ID: enriched.Signal.Fingerprint, WatchIDs: enriched.WatchIDs, Source: enriched.Signal.Source, URL: enriched.Signal.URL,
 		Text: enriched.Signal.Text, Language: enriched.Signal.Language, Sentiment: classification.Sentiment, Topics: classification.Topics,
 		IsJobPosting: classification.IsJobPosting, Summary: classification.Summary, PublishedAt: enriched.Signal.PublishedAt,
 	})
-	return live.Event{TenantID: enriched.TenantID, WatchIDs: enriched.WatchIDs, Payload: payload}, nil
+	return live.Event{TenantID: enriched.TenantID, WatchIDs: enriched.WatchIDs, Payload: payload}, err
 }
 
 func newRecentKeys(capacity int) *recentKeys {

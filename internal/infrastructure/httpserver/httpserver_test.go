@@ -238,3 +238,44 @@ func TestGRPCRunner_ListenAndRun_Cases(t *testing.T) {
 		t.Fatal("invalid address accepted")
 	}
 }
+
+func TestHTTPComponent_RunsTheServerUnderItsName(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	component := NewHTTPComponent(HTTPComponentSettings{
+		Name: "probe", Server: NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), BuildDefaultHTTPServerSettings()),
+		TLS: &tls.Config{}, ShutdownTimeout: shutdownTimeout,
+	})
+	var operation *net.OpError
+	if err := component.Run(context.Background()); component.Name() != "probe" || !errors.As(err, &operation) || operation.Op != "listen" {
+		t.Fatalf("name = %q, error = %v", component.Name(), err)
+	}
+}
+
+func TestHTTPComponent_WithoutTLSServesPlainHTTP(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	component := NewHTTPComponent(HTTPComponentSettings{Name: "http", Server: NewHTTPServer(listener.Addr().String(), http.NotFoundHandler(), BuildDefaultHTTPServerSettings()), ShutdownTimeout: shutdownTimeout})
+	var operation *net.OpError
+	if err := component.Run(context.Background()); !errors.As(err, &operation) || operation.Op != "listen" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestGRPCComponent_ListensOnItsAddress(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	component := NewGRPCComponent(GRPCComponentSettings{Name: "grpc", Runner: NewGRPCRunner(clock.NewClock(), shutdownTimeout), Address: listener.Addr().String()})
+	if err := component.Run(context.Background()); component.Name() != "grpc" || err == nil {
+		t.Fatalf("name = %q, error = %v", component.Name(), err)
+	}
+}

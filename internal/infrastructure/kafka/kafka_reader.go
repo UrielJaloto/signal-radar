@@ -134,7 +134,11 @@ func decodeDeadLetter(record *kgo.Record) (deadletter.DeadLetter, error) {
 		case errorHeader:
 			letter.Reason = string(header.Value)
 		case attemptsHeader:
-			letter.Attempts, _ = strconv.Atoi(string(header.Value))
+			attempts, err := strconv.Atoi(string(header.Value))
+			if err != nil {
+				return deadletter.DeadLetter{}, fmt.Errorf("reading attempts header: %w", err)
+			}
+			letter.Attempts = attempts
 		}
 	}
 	return letter, nil

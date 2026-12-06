@@ -27,20 +27,20 @@ func main() {
 	os.Exit(dispatch(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func dispatch(ctx context.Context, args []string, output, errorOutput io.Writer) int {
-	if len(args) == 0 {
+func dispatch(ctx context.Context, arguments []string, output, errorOutput io.Writer) int {
+	if len(arguments) == 0 {
 		fmt.Fprintln(errorOutput, usage)
 		return exitUsage
 	}
 	commands := map[string]func(context.Context, []string, io.Writer) error{
 		"run": runCommand, "serve-jetstream": serveJetstream, "serve-classifier": serveClassifier, "seed-signals": seedCommand,
 	}
-	command, isKnown := commands[args[0]]
+	command, isKnown := commands[arguments[0]]
 	if !isKnown {
 		fmt.Fprintln(errorOutput, usage)
 		return exitUsage
 	}
-	if err := command(ctx, args[1:], output); err != nil {
+	if err := command(ctx, arguments[1:], output); err != nil {
 		fmt.Fprintln(errorOutput, err)
 		return exitFailure
 	}
@@ -71,13 +71,13 @@ func serveTLS(ctx context.Context, address string, handler http.Handler, files [
 	return nil
 }
 
-func serveJetstream(ctx context.Context, args []string, _ io.Writer) error {
+func serveJetstream(ctx context.Context, arguments []string, _ io.Writer) error {
 	flags := flag.NewFlagSet("serve-jetstream", flag.ContinueOnError)
 	address := flags.String("addr", ":8443", "listen address")
 	certificate := flags.String("cert", "", "TLS certificate file")
 	key := flags.String("key", "", "TLS key file")
 	profiling := flags.Bool("profiling", false, "serve net/http/pprof under /debug/pprof/")
-	if err := flags.Parse(args); err != nil {
+	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	handler := NewJetstreamServer().Routes()
@@ -96,11 +96,11 @@ func withProfiling(handler http.Handler) http.Handler {
 	return serveMux
 }
 
-func serveClassifier(ctx context.Context, args []string, _ io.Writer) error {
+func serveClassifier(ctx context.Context, arguments []string, _ io.Writer) error {
 	flags := flag.NewFlagSet("serve-classifier", flag.ContinueOnError)
 	address := flags.String("addr", ":8081", "listen address")
 	delay := flags.Duration("delay", 40*time.Millisecond, "fixed answer delay")
-	if err := flags.Parse(args); err != nil {
+	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	server := &http.Server{Addr: *address, Handler: NewClassifierServer(*delay, time.Sleep), ReadHeaderTimeout: 5 * time.Second}
@@ -114,14 +114,14 @@ func serveClassifier(ctx context.Context, args []string, _ io.Writer) error {
 	return nil
 }
 
-func seedCommand(ctx context.Context, args []string, output io.Writer) error {
+func seedCommand(ctx context.Context, arguments []string, output io.Writer) error {
 	flags := flag.NewFlagSet("seed-signals", flag.ContinueOnError)
 	settings := SeedSettings{}
 	flags.StringVar(&settings.DatabaseURL, "database", os.Getenv("RADAR_LOAD_DATABASE_URL"), "provisioning role connection URL")
 	flags.StringVar(&settings.TenantID, "tenant", "", "tenant that owns the rows")
 	flags.StringVar(&settings.WatchID, "watch", "", "watch the rows matched")
 	flags.IntVar(&settings.Rows, "rows", 10_000_000, "rows to insert")
-	if err := flags.Parse(args); err != nil {
+	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	inserted, err := Seed(ctx, settings)

@@ -58,7 +58,7 @@ func main() {
 	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
 	exitOnError(err, exitFailure)
 	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, TLS: clientTLS,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
 	})
 	exitOnError(err, exitFailure)
 	database, err := postgres.NewDatabase(postgres.DatabaseSettings{
@@ -75,11 +75,11 @@ func main() {
 		Deliveries: deliveries, Sender: metrics.NewCountingWebhookSender(sender, metrics.NewDeliveryRecorder(registry)),
 		Failures: kafka.NewRuleFailurePublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics, systemClock),
 		Rules:    state.NewRuleStore(), Stamper: identifier.NewStamper(systemClock, crand.Reader),
-	}, alerting.AlertingSettings{MaximumAttempts: settings.Webhook.MaximumAttempts, WebhookTimeout: settings.Webhook.Timeout})
+	}, alerting.AlertingSettings{MaximumAttempts: settings.Webhook.MaximumAttempts, WebhookTimeout: settings.Webhook.Timeout, DeliveryLimit: settings.Delivery.Workers})
 	resources := []lifecycle.Resource{connection, database}
 	components := append(buildConsumers(settings, clientTLS, service, consumer.NewRuleChangeDecoder(transport), logger, metrics.NewConsumerRecorder(registry)),
-		schedule.NewTickerJob(schedule.TickerSettings{Name: "deliver-due", Interval: settings.Delivery.Interval, Work: deliverWith(service, settings.Delivery.Workers), Clock: systemClock, Logger: logger}),
-		schedule.NewTickerJob(schedule.TickerSettings{Name: "report-failing-rules", Interval: settings.Delivery.RuleFailureInterval, Work: reportWith(service), Clock: systemClock, Logger: logger}),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "deliver-due", Interval: settings.Delivery.Interval, Work: service.DeliverDue, Clock: systemClock, Logger: logger}),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "report-failing-rules", Interval: settings.Delivery.RuleFailureInterval, Work: service.ReportFailingRules, Clock: systemClock, Logger: logger}),
 		buildDeliveryServer(settings, deliverylog.NewService(deliveries, postgres.NewTransactionRunner(database)), logger),
 		buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
 	)
@@ -109,35 +109,18 @@ func buildDeliveryServer(settings config.AlertSettings, deliveries *deliverylog.
 	server := grpcapi.NewServer(serverTLS, logger, tracing.BuildGRPCServerOption())
 	deliveryv1.RegisterDeliveryServiceServer(server, grpcapi.NewDeliveryServer(deliveries))
 	runner := httpserver.NewGRPCRunner(clock.NewClock(), settings.Common.ShutdownTimeout)
-	return schedule.NewTask("grpc", func(ctx context.Context) error { return runner.ListenAndRun(ctx, server, settings.GRPCAddress) })
+	return httpserver.NewGRPCComponent(httpserver.GRPCComponentSettings{Name: "grpc", Runner: runner, Server: server, Address: settings.GRPCAddress})
 }
 
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
-	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
-	for _, resource := range resources {
-		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
-	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
-	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
-	return schedule.NewTask("probe", func(ctx context.Context) error {
-		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	handler := probe.NewHandler(probe.ProbeDependencies{
+		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
-}
-
-func deliverWith(service *alerting.Service, workers int) func(context.Context) error {
-	return func(ctx context.Context) error {
-		_, err := service.DeliverDue(ctx, workers)
-		return err
-	}
-}
-
-func reportWith(service *alerting.Service) func(context.Context) error {
-	return func(ctx context.Context) error {
-		_, err := service.ReportFailingRules(ctx)
-		return err
-	}
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return httpserver.NewHTTPComponent(httpserver.HTTPComponentSettings{Name: "probe", Server: server, TLS: probeTLS, ShutdownTimeout: common.ShutdownTimeout})
 }
 
 func exitOnError(err error, code int) {

@@ -72,13 +72,11 @@ func ExtractWords(text string) []string {
 	words := []string{}
 	start := -1
 	for position, character := range folded {
-		if isWordCharacter(character) || (start >= 0 && isWordSymbol(character)) {
-			if start < 0 {
-				start = position
-			}
-			continue
-		}
-		if start >= 0 {
+		isInsideWord := isWordCharacter(character) || (start >= 0 && isWordSymbol(character))
+		switch {
+		case isInsideWord && start < 0:
+			start = position
+		case !isInsideWord && start >= 0:
 			words = append(words, folded[start:position])
 			start = -1
 		}

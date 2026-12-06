@@ -76,7 +76,7 @@ type liveSession struct {
 
 type liveStream struct {
 	handler      *LiveHandler
-	conn         *websocket.Conn
+	socket       *websocket.Conn
 	subscription live.Subscription
 	session      liveSession
 	pings        <-chan time.Time
@@ -102,12 +102,12 @@ func (h *LiveHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	defer h.dependencies.Subscriber.Unsubscribe(subscription)
-	conn, err := h.acceptSocket(writer, request)
+	socket, err := h.acceptSocket(writer, request)
 	if err != nil {
 		return
 	}
-	defer conn.CloseNow()
-	h.streamEvents(conn.CloseRead(request.Context()), conn, subscription, session)
+	defer socket.CloseNow()
+	h.streamEvents(socket.CloseRead(request.Context()), socket, subscription, session)
 }
 
 func (h *LiveHandler) admitRequest(writer http.ResponseWriter, request *http.Request) (liveSession, actor.Actor, bool) {
@@ -150,22 +150,22 @@ func (h *LiveHandler) acceptSocket(writer http.ResponseWriter, request *http.Req
 }
 
 func (h *LiveHandler) refuseSocket(writer http.ResponseWriter, request *http.Request) {
-	conn, err := h.acceptSocket(writer, request)
+	socket, err := h.acceptSocket(writer, request)
 	if err != nil {
 		return
 	}
-	_ = conn.Close(websocket.StatusTryAgainLater, "too many live connections")
+	_ = socket.Close(websocket.StatusTryAgainLater, "too many live connections")
 }
 
-func (h *LiveHandler) streamEvents(ctx context.Context, conn *websocket.Conn, subscription live.Subscription, session liveSession) {
+func (h *LiveHandler) streamEvents(ctx context.Context, socket *websocket.Conn, subscription live.Subscription, session liveSession) {
 	pings, stopPings := h.dependencies.Tickers.NewTicker(h.dependencies.Settings.PingInterval)
 	defer stopPings()
 	checks, stopChecks := h.dependencies.Tickers.NewTicker(h.dependencies.Settings.ReauthorizeInterval)
 	defer stopChecks()
-	current := &liveStream{handler: h, conn: conn, subscription: subscription, session: session, pings: pings, checks: checks}
+	current := &liveStream{handler: h, socket: socket, subscription: subscription, session: session, pings: pings, checks: checks}
 	for {
 		if status, reason, isEnded := findEnding(subscription); isEnded {
-			_ = conn.Close(status, reason)
+			_ = socket.Close(status, reason)
 			return
 		}
 		if err := current.forwardNext(ctx); err != nil {
@@ -181,9 +181,9 @@ func (s *liveStream) forwardNext(ctx context.Context) error {
 	case <-s.subscription.Done():
 		return nil
 	case payload := <-s.subscription.Events():
-		return s.sendFrame(ctx, func(bounded context.Context) error { return s.conn.Write(bounded, websocket.MessageText, payload) })
+		return s.sendFrame(ctx, func(bounded context.Context) error { return s.socket.Write(bounded, websocket.MessageText, payload) })
 	case <-s.pings:
-		return s.sendFrame(ctx, s.conn.Ping)
+		return s.sendFrame(ctx, s.socket.Ping)
 	case <-s.checks:
 		return s.reauthorizeCredential(ctx)
 	}
@@ -199,7 +199,7 @@ func (s *liveStream) reauthorizeCredential(ctx context.Context) error {
 	if s.handler.isStillAuthorized(ctx, s.session) {
 		return nil
 	}
-	_ = s.conn.Close(websocket.StatusPolicyViolation, "unauthorized")
+	_ = s.socket.Close(websocket.StatusPolicyViolation, "unauthorized")
 	return errUnauthorized
 }
 

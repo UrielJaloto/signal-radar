@@ -73,16 +73,8 @@ func (r *frameReader) collectBatch() ([]*bytes.Buffer, bool) {
 		return nil, false
 	}
 	batch := []*bytes.Buffer{first}
-	for len(batch) < maximumFrameBatch {
-		select {
-		case frame, isOpen := <-r.frames:
-			if !isOpen {
-				return batch, false
-			}
-			batch = append(batch, frame)
-		default:
-			return batch, true
-		}
+	for len(batch) < maximumFrameBatch && len(r.frames) > 0 {
+		batch = append(batch, <-r.frames)
 	}
 	return batch, true
 }

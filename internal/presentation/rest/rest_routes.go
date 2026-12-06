@@ -1,6 +1,9 @@
 package rest
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+)
 
 type HandlerSet struct {
 	Watches *WatchHandler
@@ -18,13 +21,12 @@ type resourceRoute struct {
 
 func (r *router) registerResources() {
 	handlers := r.dependencies.Handlers
-	for _, routes := range [][]resourceRoute{
+	routes := slices.Concat(
 		listWatchRoutes(handlers.Watches), listSignalRoutes(handlers.Signals), listRuleRoutes(handlers.Rules),
 		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members),
-	} {
-		for _, route := range routes {
-			r.handleResource(route.pattern, route.handler)
-		}
+	)
+	for _, route := range routes {
+		r.handleResource(route.pattern, route.handler)
 	}
 }
 

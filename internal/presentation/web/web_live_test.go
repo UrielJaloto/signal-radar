@@ -162,21 +162,21 @@ func (f *fakeTickers) NewTicker(duration time.Duration) (<-chan time.Time, func(
 }
 
 type liveRig struct {
-	server  *httptest.Server
-	hub     *fakeHub
-	auth    *fakeLiveAuth
-	tickers *fakeTickers
+	server     *httptest.Server
+	hub        *fakeHub
+	authorizer *fakeLiveAuth
+	tickers    *fakeTickers
 }
 
 func newLiveRig(t *testing.T, writeTimeout time.Duration) *liveRig {
 	t.Helper()
 	rig := &liveRig{
-		hub:     &fakeHub{limit: 10},
-		auth:    &fakeLiveAuth{principal: authentication.Principal{TenantID: "t-1", UserID: "u-1", Role: "viewer"}},
-		tickers: &fakeTickers{pings: make(chan time.Time), checks: make(chan time.Time)},
+		hub:        &fakeHub{limit: 10},
+		authorizer: &fakeLiveAuth{principal: authentication.Principal{TenantID: "t-1", UserID: "u-1", Role: "viewer"}},
+		tickers:    &fakeTickers{pings: make(chan time.Time), checks: make(chan time.Time)},
 	}
 	handler := NewLiveHandler(LiveDependencies{
-		Authenticator: rig.auth, Subscriber: rig.hub, Tickers: rig.tickers, IDs: fixedIDs{},
+		Authenticator: rig.authorizer, Subscriber: rig.hub, Tickers: rig.tickers, IDs: fixedIDs{},
 		Settings: LiveSettings{PublicHost: "radar.example.com", ReauthorizeInterval: reauthorizeInterval, PingInterval: pingInterval, WriteTimeout: 10 * time.Second},
 	})
 	rig.server = httptest.NewUnstartedServer(handler)
@@ -191,22 +191,22 @@ func (r *liveRig) dial(t *testing.T, header http.Header, client *http.Client) (*
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	address := "ws" + strings.TrimPrefix(r.server.URL, "http") + "/v1/live?watch_id=w-1"
-	conn, response, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: header, HTTPClient: client})
-	if conn != nil {
-		t.Cleanup(func() { conn.CloseNow() })
+	socket, response, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: header, HTTPClient: client})
+	if socket != nil {
+		t.Cleanup(func() { socket.CloseNow() })
 	}
-	return conn, response, err
+	return socket, response, err
 }
 
 func (r *liveRig) connect(t *testing.T, header http.Header) *websocket.Conn {
 	t.Helper()
 	before := r.hub.count()
-	conn, _, err := r.dial(t, header, nil)
+	socket, _, err := r.dial(t, header, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	waitFor(t, func() bool { return r.hub.count() == before+1 })
-	return conn
+	return socket
 }
 
 func sessionHeader() http.Header {
@@ -225,18 +225,18 @@ func waitFor(t *testing.T, condition func() bool) {
 	}
 }
 
-func readMessage(t *testing.T, conn *websocket.Conn) (string, error) {
+func readMessage(t *testing.T, socket *websocket.Conn) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_, payload, err := conn.Read(ctx)
+	_, payload, err := socket.Read(ctx)
 	return string(payload), err
 }
 
-func expectClose(t *testing.T, conn *websocket.Conn, code websocket.StatusCode, reason string) {
+func expectClose(t *testing.T, socket *websocket.Conn, code websocket.StatusCode, reason string) {
 	t.Helper()
 	for {
-		_, err := readMessage(t, conn)
+		_, err := readMessage(t, socket)
 		if err == nil {
 			continue
 		}
@@ -250,15 +250,15 @@ func expectClose(t *testing.T, conn *websocket.Conn, code websocket.StatusCode, 
 
 func TestLiveHandler_ServeHTTP_ReceivesTenantEvents(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	conn := rig.connect(t, sessionHeader())
+	socket := rig.connect(t, sessionHeader())
 	rig.hub.broadcast(`{"id":"s-1"}`)
-	if payload, err := readMessage(t, conn); err != nil || payload != `{"id":"s-1"}` {
+	if payload, err := readMessage(t, socket); err != nil || payload != `{"id":"s-1"}` {
 		t.Fatalf("payload %q, err %v", payload, err)
 	}
 	if len(rig.hub.watchIDs) != 1 || rig.hub.watchIDs[0] != "w-1" {
 		t.Fatalf("watch ids = %v", rig.hub.watchIDs)
 	}
-	_ = conn.Close(websocket.StatusNormalClosure, "bye")
+	_ = socket.Close(websocket.StatusNormalClosure, "bye")
 	waitFor(t, func() bool { return rig.hub.count() == 0 })
 }
 
@@ -291,11 +291,11 @@ func TestLiveHandler_ServeHTTP_SlowClientDisconnected(t *testing.T) {
 	rig := newLiveRig(t, 0)
 	healthy := rig.connect(t, sessionHeader())
 	smallBuffer := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-		conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		socket, err := (&net.Dialer{}).DialContext(ctx, network, address)
 		if err == nil {
-			_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+			_ = socket.(*net.TCPConn).SetReadBuffer(4096)
 		}
-		return conn, err
+		return socket, err
 	}}}
 	slow, _, err := rig.dial(t, sessionHeader(), smallBuffer)
 	if err != nil {
@@ -319,19 +319,19 @@ func TestLiveHandler_ServeHTTP_Unauthenticated(t *testing.T) {
 	if _, response, err := rig.dial(t, nil, nil); err == nil || response.StatusCode != http.StatusUnauthorized || response.Header.Get("WWW-Authenticate") == "" {
 		t.Fatalf("no credentials: %v %v", err, response)
 	}
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure = access.ErrInvalidCredentials })
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure = access.ErrInvalidCredentials })
 	if _, response, err := rig.dial(t, http.Header{"Authorization": {"ApiKey rk_1"}}, nil); err == nil || response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("rejected key: %v %v", err, response)
 	}
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure = outageError{} })
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure = outageError{} })
 	if _, response, err := rig.dial(t, http.Header{"Authorization": {"Bearer token"}}, nil); err == nil || response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("outage: %v %v", err, response)
 	}
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure, auth.principal.Role = nil, "emperor" })
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure, authorizer.principal.Role = nil, "emperor" })
 	if _, response, err := rig.dial(t, sessionHeader(), nil); err == nil || response.StatusCode != http.StatusForbidden {
 		t.Fatalf("invalid actor: %v %v", err, response)
 	}
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.principal.Role = "viewer" })
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.principal.Role = "viewer" })
 	rig.hub.failure = live.ErrWatchNotFound
 	if _, response, err := rig.dial(t, sessionHeader(), nil); err == nil || response.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown watch: %v %v", err, response)
@@ -340,62 +340,62 @@ func TestLiveHandler_ServeHTTP_Unauthenticated(t *testing.T) {
 
 func TestLiveHandler_ServeHTTP_MovedToOtherTenant(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	conn := rig.connect(t, sessionHeader())
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.principal.TenantID = "t-2" })
+	socket := rig.connect(t, sessionHeader())
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.principal.TenantID = "t-2" })
 	rig.tickers.checks <- time.Time{}
-	expectClose(t, conn, websocket.StatusPolicyViolation, "unauthorized")
+	expectClose(t, socket, websocket.StatusPolicyViolation, "unauthorized")
 	waitFor(t, func() bool { return rig.hub.count() == 0 })
 }
 
 func TestLiveHandler_ServeHTTP_ReauthorizeDuringOutage(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	conn := rig.connect(t, http.Header{"Authorization": {"Bearer token"}})
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure = outageError{} })
+	socket := rig.connect(t, http.Header{"Authorization": {"Bearer token"}})
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure = outageError{} })
 	rig.tickers.checks <- time.Time{}
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure = nil })
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure = nil })
 	rig.tickers.checks <- time.Time{}
 	rig.hub.broadcast("still here")
-	if payload, err := readMessage(t, conn); err != nil || payload != "still here" {
+	if payload, err := readMessage(t, socket); err != nil || payload != "still here" {
 		t.Fatalf("after outage: %q %v", payload, err)
 	}
 }
 
 func TestLiveHandler_ServeHTTP_RevokedDuringConnection(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	rig.auth.update(func(auth *fakeLiveAuth) {
-		auth.principal = authentication.Principal{TenantID: "t-1", APIKeyID: "k-1", Scopes: []string{apikey.ScopeReadSignals}}
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) {
+		authorizer.principal = authentication.Principal{TenantID: "t-1", APIKeyID: "k-1", Scopes: []string{apikey.ScopeReadSignals}}
 	})
-	conn := rig.connect(t, http.Header{"Authorization": {"ApiKey rk_1"}})
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.failure = access.ErrInvalidCredentials })
+	socket := rig.connect(t, http.Header{"Authorization": {"ApiKey rk_1"}})
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.failure = access.ErrInvalidCredentials })
 	rig.tickers.checks <- time.Time{}
-	expectClose(t, conn, websocket.StatusPolicyViolation, "unauthorized")
+	expectClose(t, socket, websocket.StatusPolicyViolation, "unauthorized")
 }
 
 func TestLiveHandler_ServeHTTP_ScopeRemoved(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	rig.auth.update(func(auth *fakeLiveAuth) {
-		auth.principal = authentication.Principal{TenantID: "t-1", APIKeyID: "k-1", Scopes: []string{apikey.ScopeReadSignals}}
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) {
+		authorizer.principal = authentication.Principal{TenantID: "t-1", APIKeyID: "k-1", Scopes: []string{apikey.ScopeReadSignals}}
 	})
-	conn := rig.connect(t, http.Header{"Authorization": {"ApiKey rk_1"}})
-	rig.auth.update(func(auth *fakeLiveAuth) { auth.principal.Scopes = []string{"watches:read"} })
+	socket := rig.connect(t, http.Header{"Authorization": {"ApiKey rk_1"}})
+	rig.authorizer.update(func(authorizer *fakeLiveAuth) { authorizer.principal.Scopes = []string{"watches:read"} })
 	rig.tickers.checks <- time.Time{}
-	expectClose(t, conn, websocket.StatusPolicyViolation, "unauthorized")
+	expectClose(t, socket, websocket.StatusPolicyViolation, "unauthorized")
 }
 
 func TestLiveHandler_ServeHTTP_SubscriptionEnded(t *testing.T) {
 	rig := newLiveRig(t, 0)
-	conn := rig.connect(t, sessionHeader())
+	socket := rig.connect(t, sessionHeader())
 	rig.hub.at(0).finish(nil)
-	expectClose(t, conn, websocket.StatusGoingAway, "subscription ended")
+	expectClose(t, socket, websocket.StatusGoingAway, "subscription ended")
 }
 
 func TestLiveHandler_ServeHTTP_OutlivesWriteTimeout(t *testing.T) {
 	rig := newLiveRig(t, 100*time.Millisecond)
-	conn := rig.connect(t, sessionHeader())
+	socket := rig.connect(t, sessionHeader())
 	messages := make(chan string, 1)
 	go func() {
 		for {
-			payload, err := readMessage(t, conn)
+			payload, err := readMessage(t, socket)
 			if err != nil {
 				close(messages)
 				return

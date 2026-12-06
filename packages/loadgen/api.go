@@ -17,9 +17,9 @@ import (
 )
 
 var (
-	loginForm = regexp.MustCompile(`<form[^>]+action="([^"]+)"`)
-	csrfMeta  = regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)">`)
-	allScopes = []string{"watches:read", "watches:write", "signals:read", "alerts:read", "alerts:write"}
+	loginForm   = regexp.MustCompile(`<form[^>]+action="([^"]+)"`)
+	csrfPattern = regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)">`)
+	allScopes   = []string{"watches:read", "watches:write", "signals:read", "alerts:read", "alerts:write"}
 )
 
 type Endpoints struct {
@@ -120,7 +120,7 @@ func signIn(browser *http.Client, endpoints Endpoints, email, password string) (
 	}
 	defer dashboard.Body.Close()
 	body, _ := io.ReadAll(dashboard.Body)
-	csrf := csrfMeta.FindSubmatch(body)
+	csrf := csrfPattern.FindSubmatch(body)
 	if csrf == nil {
 		return "", fmt.Errorf("dashboard without csrf token: status %d", dashboard.StatusCode)
 	}

@@ -174,6 +174,13 @@ func isDeveloperHost(address *url.URL) bool {
 	return slices.ContainsFunc(developerHosts, func(host string) bool { return strings.EqualFold(address.Hostname(), host) })
 }
 
+func formatHost(address *url.URL) string {
+	if address == nil {
+		return ""
+	}
+	return address.Host
+}
+
 func formatURL(address *url.URL) string {
 	if address == nil {
 		return ""

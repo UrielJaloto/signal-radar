@@ -70,7 +70,10 @@ func (c ClassificationCache) ClaimClassification(ctx context.Context, contentKey
 }
 
 func (c ClassificationCache) StoreClassification(ctx context.Context, contentKey, leaseToken string, result enrichment.ClassificationResponse) error {
-	encoded, _ := json.Marshal(buildClassificationRecord(result))
+	encoded, err := json.Marshal(buildClassificationRecord(result))
+	if err != nil {
+		return err
+	}
 	keys := []string{classificationKeyPrefix + contentKey}
 	stored, err := c.storeScript.Run(ctx, c.client, keys, leaseToken, encoded, int64(classificationLifetime.Seconds())).Int()
 	if err != nil {

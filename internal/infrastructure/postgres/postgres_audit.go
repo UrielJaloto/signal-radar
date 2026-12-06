@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"time"
 
@@ -55,11 +56,17 @@ func scanEntry(row pgx.CollectableRow) (audit.Entry, page.Cursor, error) {
 		&input.RequestID, &clientAddress, &input.OccurredAt); err != nil {
 		return audit.Entry{}, page.Cursor{}, err
 	}
-	input.ClientAddress, _ = netip.ParseAddr(readNullableText(clientAddress))
+	if clientAddress != nil {
+		address, err := netip.ParseAddr(*clientAddress)
+		if err != nil {
+			return audit.Entry{}, page.Cursor{}, err
+		}
+		input.ClientAddress = address
+	}
 	input.OccurredAt = input.OccurredAt.UTC()
 	entry, err := audit.NewEntry(input)
-	cursor, _ := page.NewCursor(input.OccurredAt, input.ID)
-	return entry, cursor, err
+	cursor, cursorErr := page.NewCursor(input.OccurredAt, input.ID)
+	return entry, cursor, errors.Join(err, cursorErr)
 }
 
 func buildAuditRecord(entry audit.Entry) auditRecord {

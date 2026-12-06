@@ -66,3 +66,23 @@ func TestNewHandler_Profiling_MountedOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 }
+
+type fakeResource struct {
+	name string
+	err  error
+}
+
+func (r fakeResource) Name() string { return r.name }
+
+func (r fakeResource) Open(context.Context) error { return r.err }
+
+func TestBuildReadinessChecks_ShutdownFirstThenResources(t *testing.T) {
+	errDown := errors.New("down")
+	checks := BuildReadinessChecks(passing, []fakeResource{{name: "kafka"}, {name: "postgres", err: errDown}})
+	if len(checks) != 3 || checks[0].Name != "shutdown" || checks[1].Name != "kafka" || checks[2].Name != "postgres" {
+		t.Fatalf("checks = %+v", checks)
+	}
+	if checks[1].Check(context.Background()) != nil || !errors.Is(checks[2].Check(context.Background()), errDown) {
+		t.Fatal("resource checks do not call Open")
+	}
+}

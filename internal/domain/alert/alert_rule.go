@@ -25,8 +25,6 @@ var (
 	ErrInvalidFilter = errors.New("invalid alert filter")
 )
 
-var knownSentiments = []string{signal.SentimentPositive, signal.SentimentNeutral, signal.SentimentNegative}
-
 type Filters struct {
 	IsJobPostingOnly bool
 	Sentiment        string
@@ -96,7 +94,7 @@ func validateFilters(kind string, filters Filters) error {
 	if kind == KindSpike && filters != (Filters{}) {
 		return ErrInvalidFilter
 	}
-	if filters.Sentiment != "" && !slices.Contains(knownSentiments, filters.Sentiment) {
+	if filters.Sentiment != "" && signal.ValidateSentiment(filters.Sentiment) != nil {
 		return ErrInvalidFilter
 	}
 	if filters.Topic != "" && !isTopicLengthValid(filters.Topic) {

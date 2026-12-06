@@ -82,13 +82,13 @@ func TestTickerJob_Run_ContinuesAfterError(t *testing.T) {
 	count := 0
 	job := NewTickerJob(TickerSettings{
 		Name: "purge-idempotency", Interval: time.Hour, Clock: ticker, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
-		Work: func(context.Context) error {
+		Work: func(context.Context) (int, error) {
 			count++
 			calls <- count
 			if count == 1 {
-				return errors.New("database closed")
+				return 0, errors.New("database closed")
 			}
-			return nil
+			return 0, nil
 		},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -116,9 +116,9 @@ func TestTickerJob_Run_SilentWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := NewTickerJob(TickerSettings{
 		Name: "spikes", Clock: ticker, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
-		Work: func(ctx context.Context) error {
+		Work: func(ctx context.Context) (int, error) {
 			cancel()
-			return ctx.Err()
+			return 0, ctx.Err()
 		},
 	})
 	done := make(chan error, 1)
@@ -206,4 +206,24 @@ func waitBriefly() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
 	<-ctx.Done()
+}
+
+type namedWork struct {
+	name string
+	runs *int
+}
+
+func (w namedWork) Name() string { return w.name }
+
+func (w namedWork) Run(context.Context) error {
+	*w.runs++
+	return nil
+}
+
+func TestNewRestartingJobs_PrefixesEveryName(t *testing.T) {
+	runs := 0
+	jobs := NewRestartingJobs([]namedWork{{name: "bluesky", runs: &runs}, {name: "feed", runs: &runs}}, RestartGroupSettings{Prefix: "source:", Backoff: backoff})
+	if len(jobs) != 2 || jobs[0].Name() != "source:bluesky" || jobs[1].Name() != "source:feed" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
 }

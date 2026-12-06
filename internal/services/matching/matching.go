@@ -88,7 +88,7 @@ func (s *Service) MatchBatch(ctx context.Context, batch []RawSignal) (MatchRepor
 	if err := ctx.Err(); err != nil {
 		return MatchReport{}, err
 	}
-	outcome := s.matchInParallel(s.watches.Matcher(), batch)
+	outcome := s.matchChunks(s.watches.Matcher(), batch)
 	report := MatchReport{MatchedCount: len(outcome.matched), InvalidRecords: outcome.invalid}
 	return report, s.publishMatched(ctx, outcome.matched, outcome.increments)
 }

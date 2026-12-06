@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 )
 
 const (
@@ -24,8 +26,6 @@ var (
 	ErrInvalidLanguage  = errors.New("invalid watch language")
 	ErrDuplicateName    = errors.New("duplicate watch name")
 )
-
-var knownSources = []string{"bluesky", "hackernews", "github", "feed"}
 
 type Watch struct {
 	id        string
@@ -57,7 +57,7 @@ type WatchSnapshot struct {
 
 func NewWatch(input WatchInput) (Watch, error) {
 	if input.Sources == nil {
-		input.Sources = slices.Clone(knownSources)
+		input.Sources = signal.KnownSources()
 	}
 	return RestoreWatch(WatchSnapshot{WatchInput: input, UpdatedAt: input.CreatedAt})
 }
@@ -110,7 +110,7 @@ func (w *Watch) ChangeQuery(text string, at time.Time) error {
 }
 
 func (w *Watch) ChangeSources(sources []string, at time.Time) error {
-	if len(sources) == 0 || !containsOnly(sources, knownSources) {
+	if len(sources) == 0 || !containsOnly(sources, signal.KnownSources()) {
 		return ErrInvalidSource
 	}
 	w.sources = sortUnique(sources)

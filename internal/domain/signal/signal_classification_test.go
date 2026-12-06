@@ -61,3 +61,25 @@ func TestNewClassification_NormalizesFields(t *testing.T) {
 		t.Fatalf("classification = %+v", classification)
 	}
 }
+
+func TestValidateSentiment_Cases(t *testing.T) {
+	cases := []struct {
+		name      string
+		sentiment string
+		wantErr   error
+	}{
+		{name: "positive", sentiment: SentimentPositive},
+		{name: "neutral", sentiment: SentimentNeutral},
+		{name: "negative", sentiment: SentimentNegative},
+		{name: "empty", sentiment: "", wantErr: ErrInvalidSentiment},
+		{name: "case sensitive", sentiment: "Positive", wantErr: ErrInvalidSentiment},
+		{name: "unknown", sentiment: "angry", wantErr: ErrInvalidSentiment},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if err := ValidateSentiment(testCase.sentiment); !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("ValidateSentiment(%q) = %v, want %v", testCase.sentiment, err, testCase.wantErr)
+			}
+		})
+	}
+}

@@ -66,14 +66,14 @@ func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http
 	writer.WriteHeader(http.StatusNoContent)
 }
 
-func appendFrame(dst []byte, post Post, now time.Time) []byte {
-	dst = append(append(dst, `{"did":"did:plc:`...), post.Author...)
-	dst = strconv.AppendInt(append(dst, `","time_us":`...), now.UnixMicro(), 10)
-	dst = append(dst, `,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"`...)
-	dst = append(append(dst, post.RecordKey...), `","record":{"text":`...)
-	dst, _ = jsontext.AppendQuote(dst, post.Text)
-	dst = now.UTC().AppendFormat(append(dst, `,"langs":["en"],"createdAt":"`...), time.RFC3339Nano)
-	return append(dst, `"}}}`...)
+func appendFrame(buffer []byte, post Post, now time.Time) []byte {
+	buffer = append(append(buffer, `{"did":"did:plc:`...), post.Author...)
+	buffer = strconv.AppendInt(append(buffer, `","time_us":`...), now.UnixMicro(), 10)
+	buffer = append(buffer, `,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"`...)
+	buffer = append(append(buffer, post.RecordKey...), `","record":{"text":`...)
+	buffer, _ = jsontext.AppendQuote(buffer, post.Text)
+	buffer = now.UTC().AppendFormat(append(buffer, `,"langs":["en"],"createdAt":"`...), time.RFC3339Nano)
+	return append(buffer, `"}}}`...)
 }
 
 func (s *JetstreamServer) broadcastPosts(posts []Post) {
@@ -218,30 +218,30 @@ func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, error
 	return connection, buffered.Flush()
 }
 
-func appendFramedPost(dst []byte, post Post, now time.Time) ([]byte, int) {
-	headerAt := len(dst)
-	dst = append(dst, 0x81, 126, 0, 0)
-	payloadAt := len(dst)
-	dst = appendFrame(dst, post, now)
-	length := len(dst) - payloadAt
+func appendFramedPost(buffer []byte, post Post, now time.Time) ([]byte, int) {
+	headerAt := len(buffer)
+	buffer = append(buffer, 0x81, 126, 0, 0)
+	payloadAt := len(buffer)
+	buffer = appendFrame(buffer, post, now)
+	length := len(buffer) - payloadAt
 	if length >= 126 && length <= 0xFFFF {
-		binary.BigEndian.PutUint16(dst[headerAt+2:], uint16(length))
-		return dst, payloadAt
+		binary.BigEndian.PutUint16(buffer[headerAt+2:], uint16(length))
+		return buffer, payloadAt
 	}
-	payload := slices.Clone(dst[payloadAt:])
-	dst = appendTextFrame(dst[:headerAt], payload)
-	return dst, len(dst) - length
+	payload := slices.Clone(buffer[payloadAt:])
+	buffer = appendTextFrame(buffer[:headerAt], payload)
+	return buffer, len(buffer) - length
 }
 
-func appendTextFrame(dst, payload []byte) []byte {
-	dst = append(dst, 0x81)
+func appendTextFrame(buffer, payload []byte) []byte {
+	buffer = append(buffer, 0x81)
 	switch length := len(payload); {
 	case length < 126:
-		dst = append(dst, byte(length))
+		buffer = append(buffer, byte(length))
 	case length <= 0xFFFF:
-		dst = binary.BigEndian.AppendUint16(append(dst, 126), uint16(length))
+		buffer = binary.BigEndian.AppendUint16(append(buffer, 126), uint16(length))
 	default:
-		dst = binary.BigEndian.AppendUint64(append(dst, 127), uint64(length))
+		buffer = binary.BigEndian.AppendUint64(append(buffer, 127), uint64(length))
 	}
-	return append(dst, payload...)
+	return append(buffer, payload...)
 }

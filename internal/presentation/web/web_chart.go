@@ -56,9 +56,9 @@ func plotPoints(points []insight.PointOutput, view chartView) (string, string) {
 	}
 	coordinates, counts := make([]string, len(points)), make([]string, len(points))
 	for index, point := range points {
-		x := float64(view.Left) + step*float64(index)
-		y := float64(view.Bottom) - float64(point.Count)/scale*float64(view.Bottom-view.Top)
-		coordinates[index] = strconv.FormatFloat(x, 'f', 1, 64) + "," + strconv.FormatFloat(y, 'f', 1, 64)
+		horizontal := float64(view.Left) + step*float64(index)
+		vertical := float64(view.Bottom) - float64(point.Count)/scale*float64(view.Bottom-view.Top)
+		coordinates[index] = strconv.FormatFloat(horizontal, 'f', 1, 64) + "," + strconv.FormatFloat(vertical, 'f', 1, 64)
 		counts[index] = strconv.FormatInt(point.Count, 10)
 	}
 	return strings.Join(coordinates, " "), strings.Join(counts, ",")

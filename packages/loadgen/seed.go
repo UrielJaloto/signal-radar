@@ -40,15 +40,13 @@ type SeedSettings struct {
 	Rows        int
 }
 
+const seedWords = 12
+
 func buildSeedRows(settings SeedSettings, offset, count int, random *rand.Rand) []seedRow {
 	rows := make([]seedRow, 0, count)
 	now := time.Now().UTC()
 	for index := offset; index < offset+count; index++ {
-		words := make([]string, 0, 12)
-		for range 12 {
-			words = append(words, vocabulary[random.IntN(len(vocabulary))])
-		}
-		text := strings.Join(words, " ")
+		text := buildSeedText(random)
 		key := fmt.Sprintf("seed%010d", index)
 		rows = append(rows, seedRow{
 			TenantID: settings.TenantID, WatchIDs: []string{settings.WatchID}, Fingerprint: key, Source: "bluesky", ExternalID: key,
@@ -88,4 +86,12 @@ func insertBatch(ctx context.Context, connection *pgx.Conn, tenantID string, row
 		return transaction.QueryRow(ctx, "SELECT signals.insert_signals($1::jsonb)", string(encoded)).Scan(&inserted)
 	})
 	return inserted, err
+}
+
+func buildSeedText(random *rand.Rand) string {
+	words := make([]string, 0, seedWords)
+	for range seedWords {
+		words = append(words, vocabulary[random.IntN(len(vocabulary))])
+	}
+	return strings.Join(words, " ")
 }

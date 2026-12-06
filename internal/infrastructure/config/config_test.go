@@ -102,7 +102,7 @@ func TestLoadAPISettings_Defaults(t *testing.T) {
 	if settings.HTTP.Address != ":8080" || settings.HTTP.RequestTimeout != 10*time.Second || settings.HTTP.Limits.RequestsPerSecond != 20 || settings.HTTP.Limits.Burst != 40 {
 		t.Fatalf("http = %+v", settings.HTTP)
 	}
-	if settings.HTTP.Live.MaximumPerTenant != 20 || settings.HTTP.Live.ReauthorizeInterval != time.Minute || settings.Database.MaximumConnections != 20 {
+	if settings.HTTP.PublicHost != "localhost:8080" || settings.HTTP.Live.MaximumPerTenant != 20 || settings.HTTP.Live.ReauthorizeInterval != time.Minute || settings.Database.MaximumConnections != 20 {
 		t.Fatalf("live = %+v, database = %+v", settings.HTTP.Live, settings.Database)
 	}
 	if settings.OIDC.ClientID != "radar-dashboard" || settings.OIDC.RedirectURL != "http://localhost:8080/auth/callback" || len(settings.Keys.SessionKey) != 32 {
@@ -402,7 +402,7 @@ func TestReadStringList_Cases(t *testing.T) {
 func TestLoadIngestSettings_Defaults(t *testing.T) {
 	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables)))
 	sources := settings.Sources
-	if err != nil || !slices.Equal(sources.Sources, knownSources) || len(sources.JetstreamURLs) != 3 || sources.JetstreamIdleTimeout != 30*time.Second {
+	if err != nil || !slices.Equal(sources.Sources, []string{"bluesky", "hackernews", "github", "feed"}) || len(sources.JetstreamURLs) != 3 || sources.JetstreamIdleTimeout != 30*time.Second {
 		t.Fatalf("sources = %+v, error = %v", sources, err)
 	}
 	if sources.HackerNewsBaseURL != "https://hacker-news.firebaseio.com/v0" || sources.GitHubBaseURL != "https://api.github.com" || sources.GitHubToken != "" {

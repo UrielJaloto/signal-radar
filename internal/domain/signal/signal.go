@@ -88,6 +88,10 @@ func validateSignalInput(input SignalInput, text string) error {
 	return nil
 }
 
+func KnownSources() []string {
+	return slices.Clone(knownSources)
+}
+
 func ValidateSource(source string) error {
 	if !slices.Contains(knownSources, source) {
 		return ErrInvalidSource

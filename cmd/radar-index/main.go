@@ -63,7 +63,7 @@ func main() {
 	components := []lifecycle.Component{
 		buildConsumer(settings, clientTLS, service, recorder, logger),
 		buildQueryServer(settings, service, logger),
-		schedule.NewTickerJob(schedule.TickerSettings{Name: "purge-signals", Interval: purgeInterval, Work: purgeWith(service), Clock: systemClock, Logger: logger}),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "purge-signals", Interval: purgeInterval, Work: service.PurgeExpired, Clock: systemClock, Logger: logger}),
 		buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, []lifecycle.Resource{database}),
 	}
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
@@ -89,28 +89,18 @@ func buildQueryServer(settings config.IndexSettings, service *indexing.Service, 
 	server := grpcapi.NewServer(serverTLS, logger, tracing.BuildGRPCServerOption())
 	queryv1.RegisterSignalQueryServiceServer(server, grpcapi.NewQueryServer(service))
 	runner := httpserver.NewGRPCRunner(clock.NewClock(), settings.Common.ShutdownTimeout)
-	return schedule.NewTask("grpc", func(ctx context.Context) error { return runner.ListenAndRun(ctx, server, settings.GRPCAddress) })
+	return httpserver.NewGRPCComponent(httpserver.GRPCComponentSettings{Name: "grpc", Runner: runner, Server: server, Address: settings.GRPCAddress})
 }
 
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
-	checks := []probe.ReadinessCheck{{Name: "shutdown", Check: shutdown.CheckNotDraining}}
-	for _, resource := range resources {
-		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
-	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
-	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
-	return schedule.NewTask("probe", func(ctx context.Context) error {
-		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)
+	handler := probe.NewHandler(probe.ProbeDependencies{
+		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
-}
-
-func purgeWith(service *indexing.Service) func(context.Context) error {
-	return func(ctx context.Context) error {
-		_, err := service.PurgeExpired(ctx)
-		return err
-	}
+	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
+	return httpserver.NewHTTPComponent(httpserver.HTTPComponentSettings{Name: "probe", Server: server, TLS: probeTLS, ShutdownTimeout: common.ShutdownTimeout})
 }
 
 func exitOnError(err error, code int) {

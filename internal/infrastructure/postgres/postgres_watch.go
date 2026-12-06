@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -35,7 +36,7 @@ func (r WatchRepository) SaveWatch(ctx context.Context, saved watch.Watch) error
 }
 
 func (r WatchRepository) FindWatch(ctx context.Context, tenantID, id string) (watch.Watch, bool, error) {
-	return findInTenant(ctx, r.database, tenantID, rowQuery{statement: findWatchStatement, arguments: []any{tenantID, id}}, scanWatch)
+	return findTenantRow(ctx, r.database, tenantID, rowQuery{statement: findWatchStatement, arguments: []any{tenantID, id}}, scanWatch)
 }
 
 func (r WatchRepository) ListWatches(ctx context.Context, tenantID string, cursor page.Cursor, limit page.Limit) ([]watch.Watch, page.Cursor, error) {
@@ -60,6 +61,6 @@ func scanWatch(row pgx.CollectableRow) (watch.Watch, page.Cursor, error) {
 	}
 	snapshot.CreatedAt, snapshot.UpdatedAt = snapshot.CreatedAt.UTC(), snapshot.UpdatedAt.UTC()
 	restored, err := watch.RestoreWatch(snapshot)
-	cursor, _ := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
-	return restored, cursor, err
+	cursor, cursorErr := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
+	return restored, cursor, errors.Join(err, cursorErr)
 }

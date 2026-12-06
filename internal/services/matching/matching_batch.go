@@ -16,7 +16,7 @@ type batchOutcome struct {
 	invalid    []RawSignal
 }
 
-func (s *Service) matchInParallel(matcher match.Matcher, batch []RawSignal) batchOutcome {
+func (s *Service) matchChunks(matcher match.Matcher, batch []RawSignal) batchOutcome {
 	chunks := splitIntoChunks(batch, runtime.GOMAXPROCS(0))
 	outcomes := make([]batchOutcome, len(chunks))
 	var group sync.WaitGroup

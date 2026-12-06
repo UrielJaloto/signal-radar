@@ -51,13 +51,13 @@ type router struct {
 }
 
 func NewRouter(dependencies RouterDependencies) http.Handler {
-	r := &router{dependencies: dependencies, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
-	r.serveMux.Handle(livePattern, dependencies.WrapRoute(livePattern, dependencies.Live))
-	r.serveMux.Handle(sitePattern, dependencies.WrapRoute(sitePattern, dependencies.Site))
-	r.registerResources()
-	var handler http.Handler = r.serveMux
+	routes := &router{dependencies: dependencies, serveMux: http.NewServeMux(), shedding: make(chan struct{}, sheddingCapacity)}
+	routes.serveMux.Handle(livePattern, dependencies.WrapRoute(livePattern, dependencies.Live))
+	routes.serveMux.Handle(sitePattern, dependencies.WrapRoute(sitePattern, dependencies.Site))
+	routes.registerResources()
+	var handler http.Handler = routes.serveMux
 	for _, wrap := range []func(http.Handler) http.Handler{
-		r.limitRequestTime, r.limitByAddress, r.shedLoad, setSecurityHeaders, r.logRequest, r.assignRequestID, r.recoverPanic,
+		routes.limitRequestTime, routes.limitByAddress, routes.shedLoad, setSecurityHeaders, routes.logRequest, routes.assignRequestID, routes.recoverPanic,
 	} {
 		handler = wrap(handler)
 	}

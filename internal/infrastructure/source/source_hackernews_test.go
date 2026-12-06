@@ -18,17 +18,17 @@ import (
 )
 
 type hackerNewsServer struct {
-	mutex   sync.Mutex
-	maxItem int64
-	items   map[int64]string
-	fetched []int64
+	mutex       sync.Mutex
+	maximumItem int64
+	items       map[int64]string
+	fetched     []int64
 }
 
 func (s *hackerNewsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if request.URL.Path == "/maxitem.json" {
-		fmt.Fprint(writer, s.maxItem)
+		fmt.Fprint(writer, s.maximumItem)
 		return
 	}
 	id, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/item/"), ".json"), 10, 64)
@@ -69,9 +69,9 @@ func newDependencies(clock *fakeClock) (PollingDependencies, *recordingDrops, *r
 	return PollingDependencies{Client: client, Clock: clock, Drops: drops, Failures: failures, Logger: slog.New(slog.DiscardHandler)}, drops, failures
 }
 
-func startHackerNews(t *testing.T, maxItem int64, items map[int64]string) (*hackerNewsServer, *HackerNewsConnector, *recordingDrops) {
+func startHackerNews(t *testing.T, maximumItem int64, items map[int64]string) (*hackerNewsServer, *HackerNewsConnector, *recordingDrops) {
 	t.Helper()
-	server := &hackerNewsServer{maxItem: maxItem, items: items}
+	server := &hackerNewsServer{maximumItem: maximumItem, items: items}
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
 	dependencies, drops, _ := newDependencies(newFakeClock())
@@ -147,7 +147,7 @@ func TestHackerNewsConnector_Poll_NullItem(t *testing.T) {
 	if err := connector.poll(context.Background(), run); err != nil || len(items) != 2 || run.position != 102 {
 		t.Fatalf("second tick: items = %d, position = %d, error = %v", len(items), run.position, err)
 	}
-	server.maxItem = 103
+	server.maximumItem = 103
 	server.setItem(103, "null")
 	for range nullTicksBeforeSkip {
 		_ = connector.poll(context.Background(), run)

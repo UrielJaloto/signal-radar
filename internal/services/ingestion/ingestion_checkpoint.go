@@ -20,7 +20,10 @@ func (r *connectorRun) checkpoint() {
 
 func (r *connectorRun) writeAcknowledged(ctx context.Context, allowedPending int) error {
 	for len(r.pending) > 0 {
-		isAcknowledged, err := r.awaitHead(ctx, len(r.pending) > allowedPending)
+		isAcknowledged, err := r.pollHead()
+		if len(r.pending) > allowedPending && !isAcknowledged {
+			isAcknowledged, err = r.waitHead(ctx)
+		}
 		if !isAcknowledged {
 			return err
 		}
@@ -37,15 +40,16 @@ func (r *connectorRun) writeAcknowledged(ctx context.Context, allowedPending int
 	return nil
 }
 
-func (r *connectorRun) awaitHead(ctx context.Context, allowedPending bool) (bool, error) {
-	if !allowedPending {
-		select {
-		case err := <-r.pending[0].acknowledged:
-			return true, err
-		default:
-			return false, nil
-		}
+func (r *connectorRun) pollHead() (bool, error) {
+	select {
+	case err := <-r.pending[0].acknowledged:
+		return true, err
+	default:
+		return false, nil
 	}
+}
+
+func (r *connectorRun) waitHead(ctx context.Context) (bool, error) {
 	select {
 	case err := <-r.pending[0].acknowledged:
 		return true, err

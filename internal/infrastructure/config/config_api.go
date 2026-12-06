@@ -42,6 +42,7 @@ type LiveSettings struct {
 type HTTPSettings struct {
 	Address                  string
 	PublicURL                string
+	PublicHost               string
 	TrustedProxyCIDRs        []netip.Prefix
 	RequestTimeout           time.Duration
 	Limits                   LimitSettings
@@ -113,9 +114,11 @@ func readKeySettings(reader *Reader) KeySettings {
 }
 
 func readHTTPSettings(reader *Reader) HTTPSettings {
+	publicURL := reader.RequireURL("RADAR_PUBLIC_URL", "http", "https")
 	return HTTPSettings{
 		Address:           reader.ReadAddress("RADAR_HTTP_ADDR", ":8080"),
-		PublicURL:         formatURL(reader.RequireURL("RADAR_PUBLIC_URL", "http", "https")),
+		PublicURL:         formatURL(publicURL),
+		PublicHost:        formatHost(publicURL),
 		TrustedProxyCIDRs: reader.ReadPrefixList("RADAR_TRUSTED_PROXY_CIDRS", maximumListItems),
 		RequestTimeout:    reader.ReadDuration("RADAR_REQUEST_TIMEOUT", DurationRule{Fallback: 10 * time.Second, Minimum: time.Second, Maximum: time.Minute}),
 		Limits:            readLimitSettings(reader),

@@ -15,6 +15,11 @@ type ReadinessCheck struct {
 	Check func(ctx context.Context) error
 }
 
+type readinessResource interface {
+	Name() string
+	Open(ctx context.Context) error
+}
+
 type ProbeDependencies struct {
 	Metrics      http.Handler
 	Checks       []ReadinessCheck
@@ -24,6 +29,14 @@ type ProbeDependencies struct {
 
 type readinessReport struct {
 	Failed []string `json:"failed"`
+}
+
+func BuildReadinessChecks[R readinessResource](drainCheck func(ctx context.Context) error, resources []R) []ReadinessCheck {
+	checks := []ReadinessCheck{{Name: "shutdown", Check: drainCheck}}
+	for _, resource := range resources {
+		checks = append(checks, ReadinessCheck{Name: resource.Name(), Check: resource.Open})
+	}
+	return checks
 }
 
 func NewHandler(dependencies ProbeDependencies) http.Handler {

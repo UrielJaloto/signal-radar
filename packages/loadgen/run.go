@@ -105,15 +105,15 @@ func pickTerms(pool []string, count int, random *rand.Rand) []string {
 func expectIndexed(tenants []*Tenant, posts []Post) Expectation {
 	expectation := Expectation{PerTenant: make([][]string, len(tenants))}
 	for index, tenant := range tenants {
-		expectation.PerTenant[index] = expectForTenant(tenant.Terms, posts)
+		expectation.PerTenant[index] = collectTenantExpectations(tenant.Terms, posts)
 	}
 	if len(tenants) > 0 && slices.Contains(tenants[0].Terms, alertTerm) {
-		expectation.Deliveries = len(expectForTenant([]string{alertTerm}, posts))
+		expectation.Deliveries = len(collectTenantExpectations([]string{alertTerm}, posts))
 	}
 	return expectation
 }
 
-func expectForTenant(terms []string, posts []Post) []string {
+func collectTenantExpectations(terms []string, posts []Post) []string {
 	watched := map[string]bool{}
 	for _, term := range terms {
 		watched[term] = true

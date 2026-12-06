@@ -100,8 +100,8 @@ func buildSignalRecord(stored indexing.StoredSignal) map[string]any {
 	}
 }
 
-func firstError(errs ...error) error {
-	for _, err := range errs {
+func firstError(candidates ...error) error {
+	for _, err := range candidates {
 		if err != nil {
 			return err
 		}

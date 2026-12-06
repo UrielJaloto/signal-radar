@@ -129,9 +129,7 @@ func (s *Store) ListBatches(ctx context.Context, hour time.Time) ([]string, erro
 		if err != nil {
 			return nil, wrapError("listing archive objects", err)
 		}
-		for _, object := range page.Contents {
-			keys = append(keys, aws.ToString(object.Key))
-		}
+		keys = appendObjectKeys(keys, page.Contents)
 	}
 	slices.Sort(keys)
 	return keys, nil
@@ -217,4 +215,11 @@ func wrapError(operation string, err error) error {
 		return &resilience.UnavailableError{Dependency: dependencyName, Cause: wrapped}
 	}
 	return wrapped
+}
+
+func appendObjectKeys(keys []string, objects []types.Object) []string {
+	for _, object := range objects {
+		keys = append(keys, aws.ToString(object.Key))
+	}
+	return keys
 }

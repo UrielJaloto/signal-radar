@@ -17,6 +17,14 @@ type frameHistory struct {
 	count   int
 }
 
+func (b historyBlock) appendFramesSince(frames []sentFrame, cursor int64) []sentFrame {
+	first, _ := slices.BinarySearch(b.times, cursor)
+	for position := first; position < len(b.times); position++ {
+		frames = append(frames, b.frame(position))
+	}
+	return frames
+}
+
 func (b historyBlock) frame(position int) sentFrame {
 	start, end := b.starts[position], b.ends[position]
 	return sentFrame{timeMicros: b.times[position], payload: b.wire[start:end:end]}
@@ -62,10 +70,7 @@ func (h *frameHistory) since(cursor int64) []sentFrame {
 		if block.times[len(block.times)-1] < cursor {
 			continue
 		}
-		first, _ := slices.BinarySearch(block.times, cursor)
-		for position := first; position < len(block.times); position++ {
-			frames = append(frames, block.frame(position))
-		}
+		frames = block.appendFramesSince(frames, cursor)
 	}
 	return frames
 }

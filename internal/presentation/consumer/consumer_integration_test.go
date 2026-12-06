@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -398,7 +399,7 @@ func TestStateReader_CatchesUpAndFollows(t *testing.T) {
 	snapshot := func() map[string]string {
 		mutex.Lock()
 		defer mutex.Unlock()
-		return maps(current)
+		return maps.Clone(current)
 	}
 	if len(snapshot()) != 3 {
 		t.Fatalf("after catching up = %v", snapshot())
@@ -409,14 +410,6 @@ func TestStateReader_CatchesUpAndFollows(t *testing.T) {
 		_, hasDeleted := state["t-1:w-1"]
 		return len(state) == 3 && state["t-1:w-4"] == "four" && !hasDeleted
 	})
-}
-
-func maps(source map[string]string) map[string]string {
-	copied := make(map[string]string, len(source))
-	for key, value := range source {
-		copied[key] = value
-	}
-	return copied
 }
 
 func TestGroupReader_Run_RevokesBeforeRebalance(t *testing.T) {

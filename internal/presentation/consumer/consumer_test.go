@@ -768,11 +768,12 @@ func TestRuleChangeDecoder_DecryptsSecret(t *testing.T) {
 	}
 }
 
-func TestWatchChangeDecoder_DecodeWatchChanges(t *testing.T) {
+func TestDecodeWatchChange_Records(t *testing.T) {
 	value := `{"version":1,"name":"Go","query":"golang","sources":["bluesky"],"is_enabled":true}`
-	changes, err := WatchChangeDecoder{}.DecodeWatchChanges([]Record{
+	changes, failures := decodeEach([]Record{
 		{Key: []byte("t-1:w-1"), Value: []byte(value)}, {Key: []byte("t-1:w-2")}, {Key: []byte("t-1:"), Value: []byte(value)}, {Key: []byte("t-1:w-3"), Value: []byte("x")},
-	})
+	}, decodeWatchChange)
+	err := errors.Join(failures...)
 	if len(changes) != 2 || changes[0].Query != "golang" || changes[0].WatchID != "w-1" || !changes[1].IsDeleted || !errors.Is(err, errMalformed) {
 		t.Fatalf("changes %+v err %v", changes, err)
 	}

@@ -46,19 +46,19 @@ var nodePortClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func kubectl(t *testing.T, args ...string) (string, error) {
+func kubectl(t *testing.T, arguments ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), kubectlTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "kubectl", append([]string{"--context", clusterContext}, args...)...).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "kubectl", append([]string{"--context", clusterContext}, arguments...)...).CombinedOutput()
 	return strings.TrimSpace(string(output)), err
 }
 
-func mustKubectl(t *testing.T, args ...string) string {
+func mustKubectl(t *testing.T, arguments ...string) string {
 	t.Helper()
-	output, err := kubectl(t, args...)
+	output, err := kubectl(t, arguments...)
 	if err != nil {
-		t.Fatalf("kubectl %s: %v\n%s", strings.Join(args, " "), err, output)
+		t.Fatalf("kubectl %s: %v\n%s", strings.Join(arguments, " "), err, output)
 	}
 	return output
 }

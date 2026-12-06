@@ -18,7 +18,7 @@ var (
 		signal.SentimentNeutral:  queryv1.Sentiment_SENTIMENT_NEUTRAL,
 		signal.SentimentNegative: queryv1.Sentiment_SENTIMENT_NEGATIVE,
 	}
-	sentimentsFromWire = swapKeysAndValues(sentimentsToWire)
+	sentimentsFromWire = invertMapping(sentimentsToWire)
 )
 
 type QueryClient struct {

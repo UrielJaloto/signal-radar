@@ -18,7 +18,8 @@ const (
 
 var ErrHostBusy = errors.New("webhook host busy")
 
-func (s *Service) DeliverDue(ctx context.Context, limit int) (int, error) {
+func (s *Service) DeliverDue(ctx context.Context) (int, error) {
+	limit := s.settings.DeliveryLimit
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}

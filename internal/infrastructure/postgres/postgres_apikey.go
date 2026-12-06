@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,6 +70,6 @@ func scanKey(row pgx.CollectableRow) (apikey.APIKey, page.Cursor, error) {
 	snapshot.CreatedAt = snapshot.CreatedAt.UTC()
 	snapshot.LastUsedAt, snapshot.RevokedAt = readNullableTime(lastUsedAt), readNullableTime(revokedAt)
 	key, err := apikey.RestoreAPIKey(snapshot)
-	cursor, _ := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
-	return key, cursor, err
+	cursor, cursorErr := page.NewCursor(snapshot.CreatedAt, snapshot.ID)
+	return key, cursor, errors.Join(err, cursorErr)
 }

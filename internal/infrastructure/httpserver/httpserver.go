@@ -115,3 +115,52 @@ func (r GRPCRunner) ListenAndRun(ctx context.Context, server GRPCServer, address
 	}
 	return r.Run(ctx, server, listener)
 }
+
+type HTTPComponentSettings struct {
+	Name            string
+	Server          *http.Server
+	TLS             *tls.Config
+	ShutdownTimeout time.Duration
+}
+
+type HTTPComponent struct {
+	settings HTTPComponentSettings
+}
+
+func NewHTTPComponent(settings HTTPComponentSettings) HTTPComponent {
+	return HTTPComponent{settings: settings}
+}
+
+func (c HTTPComponent) Name() string {
+	return c.settings.Name
+}
+
+func (c HTTPComponent) Run(ctx context.Context) error {
+	if c.settings.TLS == nil {
+		return RunHTTP(ctx, c.settings.Server, c.settings.ShutdownTimeout)
+	}
+	return RunHTTPS(ctx, c.settings.Server, c.settings.TLS, c.settings.ShutdownTimeout)
+}
+
+type GRPCComponentSettings struct {
+	Name    string
+	Runner  GRPCRunner
+	Server  GRPCServer
+	Address string
+}
+
+type GRPCComponent struct {
+	settings GRPCComponentSettings
+}
+
+func NewGRPCComponent(settings GRPCComponentSettings) GRPCComponent {
+	return GRPCComponent{settings: settings}
+}
+
+func (c GRPCComponent) Name() string {
+	return c.settings.Name
+}
+
+func (c GRPCComponent) Run(ctx context.Context) error {
+	return c.settings.Runner.ListenAndRun(ctx, c.settings.Server, c.settings.Address)
+}

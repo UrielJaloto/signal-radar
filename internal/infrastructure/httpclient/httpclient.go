@@ -38,7 +38,11 @@ func NewClient(settings ClientSettings) *http.Client {
 	if settings.WrapTransport != nil {
 		transport = settings.WrapTransport(transport)
 	}
-	return &http.Client{Timeout: settings.TotalTimeout, Transport: transport, CheckRedirect: buildRedirectCheck(settings.FollowsRedirects)}
+	checkRedirect := refuseRedirect
+	if settings.FollowsRedirects {
+		checkRedirect = checkSecureRedirect
+	}
+	return &http.Client{Timeout: settings.TotalTimeout, Transport: transport, CheckRedirect: checkRedirect}
 }
 
 func buildTransport(settings ClientSettings) *http.Transport {
@@ -57,16 +61,15 @@ func buildTransport(settings ClientSettings) *http.Transport {
 	}
 }
 
-func buildRedirectCheck(followsRedirects bool) func(*http.Request, []*http.Request) error {
-	return func(request *http.Request, previous []*http.Request) error {
-		if !followsRedirects {
-			return http.ErrUseLastResponse
-		}
-		if request.URL.Scheme != secureScheme || len(previous) > maximumRedirects {
-			return fmt.Errorf("%w: to %s after %d hops", ErrRedirectRefused, request.URL.Scheme, len(previous))
-		}
-		return nil
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func checkSecureRedirect(request *http.Request, previous []*http.Request) error {
+	if request.URL.Scheme != secureScheme || len(previous) > maximumRedirects {
+		return fmt.Errorf("%w: to %s after %d hops", ErrRedirectRefused, request.URL.Scheme, len(previous))
 	}
+	return nil
 }
 
 func ReadBody(response *http.Response, limit int64) ([]byte, error) {

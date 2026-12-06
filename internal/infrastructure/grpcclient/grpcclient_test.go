@@ -318,3 +318,9 @@ func TestDeliveryClient_ListDeliveries_Converts(t *testing.T) {
 		t.Fatalf("cursor error = %v", err)
 	}
 }
+
+func TestDialMutual_TargetWithoutPort(t *testing.T) {
+	if _, err := DialMutual(MutualDialSettings{Target: "radar-index", Client: settingsOf(time.Second)}); err == nil {
+		t.Fatal("target without port accepted")
+	}
+}

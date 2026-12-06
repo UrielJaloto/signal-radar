@@ -25,7 +25,7 @@ const (
 )
 
 var (
-	csrfMeta      = regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)">`)
+	csrfPattern   = regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)">`)
 	tenantCounter atomic.Int64
 	allScopes     = []string{"watches:read", "watches:write", "signals:read", "alerts:read", "alerts:write"}
 )
@@ -134,7 +134,7 @@ func (s *Stack) SignIn(t *testing.T) *Tenant {
 	if err != nil {
 		t.Fatalf("dashboard: %v", err)
 	}
-	match := csrfMeta.FindStringSubmatch(readBody(t, page))
+	match := csrfPattern.FindStringSubmatch(readBody(t, page))
 	if match == nil {
 		t.Fatalf("dashboard without csrf token: %d", page.StatusCode)
 	}

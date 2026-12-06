@@ -141,7 +141,7 @@ func (a *alertingFakes) Now() time.Time { return now }
 func newService(fakes *alertingFakes) *Service {
 	return NewService(
 		Dependencies{Deliveries: fakes, Sender: fakes, Failures: fakes, Rules: fakes, Stamper: fakes},
-		AlertingSettings{MaximumAttempts: 8, WebhookTimeout: 10 * time.Second},
+		AlertingSettings{MaximumAttempts: 8, WebhookTimeout: 10 * time.Second, DeliveryLimit: 10},
 	)
 }
 
@@ -267,7 +267,7 @@ func TestService_DeliverDue_Success(t *testing.T) {
 	service := newService(fakes)
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "r1", alert.DeliverySending)}
-	if processed, err := service.DeliverDue(context.Background(), 10); err != nil || processed != 1 {
+	if processed, err := service.DeliverDue(context.Background()); err != nil || processed != 1 {
 		t.Fatalf("processed = %d, error = %v", processed, err)
 	}
 	if fakes.saved[0].Status() != alert.DeliverySucceeded || fakes.sent[0].Secret != signingSecret || fakes.sent[0].Destination != "https://hooks.example.com/r1" {
@@ -281,7 +281,7 @@ func TestService_DeliverDue_Failure_Schedules(t *testing.T) {
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "r1", alert.DeliverySending)}
 	fakes.sendError = errStore
-	if _, err := service.DeliverDue(context.Background(), 10); err != nil {
+	if _, err := service.DeliverDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	saved := fakes.saved[0]
@@ -296,7 +296,7 @@ func TestService_DeliverDue_HostBusy(t *testing.T) {
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "r1", alert.DeliverySending)}
 	fakes.sendError = ErrHostBusy
-	_, _ = service.DeliverDue(context.Background(), 10)
+	_, _ = service.DeliverDue(context.Background())
 	saved := fakes.saved[0]
 	if saved.Attempts() != 0 || !saved.NextAttemptAt().Equal(now) || saved.Status() != alert.DeliveryPending {
 		t.Fatalf("saved = %+v", saved)
@@ -311,7 +311,7 @@ func TestService_DeliverDue_Lease(t *testing.T) {
 	service := newService(fakes)
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "r1", alert.DeliverySending), claimedDelivery(t, "d2", "r1", alert.DeliverySending)}
-	_, _ = service.DeliverDue(context.Background(), 10)
+	_, _ = service.DeliverDue(context.Background())
 	if fakes.claimRequest.Lease != 200*time.Second || fakes.claimRequest.Limit != 10 || !fakes.claimRequest.Now.Equal(now) {
 		t.Fatalf("claim = %+v", fakes.claimRequest)
 	}
@@ -328,7 +328,7 @@ func TestService_DeliverDue_SaveFailure(t *testing.T) {
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "r1", alert.DeliverySending), claimedDelivery(t, "d2", "r1", alert.DeliverySending)}
 	fakes.saveErrors["d1"] = errStore
-	processed, err := service.DeliverDue(context.Background(), 10)
+	processed, err := service.DeliverDue(context.Background())
 	if !errors.Is(err, errStore) || processed != 2 || len(fakes.saved) != 1 || fakes.saved[0].ID() != "d2" {
 		t.Fatalf("processed = %d, saved = %d, error = %v", processed, len(fakes.saved), err)
 	}
@@ -339,12 +339,12 @@ func TestService_DeliverDue_EdgeCases(t *testing.T) {
 	service := newService(fakes)
 	service.ApplyRuleChanges([]RuleChange{ruleChange("r1", "t1", alert.KindMatch)})
 	fakes.claimed = []DueDelivery{claimedDelivery(t, "d1", "removed", alert.DeliverySending), claimedDelivery(t, "d2", "r1", alert.DeliverySucceeded)}
-	_, err := service.DeliverDue(context.Background(), 10)
+	_, err := service.DeliverDue(context.Background())
 	if !errors.Is(err, alert.ErrDeliveryFinished) || len(fakes.saved) != 1 || fakes.saved[0].Status() != alert.DeliveryDead || len(fakes.sent) != 1 {
 		t.Fatalf("saved = %+v, error = %v", fakes.saved, err)
 	}
 	fakes.claimError = errStore
-	if _, err := service.DeliverDue(context.Background(), 10); !errors.Is(err, errStore) {
+	if _, err := service.DeliverDue(context.Background()); !errors.Is(err, errStore) {
 		t.Fatalf("error = %v, want %v", err, errStore)
 	}
 }
@@ -413,7 +413,7 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	calls := []func() error{
 		func() error { _, err := service.EvaluateBatch(ctx, nil); return err },
 		func() error { _, err := service.EvaluateSpikes(ctx, nil); return err },
-		func() error { _, err := service.DeliverDue(ctx, 10); return err },
+		func() error { _, err := service.DeliverDue(ctx); return err },
 		func() error { _, err := service.ReportFailingRules(ctx); return err },
 	}
 	for index, call := range calls {

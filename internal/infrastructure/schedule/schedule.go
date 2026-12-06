@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
+	"github.com/UrielJaloto/signal-radar/internal/services/lifecycle"
 )
 
 const failureResetAfter = 10 * time.Minute
@@ -22,7 +23,7 @@ type afterWaiter interface {
 type TickerSettings struct {
 	Name     string
 	Interval time.Duration
-	Work     func(context.Context) error
+	Work     func(context.Context) (int, error)
 	Clock    tickerFactory
 	Logger   *slog.Logger
 }
@@ -65,9 +66,26 @@ func (j *TickerJob) Run(ctx context.Context) error {
 }
 
 func (j *TickerJob) runOnce(ctx context.Context) {
-	if err := j.settings.Work(ctx); err != nil && ctx.Err() == nil {
+	if _, err := j.settings.Work(ctx); err != nil && ctx.Err() == nil {
 		j.settings.Logger.ErrorContext(ctx, "scheduled job failed", "job", j.settings.Name, "error", err)
 	}
+}
+
+type RestartGroupSettings struct {
+	Prefix  string
+	Backoff resilience.BackoffSettings
+	Clock   afterWaiter
+	Logger  *slog.Logger
+}
+
+func NewRestartingJobs[W lifecycle.Component](works []W, settings RestartGroupSettings) []lifecycle.Component {
+	jobs := make([]lifecycle.Component, 0, len(works))
+	for _, work := range works {
+		jobs = append(jobs, NewRestartingJob(RestartSettings{
+			Name: settings.Prefix + work.Name(), Work: work.Run, Backoff: settings.Backoff, Clock: settings.Clock, Logger: settings.Logger,
+		}))
+	}
+	return jobs
 }
 
 func NewRestartingJob(settings RestartSettings) *RestartingJob {

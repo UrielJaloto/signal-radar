@@ -78,17 +78,23 @@ func (p *Provisioner) ProvisionTopics(ctx context.Context) error {
 func (p *Provisioner) EnsureTopics(ctx context.Context, topics []TopicSpec) error {
 	var created []string
 	for _, topic := range topics {
-		isCreated, err := p.createTopic(ctx, topic)
+		isCreated, err := p.ensureTopic(ctx, topic)
 		if err != nil {
 			return err
 		}
 		if isCreated {
 			created = append(created, topic.Name)
-		} else if err := p.updateTopic(ctx, topic); err != nil {
-			return err
 		}
 	}
 	return p.awaitTopics(ctx, created)
+}
+
+func (p *Provisioner) ensureTopic(ctx context.Context, topic TopicSpec) (bool, error) {
+	isCreated, err := p.createTopic(ctx, topic)
+	if err != nil || isCreated {
+		return isCreated, err
+	}
+	return false, p.updateTopic(ctx, topic)
 }
 
 func (p *Provisioner) createTopic(ctx context.Context, topic TopicSpec) (bool, error) {
@@ -151,10 +157,17 @@ func (p *Provisioner) EnsureACLs(ctx context.Context, grants []ACLGrant) error {
 		if err != nil {
 			return wrapError("creating acl for "+grant.Principal, err)
 		}
-		for _, result := range results {
-			if result.Err != nil {
-				return fmt.Errorf("creating acl for %s on %s: %w", grant.Principal, grant.Name, result.Err)
-			}
+		if err := grant.checkResults(results); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g ACLGrant) checkResults(results kadm.CreateACLsResults) error {
+	for _, result := range results {
+		if result.Err != nil {
+			return fmt.Errorf("creating acl for %s on %s: %w", g.Principal, g.Name, result.Err)
 		}
 	}
 	return nil

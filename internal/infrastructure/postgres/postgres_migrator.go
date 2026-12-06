@@ -59,7 +59,10 @@ func (m Migrator) listPendingFiles(ctx context.Context, connection *pgx.Conn) ([
 	if err != nil {
 		return nil, wrapError("listing applied migrations", err)
 	}
-	names, _ := fs.Glob(m.files, "*.sql")
+	names, err := fs.Glob(m.files, "*.sql")
+	if err != nil {
+		return nil, err
+	}
 	slices.Sort(names)
 	return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(applied, name) }), nil
 }

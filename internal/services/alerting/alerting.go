@@ -50,6 +50,7 @@ type Dependencies struct {
 type AlertingSettings struct {
 	MaximumAttempts int
 	WebhookTimeout  time.Duration
+	DeliveryLimit   int
 }
 
 type Service struct {

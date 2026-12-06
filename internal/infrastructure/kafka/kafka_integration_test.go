@@ -108,8 +108,8 @@ func removeProvisioned(admin *Connection, specs []TopicSpec, grants []ACLGrant) 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client := kadm.NewClient(admin.client)
-	for _, spec := range specs {
-		_, _ = client.DeleteTopics(ctx, spec.Name)
+	for _, topic := range specs {
+		_, _ = client.DeleteTopics(ctx, topic.Name)
 	}
 	for _, grant := range grants {
 		_, _ = client.DeleteACLs(ctx, grant.buildACL())

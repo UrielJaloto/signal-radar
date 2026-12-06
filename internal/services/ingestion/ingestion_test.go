@@ -126,10 +126,10 @@ func validItems(count int) []SourceItem {
 	return items
 }
 
-func TestService_RunConnector_PublishesNormalized(t *testing.T) {
+func TestService_Run_PublishesNormalized(t *testing.T) {
 	fakes := newIngestionFakes()
 	connector := &fakeConnector{items: validItems(3)}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(fakes.published) != 3 {
@@ -146,13 +146,13 @@ func TestService_RunConnector_PublishesNormalized(t *testing.T) {
 	}
 }
 
-func TestService_RunConnector_DropsInvalid(t *testing.T) {
+func TestService_Run_DropsInvalid(t *testing.T) {
 	fakes := newIngestionFakes()
 	base := validItems(1)[0]
 	emptyText, badURL, emptyID, zeroTime := base, base, base, base
 	emptyText.Text, badURL.URL, emptyID.ExternalID, zeroTime.PublishedAt = " ", "ftp://x", "", time.Time{}
 	connector := &fakeConnector{items: []SourceItem{emptyText, badURL, emptyID, zeroTime}}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"empty", "invalid_url", "invalid_external_id", "missing_published_at"}
@@ -167,9 +167,9 @@ func TestService_RunConnector_DropsInvalid(t *testing.T) {
 	}
 }
 
-func TestService_RunConnector_CursorEvery1000(t *testing.T) {
+func TestService_Run_CursorEvery1000(t *testing.T) {
 	fakes := newIngestionFakes()
-	if err := NewService(&fakeConnector{items: validItems(2500)}, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil {
+	if err := NewService(&fakeConnector{items: validItems(2500)}, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(fakes.cursorWrites, []string{"c1000", "c2000", "c2500"}) {
@@ -177,62 +177,62 @@ func TestService_RunConnector_CursorEvery1000(t *testing.T) {
 	}
 }
 
-func TestService_RunConnector_PublishFailure(t *testing.T) {
+func TestService_Run_PublishFailure(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.failOnPublish = 3
-	err := NewService(&fakeConnector{items: validItems(5)}, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background())
+	err := NewService(&fakeConnector{items: validItems(5)}, fakes, fakes, fakes, cursorInterval).Run(context.Background())
 	if !errors.Is(err, errStore) || fakes.cursors[signal.SourceBluesky] != "c2" {
 		t.Fatalf("error = %v, cursor = %s", err, fakes.cursors[signal.SourceBluesky])
 	}
 }
 
-func TestService_RunConnector_StartCursor(t *testing.T) {
+func TestService_Run_StartCursor(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.cursors[signal.SourceBluesky] = "c9"
 	connector := &fakeConnector{}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil || connector.startCursor != "c9" || len(fakes.cursorWrites) != 0 {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil || connector.startCursor != "c9" || len(fakes.cursorWrites) != 0 {
 		t.Fatalf("start = %s, writes = %v, error = %v", connector.startCursor, fakes.cursorWrites, err)
 	}
 }
 
-func TestService_RunConnector_CursorReadFailure(t *testing.T) {
+func TestService_Run_CursorReadFailure(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.readError = errStore
 	connector := &fakeConnector{items: validItems(1)}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); !errors.Is(err, errStore) || connector.streamCalled {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); !errors.Is(err, errStore) || connector.streamCalled {
 		t.Fatalf("error = %v, stream called = %v", err, connector.streamCalled)
 	}
 }
 
-func TestService_RunConnector_Canceled(t *testing.T) {
+func TestService_Run_Canceled(t *testing.T) {
 	fakes := newIngestionFakes()
 	ctx, cancel := context.WithCancel(context.Background())
 	connector := &fakeConnector{items: validItems(5), cancelAfter: 2, cancel: cancel}
-	err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(ctx)
+	err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(ctx)
 	if !errors.Is(err, context.Canceled) || !slices.Equal(fakes.cursorWrites, []string{"c2"}) || fakes.isWriteCanceled {
 		t.Fatalf("error = %v, writes = %v, canceled write = %v", err, fakes.cursorWrites, fakes.isWriteCanceled)
 	}
 }
 
-func TestService_RunConnector_AlreadyCanceled(t *testing.T) {
+func TestService_Run_AlreadyCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	fakes := newIngestionFakes()
 	connector := &fakeConnector{}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(ctx); !errors.Is(err, context.Canceled) || connector.streamCalled {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(ctx); !errors.Is(err, context.Canceled) || connector.streamCalled {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestService_RunConnector_UnknownSource(t *testing.T) {
+func TestService_Run_UnknownSource(t *testing.T) {
 	fakes := newIngestionFakes()
-	err := NewService(&fakeConnector{name: "myspace", items: validItems(1)}, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background())
+	err := NewService(&fakeConnector{name: "myspace", items: validItems(1)}, fakes, fakes, fakes, cursorInterval).Run(context.Background())
 	if !errors.Is(err, signal.ErrInvalidSource) || len(fakes.published) != 0 {
 		t.Fatalf("error = %v, published = %d", err, len(fakes.published))
 	}
 }
 
-func TestService_RunConnector_CursorWriteFailure(t *testing.T) {
+func TestService_Run_CursorWriteFailure(t *testing.T) {
 	cases := []struct {
 		name  string
 		items int
@@ -244,16 +244,16 @@ func TestService_RunConnector_CursorWriteFailure(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fakes := newIngestionFakes()
 			fakes.writeError = errStore
-			if err := NewService(&fakeConnector{items: validItems(testCase.items)}, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); !errors.Is(err, errStore) {
+			if err := NewService(&fakeConnector{items: validItems(testCase.items)}, fakes, fakes, fakes, cursorInterval).Run(context.Background()); !errors.Is(err, errStore) {
 				t.Fatalf("error = %v, want %v", err, errStore)
 			}
 		})
 	}
 }
 
-func TestService_RunConnector_AwaitsEveryPublishBeforeWritingTheCursor(t *testing.T) {
+func TestService_Run_AwaitsEveryPublishBeforeWritingTheCursor(t *testing.T) {
 	fakes := newIngestionFakes()
-	if err := NewService(&fakeConnector{items: validItems(5)}, fakes, fakes, fakes, 2).RunConnector(context.Background()); err != nil {
+	if err := NewService(&fakeConnector{items: validItems(5)}, fakes, fakes, fakes, 2).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"checkpoint bluesky", "write c2", "checkpoint bluesky", "write c4", "checkpoint bluesky", "write c5"}
@@ -262,21 +262,21 @@ func TestService_RunConnector_AwaitsEveryPublishBeforeWritingTheCursor(t *testin
 	}
 }
 
-func TestService_RunConnector_WithAFailedPublish_KeepsTheCursor(t *testing.T) {
+func TestService_Run_WithAFailedPublish_KeepsTheCursor(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.awaitError = errStore
-	err := NewService(&fakeConnector{items: validItems(3)}, fakes, fakes, fakes, 2).RunConnector(context.Background())
+	err := NewService(&fakeConnector{items: validItems(3)}, fakes, fakes, fakes, 2).Run(context.Background())
 	if !errors.Is(err, errStore) || len(fakes.cursorWrites) != 0 {
 		t.Fatalf("error = %v, cursor writes = %v", err, fakes.cursorWrites)
 	}
 }
 
-func TestService_RunConnector_WithLargeBatches_PublishesInOrderAndWritesTheCursorAtBatchEnds(t *testing.T) {
+func TestService_Run_WithLargeBatches_PublishesInOrderAndWritesTheCursorAtBatchEnds(t *testing.T) {
 	fakes := &concurrentFakes{ingestionFakes: newIngestionFakes()}
 	items := validItems(5000)
 	items[10].Text, items[4321].URL = " ", "ftp://x"
 	connector := &fakeConnector{items: items, batchSize: 2000}
-	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil {
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(fakes.published) != 4998 || len(connector.emitErrors) != 2 {
@@ -294,11 +294,11 @@ func TestService_RunConnector_WithLargeBatches_PublishesInOrderAndWritesTheCurso
 	}
 }
 
-func TestService_RunConnector_WithAFailedPublishInsideABatch_KeepsTheCursorBeforeTheBatch(t *testing.T) {
+func TestService_Run_WithAFailedPublishInsideABatch_KeepsTheCursorBeforeTheBatch(t *testing.T) {
 	fakes := &concurrentFakes{ingestionFakes: newIngestionFakes()}
 	fakes.failOnPublish = 2500
 	connector := &fakeConnector{items: validItems(4000), batchSize: 2000}
-	err := NewService(connector, fakes, fakes, fakes, 3000).RunConnector(context.Background())
+	err := NewService(connector, fakes, fakes, fakes, 3000).Run(context.Background())
 	if !errors.Is(err, errStore) || fakes.cursors[signal.SourceBluesky] != "c2000" {
 		t.Fatalf("error = %v, cursor = %s", err, fakes.cursors[signal.SourceBluesky])
 	}
@@ -315,12 +315,12 @@ func (c *concurrentFakes) PublishRaw(ctx context.Context, raw RawSignal) error {
 	return c.ingestionFakes.PublishRaw(ctx, raw)
 }
 
-func TestService_RunConnector_KeepsPublishingWhileACheckpointAwaitsItsAcknowledgement(t *testing.T) {
+func TestService_Run_KeepsPublishingWhileACheckpointAwaitsItsAcknowledgement(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.holdAcks = true
 	connector := &heldAckConnector{fakes: fakes, items: validItems(6)}
 	done := make(chan error, 1)
-	go func() { done <- NewService(connector, fakes, fakes, fakes, 2).RunConnector(context.Background()) }()
+	go func() { done <- NewService(connector, fakes, fakes, fakes, 2).Run(context.Background()) }()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -355,11 +355,11 @@ func (h *heldAckConnector) Stream(ctx context.Context, _ string, emit func(conte
 	return nil
 }
 
-func TestService_RunConnector_WithAFailedAcknowledgement_StopsBeforeWritingThatCursor(t *testing.T) {
+func TestService_Run_WithAFailedAcknowledgement_StopsBeforeWritingThatCursor(t *testing.T) {
 	fakes := newIngestionFakes()
 	fakes.holdAcks = true
 	connector := &failedAckConnector{fakes: fakes, items: validItems(4)}
-	err := NewService(connector, fakes, fakes, fakes, 2).RunConnector(context.Background())
+	err := NewService(connector, fakes, fakes, fakes, 2).Run(context.Background())
 	if !errors.Is(err, errStore) || !slices.Equal(fakes.cursorWrites, []string{"c2"}) {
 		t.Fatalf("error = %v, cursor writes = %v", err, fakes.cursorWrites)
 	}
@@ -381,4 +381,13 @@ func (f *failedAckConnector) Stream(ctx context.Context, _ string, emit func(con
 	f.fakes.held[0] <- nil
 	f.fakes.held[1] <- errStore
 	return nil
+}
+
+func TestNewServices_KeepsOnlyEnabledConnectorsInOrder(t *testing.T) {
+	fakes := newIngestionFakes()
+	available := map[string]Connector{"bluesky": &fakeConnector{}, "github": &fakeConnector{}, "feed": &fakeConnector{}}
+	services := NewServices(available, []string{"feed", "bluesky"}, ServiceDependencies{Publisher: fakes, Cursors: fakes, Clock: fakes, CursorInterval: cursorInterval})
+	if len(services) != 2 || services[0].connector != available["feed"] || services[1].connector != available["bluesky"] {
+		t.Fatalf("services = %+v", services)
+	}
 }

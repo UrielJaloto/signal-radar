@@ -55,7 +55,10 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing redis url: %w", err)
 	}
-	host, _, _ := net.SplitHostPort(options.Addr)
+	host, _, err := net.SplitHostPort(options.Addr)
+	if err != nil {
+		return nil, fmt.Errorf("reading redis host: %w", err)
+	}
 	options.TLSConfig = settings.TLS.Clone()
 	options.TLSConfig.MinVersion, options.TLSConfig.ServerName = tls.VersionTLS13, host
 	options.Username, options.Password = settings.Username, settings.Password

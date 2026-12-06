@@ -121,11 +121,8 @@ func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *st
 	defer frames.stop()
 	for {
 		batch, isOpen := frames.collectBatch()
-		if len(batch) > 0 {
-			state.failures, state.urlFailures = 0, 0
-			if err := c.emitPosts(ctx, state, batch, emit); err != nil {
-				return err
-			}
+		if err := c.emitPosts(ctx, state, batch, emit); err != nil {
+			return err
 		}
 		if !isOpen {
 			return frames.failure
@@ -134,6 +131,10 @@ func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *st
 }
 
 func (c *JetstreamConnector) emitPosts(ctx context.Context, state *streamState, batch []*bytes.Buffer, emit func(context.Context, []ingestion.SourceItem) error) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	state.failures, state.urlFailures = 0, 0
 	posts := decodePosts(batch)
 	if len(posts) == 0 {
 		return nil

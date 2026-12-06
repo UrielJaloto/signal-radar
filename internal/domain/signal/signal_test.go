@@ -2,6 +2,7 @@ package signal
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,5 +64,17 @@ func TestNewSignal_NormalizesFields(t *testing.T) {
 	}
 	if !signal.PublishedAt().Equal(input.PublishedAt) || !signal.ReceivedAt().Equal(input.ReceivedAt) {
 		t.Fatalf("signal = %+v", signal)
+	}
+}
+
+func TestKnownSources_ListsEverySourceAndReturnsACopy(t *testing.T) {
+	sources := KnownSources()
+	want := []string{SourceBluesky, SourceHackerNews, SourceGitHub, SourceFeed}
+	if !slices.Equal(sources, want) {
+		t.Fatalf("KnownSources() = %v, want %v", sources, want)
+	}
+	sources[0] = "changed"
+	if KnownSources()[0] != SourceBluesky {
+		t.Fatal("KnownSources returned the shared slice")
 	}
 }

@@ -18,7 +18,7 @@ type batchOutcome struct {
 	err         error
 }
 
-func (s *Service) publishInParallel(ctx context.Context, items []SourceItem) batchOutcome {
+func (s *Service) publishChunks(ctx context.Context, items []SourceItem) batchOutcome {
 	chunks := splitIntoChunks(items, runtime.GOMAXPROCS(0))
 	receivedAt := s.clock.Now()
 	if len(chunks) == 1 {
@@ -46,13 +46,13 @@ func (s *Service) publishChunk(ctx context.Context, chunk []SourceItem, received
 	var outcome batchOutcome
 	for _, item := range chunk {
 		built, err := signal.NewSignal(s.buildInput(item, receivedAt))
-		if err != nil {
-			reason, isDropped := findDropReason(err)
-			if !isDropped {
-				return batchOutcome{err: err}
-			}
+		reason, isDropped := findDropReason(err)
+		if isDropped {
 			outcome.dropReasons = append(outcome.dropReasons, reason)
 			continue
+		}
+		if err != nil {
+			return batchOutcome{err: err}
 		}
 		if err := s.publisher.PublishRaw(ctx, toRawSignal(built)); err != nil {
 			return batchOutcome{err: fmt.Errorf("publishing raw signal: %w", err)}

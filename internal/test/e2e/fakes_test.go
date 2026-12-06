@@ -20,14 +20,14 @@ import (
 const hackerNewsHistory = 1000
 
 type hackerNewsServer struct {
-	server  *httptest.Server
-	mutex   sync.Mutex
-	maxItem int64
-	items   map[int64]string
+	server      *httptest.Server
+	mutex       sync.Mutex
+	maximumItem int64
+	items       map[int64]string
 }
 
 func startHackerNews() *hackerNewsServer {
-	fake := &hackerNewsServer{maxItem: hackerNewsHistory, items: map[int64]string{}}
+	fake := &hackerNewsServer{maximumItem: hackerNewsHistory, items: map[int64]string{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	return fake
 }
@@ -36,7 +36,7 @@ func (f *hackerNewsServer) serve(writer http.ResponseWriter, request *http.Reque
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	if request.URL.Path == "/maxitem.json" {
-		fmt.Fprint(writer, f.maxItem)
+		fmt.Fprint(writer, f.maximumItem)
 		return
 	}
 	id, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/item/"), ".json"), 10, 64)
@@ -53,9 +53,9 @@ func (f *hackerNewsServer) serve(writer http.ResponseWriter, request *http.Reque
 func (f *hackerNewsServer) PushStory(title string) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
-	f.maxItem++
-	item, _ := json.Marshal(map[string]any{"id": f.maxItem, "type": "story", "by": "e2e", "time": clock.NewClock().Now().Unix(), "title": title})
-	f.items[f.maxItem] = string(item)
+	f.maximumItem++
+	item, _ := json.Marshal(map[string]any{"id": f.maximumItem, "type": "story", "by": "e2e", "time": clock.NewClock().Now().Unix(), "title": title})
+	f.items[f.maximumItem] = string(item)
 }
 
 type gitHubServer struct {
