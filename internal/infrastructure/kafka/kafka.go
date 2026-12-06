@@ -18,7 +18,6 @@ const (
 	dependencyName       = "kafka"
 	maximumBatchBytes    = 1 << 20
 	maximumBufferedBytes = 64 << 20
-	producerLinger       = 5 * time.Millisecond
 	outboxTransaction    = "radar-api-outbox"
 )
 
@@ -66,8 +65,7 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 		return nil, err
 	}
 	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(maximumBatchBytes),
-		kgo.MaxBufferedBytes(maximumBufferedBytes), kgo.ProducerLinger(producerLinger),
-		kgo.ProducerBatchCompression(kgo.ZstdCompression()))
+		kgo.MaxBufferedBytes(maximumBufferedBytes))
 	client, err := newClient("producer", options...)
 	if err != nil {
 		return nil, err

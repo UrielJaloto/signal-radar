@@ -761,3 +761,22 @@ func TestBuildClientOptions_RejectsAnUnknownCompression(t *testing.T) {
 		}
 	}
 }
+
+func TestNewConnection_KeepsTheConfiguredLingerAndCompression(t *testing.T) {
+	settings := ConnectionSettings{
+		Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords,
+		ProducerLinger: 25 * time.Millisecond, Compression: "lz4",
+	}
+	connection, err := NewConnection(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.client.Close()
+	if linger := connection.client.OptValue(kgo.ProducerLinger); linger != settings.ProducerLinger {
+		t.Fatalf("linger = %v", linger)
+	}
+	codecs, isList := connection.client.OptValue(kgo.ProducerBatchCompression).([]kgo.CompressionCodec)
+	if !isList || len(codecs) != 1 || codecs[0] != kgo.Lz4Compression() {
+		t.Fatalf("compression = %v", connection.client.OptValue(kgo.ProducerBatchCompression))
+	}
+}
