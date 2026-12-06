@@ -56,3 +56,13 @@ func TestNewHandler_Metrics(t *testing.T) {
 		t.Fatalf("metrics = %d %q", response.Code, response.Body.String())
 	}
 }
+
+func TestNewHandler_Profiling_MountedOnlyWhenEnabled(t *testing.T) {
+	cases := map[bool]int{false: http.StatusNotFound, true: http.StatusOK}
+	for enabled, want := range cases {
+		handler := NewHandler(ProbeDependencies{Metrics: http.NotFoundHandler(), Profiling: enabled})
+		if response := serve(handler, "/debug/pprof/"); response.Code != want {
+			t.Fatalf("profiling=%v: /debug/pprof/ = %d, want %d", enabled, response.Code, want)
+		}
+	}
+}

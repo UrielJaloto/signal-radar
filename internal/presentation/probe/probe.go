@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/pprof"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ type ProbeDependencies struct {
 	Metrics      http.Handler
 	Checks       []ReadinessCheck
 	CheckTimeout time.Duration
+	Profiling    bool
 }
 
 type readinessReport struct {
@@ -34,7 +36,16 @@ func NewHandler(dependencies ProbeDependencies) http.Handler {
 		writeReadiness(writer, runChecks(request.Context(), dependencies.Checks, dependencies.CheckTimeout))
 	})
 	serveMux.Handle("GET /metrics", dependencies.Metrics)
+	if dependencies.Profiling {
+		mountProfiling(serveMux)
+	}
 	return serveMux
+}
+
+func mountProfiling(serveMux *http.ServeMux) {
+	serveMux.HandleFunc("GET /debug/pprof/", pprof.Index)
+	serveMux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	serveMux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
 }
 
 func runChecks(ctx context.Context, checks []ReadinessCheck, timeout time.Duration) []string {

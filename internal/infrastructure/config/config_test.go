@@ -96,7 +96,7 @@ func TestLoadAPISettings_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
-	if settings.Common.LogLevel != slog.LevelInfo || settings.Common.ShutdownTimeout != 20*time.Second || settings.Common.ProbeAddress != ":9090" || settings.Common.Tracing.Endpoint != nil {
+	if settings.Common.LogLevel != slog.LevelInfo || settings.Common.ShutdownTimeout != 20*time.Second || settings.Common.ProbeAddress != ":9090" || settings.Common.ProbeProfiling || settings.Common.Tracing.Endpoint != nil {
 		t.Fatalf("common = %+v", settings.Common)
 	}
 	if settings.HTTP.Address != ":8080" || settings.HTTP.RequestTimeout != 10*time.Second || settings.HTTP.Limits.RequestsPerSecond != 20 || settings.HTTP.Limits.Burst != 40 {
@@ -598,5 +598,12 @@ func TestTracingSettings_FormatEndpoint(t *testing.T) {
 	}
 	if got := (TracingSettings{}).FormatEndpoint(); got != "" {
 		t.Fatalf("empty = %q", got)
+	}
+}
+
+func TestLoadAPISettings_ProbeProfilingEnabled(t *testing.T) {
+	settings, err := loadAPI(map[string]string{"RADAR_PROBE_PROFILING": "enabled"})
+	if err != nil || !settings.Common.ProbeProfiling {
+		t.Fatalf("profiling = %v, error = %v", settings.Common.ProbeProfiling, err)
 	}
 }

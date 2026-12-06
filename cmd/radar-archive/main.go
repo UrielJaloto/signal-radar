@@ -91,7 +91,7 @@ func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsH
 	for _, resource := range resources {
 		checks = append(checks, probe.ReadinessCheck{Name: resource.Name(), Check: resource.Open})
 	}
-	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks})
+	handler := probe.NewHandler(probe.ProbeDependencies{Metrics: metricsHandler, CheckTimeout: readinessTimeout, Checks: checks, Profiling: common.ProbeProfiling})
 	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
 	return schedule.NewTask("probe", func(ctx context.Context) error {
 		return httpserver.RunHTTPS(ctx, server, probeTLS, common.ShutdownTimeout)

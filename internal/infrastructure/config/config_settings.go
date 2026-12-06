@@ -45,6 +45,7 @@ type CommonSettings struct {
 	Tracing         TracingSettings
 	ShutdownTimeout time.Duration
 	ProbeAddress    string
+	ProbeProfiling  bool
 }
 
 type TLSSettings struct {
@@ -91,6 +92,7 @@ func readCommonSettings(reader *Reader) CommonSettings {
 		Tracing:         TracingSettings{Endpoint: reader.ReadURL("RADAR_OTLP_ENDPOINT", "", "https")},
 		ShutdownTimeout: reader.ReadDuration("RADAR_SHUTDOWN_TIMEOUT", DurationRule{Fallback: 20 * time.Second, Minimum: time.Second, Maximum: 120 * time.Second}),
 		ProbeAddress:    reader.ReadAddress("RADAR_PROBE_ADDR", ":9090"),
+		ProbeProfiling:  reader.ReadChoice("RADAR_PROBE_PROFILING", "disabled", "disabled", "enabled") == "enabled",
 	}
 }
 
