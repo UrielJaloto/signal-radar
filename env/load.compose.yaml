@@ -17,6 +17,12 @@ x-load-app: &load-app
 services:
   kafka:
     extends: { file: compose.yaml, service: kafka }
+    environment:
+      KAFKA_HEAP_OPTS: -Xms2g -Xmx2g
+      KAFKA_JVM_PERFORMANCE_OPTS: >-
+        -server -XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
+        -XX:+ExplicitGCInvokesConcurrent -XX:CICompilerCount=8 -Djava.awt.headless=true
+      RADAR_KAFKA_NETWORK_THREADS: "8"
   postgres:
     extends: { file: compose.yaml, service: postgres }
   redis:
@@ -33,7 +39,7 @@ services:
 
   jetstream:
     <<: *loadgen
-    command: ["go", "run", ".", "serve-jetstream", "-addr", ":8443", "-cert", "/src/env/secrets/tls/loadgen/tls.crt", "-key", "/src/env/secrets/tls/loadgen/tls.key"]
+    command: ["go", "run", ".", "serve-jetstream", "-addr", ":8443", "-profiling", "-cert", "/src/env/secrets/tls/loadgen/tls.crt", "-key", "/src/env/secrets/tls/loadgen/tls.key"]
     ports:
       - "127.0.0.1:18445:8443"
     networks:
@@ -75,6 +81,9 @@ services:
       RADAR_JETSTREAM_URLS: wss://loadgen:8443/subscribe
       RADAR_CURSOR_WRITE_INTERVAL: "20000"
       RADAR_KAFKA_PRODUCER_CONNECTIONS: "4"
+      RADAR_PROBE_PROFILING: enabled
+      RADAR_KAFKA_PRODUCER_LINGER: 50ms
+      RADAR_KAFKA_COMPRESSION: lz4
       SSL_CERT_FILE: /etc/radar/tls/ca.crt
     depends_on:
       radar-provision:

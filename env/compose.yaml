@@ -64,6 +64,8 @@ services:
         transaction.state.log.replication.factor=1
         transaction.state.log.min.isr=1
         log.dirs=/var/lib/kafka/data
+        num.network.threads=$${RADAR_KAFKA_NETWORK_THREADS:-3}
+        num.io.threads=$${RADAR_KAFKA_IO_THREADS:-8}
         EOF
         cat > "$$work/admin.properties" <<EOF
         security.protocol=SASL_SSL
