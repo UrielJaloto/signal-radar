@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"sync"
@@ -35,6 +36,7 @@ type RunSettings struct {
 	DrainBound   time.Duration
 	SearchRate   int
 	StallBound   time.Duration
+	Progress     io.Writer
 }
 
 type Expectation struct {

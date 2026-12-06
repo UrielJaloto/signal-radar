@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -53,4 +54,32 @@ func (w *progressWatch) recordMisses(endpoints map[string]string, counts StageCo
 	}
 	slices.Sort(lost)
 	return lost
+}
+
+const progressInterval = 30 * time.Second
+
+func (r *runner) reportProgress(ctx context.Context, before StageCounts, started time.Time) {
+	if r.settings.Progress == nil {
+		return
+	}
+	ticker := time.NewTicker(progressInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			fmt.Fprintln(r.settings.Progress, formatProgress(readStageCounts(r.browser, r.settings.StageMetrics).Since(before), r.expectation.Rows(), now.Sub(started)))
+		}
+	}
+}
+
+func formatProgress(counts StageCounts, wantRows int, elapsed time.Duration) string {
+	line := fmt.Sprintf("progress %s", elapsed.Round(time.Second))
+	for _, stage := range stageOrder {
+		if count, isMeasured := counts[stage]; isMeasured {
+			line += fmt.Sprintf(" %s=%.0f", stage, count)
+		}
+	}
+	return line + fmt.Sprintf(" rows_wanted=%d", wantRows)
 }

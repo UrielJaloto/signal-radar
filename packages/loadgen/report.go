@@ -42,6 +42,9 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	before := readStageCounts(run.browser, settings.StageMetrics)
 	searchContext, stopSearches := context.WithCancel(ctx)
 	searchers := run.startSearchers(searchContext)
+	progressContext, stopProgress := context.WithCancel(ctx)
+	defer stopProgress()
+	go run.reportProgress(progressContext, before, time.Now())
 	took, err := emit(ctx, run.browser, settings, posts)
 	if err != nil {
 		stopSearches()

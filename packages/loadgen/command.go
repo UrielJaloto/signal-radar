@@ -36,6 +36,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	flags.StringVar(&parsed.authority, "ca", "../../env/secrets/tls/loadgen/ca.crt", "certificate authority of the local stack")
 	flags.StringVar(&parsed.certificate, "cert", "../../env/secrets/tls/loadgen/tls.crt", "TLS certificate of the webhook receiver")
 	flags.StringVar(&parsed.key, "key", "../../env/secrets/tls/loadgen/tls.key", "TLS key of the webhook receiver")
+	parsed.settings.Progress = os.Stderr
 	err := flags.Parse(args)
 	if err == nil {
 		parsed.settings.StageMetrics, err = ParseStageEndpoints(parsed.stageMetrics)

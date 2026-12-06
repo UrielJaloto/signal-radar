@@ -301,3 +301,10 @@ func TestProgressWatch_FailsWhenAStageStaysUnreachable(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatProgress_ListsMeasuredStagesInPipelineOrder(t *testing.T) {
+	line := formatProgress(StageCounts{"index": 40, "ingest": 100}, 400, 61500*time.Millisecond)
+	if line != "progress 1m2s ingest=100 index=40 rows_wanted=400" {
+		t.Fatalf("line = %q", line)
+	}
+}
