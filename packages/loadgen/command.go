@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -30,6 +31,7 @@ func parseRunFlags(args []string) (runFlags, error) {
 	flags.StringVar(&parsed.settings.HookURL, "hook-url", "https://host.docker.internal:8443/hook", "webhook URL the rules deliver to")
 	flags.StringVar(&parsed.stageMetrics, "metrics", defaultStageMetrics, "comma separated <stage>=<metrics url> of the pipeline executables")
 	flags.DurationVar(&parsed.settings.DrainBound, "drain", 10*time.Minute, "how long to wait for every expected row after emitting")
+	flags.StringVar(&parsed.settings.JournalPath, "journal", filepath.Join(os.TempDir(), "radar-loadgen-tenants.json"), "file listing the tenants of the running load, cleaned up by the next run when a run dies")
 	flags.DurationVar(&parsed.settings.StallBound, "stall", time.Minute, "fail when the index stops advancing for this long while rows are missing")
 	flags.IntVar(&parsed.settings.SearchRate, "search-rate", 50, "searches per second while emitting, shared by every search client")
 	flags.StringVar(&parsed.hookAddress, "hook-addr", ":8443", "listen address of the webhook receiver")

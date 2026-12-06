@@ -33,10 +33,11 @@ type JetstreamServer struct {
 	mutex       sync.Mutex
 	subscribers map[chan []byte]struct{}
 	history     []sentFrame
+	patience    time.Duration
 }
 
 func NewJetstreamServer() *JetstreamServer {
-	return &JetstreamServer{subscribers: map[chan []byte]struct{}{}}
+	return &JetstreamServer{subscribers: map[chan []byte]struct{}{}, patience: writeTimeout}
 }
 
 func (s *JetstreamServer) Routes() http.Handler {
@@ -73,12 +74,26 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
 	}
 	for subscriber := range s.subscribers {
-		select {
-		case subscriber <- frame.payload:
-		default:
+		if !deliverFrame(subscriber, frame.payload, s.patience) {
 			delete(s.subscribers, subscriber)
 			close(subscriber)
 		}
+	}
+}
+
+func deliverFrame(subscriber chan []byte, payload []byte, patience time.Duration) bool {
+	select {
+	case subscriber <- payload:
+		return true
+	default:
+	}
+	timeout := time.NewTimer(patience)
+	defer timeout.Stop()
+	select {
+	case subscriber <- payload:
+		return true
+	case <-timeout.C:
+		return false
 	}
 }
 

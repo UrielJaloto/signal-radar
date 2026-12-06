@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -258,6 +260,7 @@ func TestTenantClose_ReportsARefusedDelete(t *testing.T) {
 
 func TestJetstreamServer_DropsASubscriberThatFellBehind(t *testing.T) {
 	server := NewJetstreamServer()
+	server.patience = time.Millisecond
 	stalled, keeping := make(chan []byte), make(chan []byte, 1)
 	server.subscribers[stalled], server.subscribers[keeping] = struct{}{}, struct{}{}
 	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
@@ -306,5 +309,48 @@ func TestFormatProgress_ListsMeasuredStagesInPipelineOrder(t *testing.T) {
 	line := formatProgress(StageCounts{"index": 40, "ingest": 100}, 400, 61500*time.Millisecond)
 	if line != "progress 1m2s ingest=100 index=40 rows_wanted=400" {
 		t.Fatalf("line = %q", line)
+	}
+}
+
+func TestJetstreamServer_WaitsForASubscriberThatCatchesUp(t *testing.T) {
+	server := NewJetstreamServer()
+	slow := make(chan []byte)
+	server.subscribers[slow] = struct{}{}
+	received := make(chan []byte, 1)
+	go func() { received <- <-slow }()
+	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
+	if _, isSubscribed := server.subscribers[slow]; !isSubscribed || string(<-received) != "post" {
+		t.Fatalf("subscribers = %v", server.subscribers)
+	}
+}
+
+func TestTenantJournal_KeepsTenantsUntilCleared(t *testing.T) {
+	journal := tenantJournal{path: filepath.Join(t.TempDir(), "tenants.json")}
+	if leftovers, err := journal.readLeftovers(); err != nil || leftovers != nil {
+		t.Fatalf("empty journal = %v, %v", leftovers, err)
+	}
+	written := []*Tenant{{Key: "key", RuleID: "r1", WatchIDs: []string{"w1"}}}
+	if err := journal.recordSearch(written); err != nil {
+		t.Fatal(err)
+	}
+	leftovers, err := journal.readLeftovers()
+	if err != nil || len(leftovers) != 1 || leftovers[0].Key != "key" || leftovers[0].RuleID != "r1" || leftovers[0].WatchIDs[0] != "w1" {
+		t.Fatalf("leftovers = %+v, error = %v", leftovers, err)
+	}
+	if err := journal.clear(); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.clear(); err != nil {
+		t.Fatalf("second clear = %v", err)
+	}
+}
+
+func TestTenantJournal_RejectsACorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (tenantJournal{path: path}).readLeftovers(); err == nil || !strings.Contains(err.Error(), "decoding tenant journal") {
+		t.Fatalf("error = %v", err)
 	}
 }

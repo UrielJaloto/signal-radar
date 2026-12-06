@@ -37,6 +37,7 @@ type RunSettings struct {
 	SearchRate   int
 	StallBound   time.Duration
 	Progress     io.Writer
+	JournalPath  string
 }
 
 type Expectation struct {

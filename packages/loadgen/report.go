@@ -25,12 +25,16 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	if err := preflight(newBrowser(settings.Endpoints, 0), settings); err != nil {
 		return Report{}, fmt.Errorf("preflight: %w", err)
 	}
+	journal := tenantJournal{path: settings.JournalPath}
+	if err := closeLeftovers(settings.Endpoints, journal); err != nil {
+		return Report{}, err
+	}
 	random := rand.New(rand.NewPCG(uint64(settings.Signals), uint64(settings.Rate)))
 	pool := buildTerms(termPool)
 	runID := fmt.Sprintf("load%d", time.Now().Unix())
 	tenants, err := openTenants(settings, runID, pool, random)
-	defer closeTenants(settings.Endpoints, tenants)
-	if err != nil {
+	defer closeRun(settings.Endpoints, journal, tenants)
+	if err := errors.Join(err, journal.recordSearch(tenants)); err != nil {
 		return Report{}, err
 	}
 	for _, tenant := range tenants {
@@ -57,6 +61,20 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	report := run.report(len(posts), took, errors.Join(indexed, delivered))
 	report.Stages = readStageCounts(run.browser, settings.StageMetrics).Since(before)
 	return report, nil
+}
+
+func closeLeftovers(endpoints Endpoints, journal tenantJournal) error {
+	leftovers, err := journal.readLeftovers()
+	if err != nil {
+		return err
+	}
+	closeTenants(endpoints, leftovers)
+	return journal.clear()
+}
+
+func closeRun(endpoints Endpoints, journal tenantJournal, tenants []*Tenant) {
+	closeTenants(endpoints, tenants)
+	_ = journal.clear()
 }
 
 func closeTenants(endpoints Endpoints, tenants []*Tenant) {
