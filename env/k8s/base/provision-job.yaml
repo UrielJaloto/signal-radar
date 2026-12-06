@@ -35,6 +35,8 @@ spec:
             - configMapRef:
                 name: radar-common
           env:
+            - name: GOMEMLIMIT
+              value: "230MiB"
             - name: RADAR_ADMIN_DATABASE_URL
               value: "postgres://radar_provision@postgres.radar-data.svc.cluster.local:5432/radar?sslmode=verify-full"
             - name: RADAR_MINIO_URL

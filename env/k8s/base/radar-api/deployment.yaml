@@ -54,6 +54,8 @@ spec:
             - configMapRef:
                 name: radar-common
           env:
+            - name: GOMEMLIMIT
+              value: "230MiB"
             - name: RADAR_HTTP_ADDR
               value: ":8080"
             - name: RADAR_PUBLIC_URL

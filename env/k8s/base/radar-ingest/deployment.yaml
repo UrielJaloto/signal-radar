@@ -52,6 +52,8 @@ spec:
             - configMapRef:
                 name: radar-common
           env:
+            - name: GOMEMLIMIT
+              value: "230MiB"
             - name: RADAR_REDIS_URL
               value: "rediss://redis.radar-data.svc.cluster.local:6379"
             - name: RADAR_KAFKA_USERNAME

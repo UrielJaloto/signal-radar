@@ -52,6 +52,8 @@ spec:
             - configMapRef:
                 name: radar-common
           env:
+            - name: GOMEMLIMIT
+              value: "230MiB"
             - name: RADAR_OBJECT_STORE_URL
               value: "https://minio.radar-data.svc.cluster.local:9000"
             - name: AWS_SHARED_CREDENTIALS_FILE
