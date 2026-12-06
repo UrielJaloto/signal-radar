@@ -1,9 +1,11 @@
 package source
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -25,7 +27,7 @@ const (
 )
 
 type websocketConnection interface {
-	Read(ctx context.Context) (websocket.MessageType, []byte, error)
+	Reader(ctx context.Context) (websocket.MessageType, io.Reader, error)
 	CloseNow() error
 }
 
@@ -89,7 +91,7 @@ func (c *JetstreamConnector) Name() string {
 	return blueskySource
 }
 
-func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	state := &streamState{cursor: startCursor}
 	for {
 		lost := c.readConnectionEvents(ctx, state, emit)
@@ -107,7 +109,7 @@ func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emi
 	}
 }
 
-func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *streamState, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *streamState, emit func(context.Context, []ingestion.SourceItem) error) error {
 	connection, err := c.dialer(ctx, buildJetstreamURL(c.settings.URLs[state.urlIndex], state.cursor))
 	if err != nil {
 		return fmt.Errorf("dialing jetstream: %w", err)
@@ -115,29 +117,32 @@ func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *st
 	defer connection.CloseNow()
 	readContext, stopWatching := c.watchIdleConnection(ctx)
 	defer stopWatching()
+	frames := startFrameReader(readContext, connection)
+	defer frames.stop()
 	for {
-		_, message, err := connection.Read(readContext.ctx)
-		if err != nil {
-			return fmt.Errorf("reading jetstream: %w", err)
+		batch, isOpen := frames.collectBatch()
+		if len(batch) > 0 {
+			state.failures, state.urlFailures = 0, 0
+			if err := c.emitPosts(ctx, state, batch, emit); err != nil {
+				return err
+			}
 		}
-		readContext.recordActivity()
-		state.failures, state.urlFailures = 0, 0
-		if err := c.emitPost(ctx, state, message, emit); err != nil {
-			return err
+		if !isOpen {
+			return frames.failure
 		}
 	}
 }
 
-func (c *JetstreamConnector) emitPost(ctx context.Context, state *streamState, message []byte, emit func(context.Context, ingestion.SourceItem) error) error {
-	item, isPost := decodePost(message)
-	if !isPost {
+func (c *JetstreamConnector) emitPosts(ctx context.Context, state *streamState, batch []*bytes.Buffer, emit func(context.Context, []ingestion.SourceItem) error) error {
+	posts := decodePosts(batch)
+	if len(posts) == 0 {
 		return nil
 	}
-	if err := c.emitter.EmitItem(ctx, emit, item); err != nil {
+	if err := c.emitter.EmitItems(ctx, emit, posts); err != nil {
 		state.emitError = err
 		return err
 	}
-	state.cursor = item.Cursor
+	state.cursor = posts[len(posts)-1].Cursor
 	return nil
 }
 

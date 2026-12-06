@@ -25,6 +25,8 @@ const (
 	defaultProducerLinger         = 10 * time.Millisecond
 	defaultCompression            = "snappy"
 	maximumBufferedRecords        = 1_000_000
+	defaultProducerConnections    = 1
+	maximumProducerConnections    = 16
 )
 
 var (
@@ -67,6 +69,7 @@ type KafkaSettings struct {
 	MaximumBufferedRecords int
 	ProducerLinger         time.Duration
 	Compression            string
+	ProducerConnections    int
 }
 
 type RedisSettings struct {
@@ -135,6 +138,9 @@ func readKafkaSettings(reader *Reader) KafkaSettings {
 		}),
 		ProducerLinger: reader.ReadDuration("RADAR_KAFKA_PRODUCER_LINGER", DurationRule{Fallback: defaultProducerLinger, Minimum: 0, Maximum: time.Second}),
 		Compression:    reader.ReadChoice("RADAR_KAFKA_COMPRESSION", defaultCompression, "none", "gzip", "snappy", "lz4", "zstd"),
+		ProducerConnections: reader.ReadInteger("RADAR_KAFKA_PRODUCER_CONNECTIONS", IntegerRule{
+			Fallback: defaultProducerConnections, Minimum: 1, Maximum: maximumProducerConnections,
+		}),
 	}
 }
 

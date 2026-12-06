@@ -156,7 +156,7 @@ func TestGitHubConnector_Poll_Errors(t *testing.T) {
 		t.Fatalf("shape error = %v", err)
 	}
 	server.body = gitHubEvents
-	if err := connector.poll(context.Background(), func(context.Context, ingestion.SourceItem) error { return errEmit }); !errors.Is(err, errEmit) {
+	if err := connector.poll(context.Background(), func(context.Context, []ingestion.SourceItem) error { return errEmit }); !errors.Is(err, errEmit) {
 		t.Fatalf("emit error = %v", err)
 	}
 	connector.settings.BaseURL = "://bad"
@@ -167,7 +167,7 @@ func TestGitHubConnector_Poll_Errors(t *testing.T) {
 
 func TestGitHubConnector_Stream_StopsOnEmitError(t *testing.T) {
 	connector, _ := startGitHub(t, &gitHubServer{status: http.StatusOK, body: gitHubEvents, remaining: "10"}, "")
-	err := connector.Stream(context.Background(), "ignored", func(context.Context, ingestion.SourceItem) error { return errEmit })
+	err := connector.Stream(context.Background(), "ignored", func(context.Context, []ingestion.SourceItem) error { return errEmit })
 	if !errors.Is(err, errEmit) || connector.Name() != "github" {
 		t.Fatalf("error = %v", err)
 	}

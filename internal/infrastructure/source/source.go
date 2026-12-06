@@ -71,11 +71,17 @@ type itemEmitter struct {
 	drops  DropRecorder
 }
 
-func (e itemEmitter) EmitItem(ctx context.Context, emit func(context.Context, ingestion.SourceItem) error, item ingestion.SourceItem) error {
-	err := emit(ctx, item)
-	var dropped *ingestion.DroppedItemError
+func (e itemEmitter) EmitItem(ctx context.Context, emit func(context.Context, []ingestion.SourceItem) error, item ingestion.SourceItem) error {
+	return e.EmitItems(ctx, emit, []ingestion.SourceItem{item})
+}
+
+func (e itemEmitter) EmitItems(ctx context.Context, emit func(context.Context, []ingestion.SourceItem) error, items []ingestion.SourceItem) error {
+	err := emit(ctx, items)
+	var dropped *ingestion.DroppedItemsError
 	if errors.As(err, &dropped) {
-		e.drops.CountDropped(e.source, dropped.Reason)
+		for _, reason := range dropped.Reasons {
+			e.drops.CountDropped(e.source, reason)
+		}
 		return nil
 	}
 	return err

@@ -157,12 +157,12 @@ func TestProducer_RoundTrip(t *testing.T) {
 	if err := publisher.PublishRaw(testContext(t), exampleRaw); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	if err := publisher.AwaitPublished(testContext(t), exampleRaw.Source); err != nil || observer.ingested[exampleRaw.Source] != 1 {
+	if err := <-publisher.Checkpoint(exampleRaw.Source); err != nil || observer.ingested[exampleRaw.Source] != 1 {
 		t.Fatalf("await: %v, ingested = %v", err, observer.ingested)
 	}
 	record := consumeRecords(t, topics.Raw, 1)[0]
 	decoded := exampleRawMessage.ProtoReflect().New().Interface()
-	if err := decoding.Unmarshal(record.Value, decoded); err != nil {
+	if err := decodeMessage(record, decoded); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	requireMessage(t, decoded, exampleRawMessage)
@@ -206,12 +206,12 @@ func TestProvisioner_ACLs_LeastPrivilege(t *testing.T) {
 
 func publishDeadLetters(t *testing.T, admin *Connection, topic string, moments []time.Time) {
 	t.Helper()
-	value, err := encoding.Marshal(exampleMatchedMessage)
+	value, err := encodeMessage(exampleMatchedMessage)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	for _, moment := range moments {
-		record := &kgo.Record{Topic: topic, Key: []byte("9f2c1a"), Value: value, Timestamp: moment}
+		record := &kgo.Record{Topic: topic, Key: []byte("9f2c1a"), Value: value, Timestamp: moment, Headers: []kgo.RecordHeader{protobufHeader}}
 		if err := admin.client.ProduceSync(testContext(t), record).FirstErr(); err != nil {
 			t.Fatalf("produce: %v", err)
 		}

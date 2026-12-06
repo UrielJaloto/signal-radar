@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,10 +171,10 @@ func watchItems(ctx context.Context, connector *JetstreamConnector, cursor strin
 	emitted := &atomic.Int32{}
 	go func() {
 		var items []ingestion.SourceItem
-		err := connector.Stream(ctx, cursor, func(_ context.Context, item ingestion.SourceItem) error {
-			items = append(items, item)
-			emitted.Add(1)
-			if len(items) == count {
+		err := connector.Stream(ctx, cursor, func(_ context.Context, batch []ingestion.SourceItem) error {
+			items = append(items, batch...)
+			emitted.Add(int32(len(batch)))
+			if len(items) >= count {
 				return errEmit
 			}
 			return nil
@@ -349,17 +350,17 @@ func TestReconnector_Wait_UsesBackoff(t *testing.T) {
 func TestItemEmitter_EmitItem_Cases(t *testing.T) {
 	drops := &recordingDrops{}
 	emitter := itemEmitter{source: "bluesky", drops: drops}
-	dropped := func(context.Context, ingestion.SourceItem) error {
-		return &ingestion.DroppedItemError{Reason: "too_long"}
+	dropped := func(context.Context, []ingestion.SourceItem) error {
+		return &ingestion.DroppedItemsError{Reasons: []string{"too_long", "empty"}}
 	}
-	if err := emitter.EmitItem(context.Background(), dropped, ingestion.SourceItem{}); err != nil || len(drops.reasons) != 1 || drops.reasons[0] != "bluesky:too_long" {
+	if err := emitter.EmitItems(context.Background(), dropped, make([]ingestion.SourceItem, 3)); err != nil || !slices.Equal(drops.reasons, []string{"bluesky:too_long", "bluesky:empty"}) {
 		t.Fatalf("error = %v, drops = %v", err, drops.reasons)
 	}
-	failing := func(context.Context, ingestion.SourceItem) error { return errEmit }
+	failing := func(context.Context, []ingestion.SourceItem) error { return errEmit }
 	if err := emitter.EmitItem(context.Background(), failing, ingestion.SourceItem{}); !errors.Is(err, errEmit) {
 		t.Fatalf("error = %v", err)
 	}
-	accepted := func(context.Context, ingestion.SourceItem) error { return nil }
+	accepted := func(context.Context, []ingestion.SourceItem) error { return nil }
 	if err := emitter.EmitItem(context.Background(), accepted, ingestion.SourceItem{}); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -402,9 +403,9 @@ func BenchmarkJetstreamConnector_Stream(b *testing.B) {
 	ctx, cancel := context.WithCancel(context.Background())
 	received := 0
 	b.ResetTimer()
-	_ = connector.Stream(ctx, "", func(context.Context, ingestion.SourceItem) error {
-		received++
-		if received == b.N {
+	_ = connector.Stream(ctx, "", func(_ context.Context, batch []ingestion.SourceItem) error {
+		received += len(batch)
+		if received >= b.N {
 			cancel()
 		}
 		return nil

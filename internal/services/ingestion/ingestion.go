@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
@@ -20,12 +21,12 @@ var dropReasons = map[error]string{
 
 type Connector interface {
 	Name() string
-	Stream(ctx context.Context, startCursor string, emit func(context.Context, SourceItem) error) error
+	Stream(ctx context.Context, startCursor string, emit func(context.Context, []SourceItem) error) error
 }
 
 type RawPublisher interface {
 	PublishRaw(ctx context.Context, raw RawSignal) error
-	AwaitPublished(ctx context.Context, source string) error
+	Checkpoint(source string) <-chan error
 }
 
 type CursorStore interface {
@@ -37,12 +38,12 @@ type Clock interface {
 	Now() time.Time
 }
 
-type DroppedItemError struct {
-	Reason string
+type DroppedItemsError struct {
+	Reasons []string
 }
 
-func (e *DroppedItemError) Error() string {
-	return "dropped source item: " + e.Reason
+func (e *DroppedItemsError) Error() string {
+	return "dropped source items: " + strings.Join(e.Reasons, ", ")
 }
 
 type Service struct {
@@ -55,9 +56,11 @@ type Service struct {
 
 type connectorRun struct {
 	service       *Service
-	published     int
+	unwritten     int
 	lastCursor    string
+	sealedCursor  string
 	writtenCursor string
+	pending       []pendingCheckpoint
 }
 
 func NewService(connector Connector, publisher RawPublisher, cursors CursorStore, clock Clock, cursorInterval int) *Service {
@@ -72,8 +75,8 @@ func (s *Service) RunConnector(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading cursor of %s: %w", s.connector.Name(), err)
 	}
-	run := &connectorRun{service: s, lastCursor: startCursor, writtenCursor: startCursor}
-	streamError := s.connector.Stream(ctx, startCursor, run.emitItem)
+	run := &connectorRun{service: s, lastCursor: startCursor, sealedCursor: startCursor, writtenCursor: startCursor}
+	streamError := s.connector.Stream(ctx, startCursor, run.emitBatch)
 	if err := run.writeFinalCursor(ctx); err != nil {
 		return errors.Join(streamError, err)
 	}
@@ -83,50 +86,47 @@ func (s *Service) RunConnector(ctx context.Context) error {
 	return nil
 }
 
-func (r *connectorRun) emitItem(ctx context.Context, item SourceItem) error {
-	built, err := signal.NewSignal(signal.SignalInput{
-		Source: r.service.connector.Name(), ExternalID: item.ExternalID, URL: item.URL, AuthorHandle: item.AuthorHandle,
-		Language: item.Language, Text: item.Text, PublishedAt: item.PublishedAt, ReceivedAt: r.service.clock.Now(),
-	})
-	if err != nil {
-		return toDropError(err)
+func (r *connectorRun) emitBatch(ctx context.Context, items []SourceItem) error {
+	if len(items) == 0 {
+		return nil
 	}
-	if err := r.service.publisher.PublishRaw(ctx, toRawSignal(built)); err != nil {
-		return fmt.Errorf("publishing raw signal: %w", err)
+	outcome := r.service.publishInParallel(ctx, items)
+	if outcome.err != nil {
+		return outcome.err
 	}
-	r.published++
-	r.lastCursor = item.Cursor
-	if r.published%r.service.cursorInterval == 0 {
-		return r.writeCursor(ctx)
+	if outcome.published > 0 {
+		r.unwritten += outcome.published
+		r.lastCursor = items[len(items)-1].Cursor
+	}
+	if r.unwritten >= r.service.cursorInterval {
+		r.checkpoint()
+	}
+	if err := r.writeAcknowledged(ctx, maximumPendingCheckpoints); err != nil {
+		return err
+	}
+	if len(outcome.dropReasons) > 0 {
+		return &DroppedItemsError{Reasons: outcome.dropReasons}
 	}
 	return nil
 }
 
-func toDropError(err error) error {
+func findDropReason(err error) (string, bool) {
 	for cause, reason := range dropReasons {
 		if errors.Is(err, cause) {
-			return &DroppedItemError{Reason: reason}
+			return reason, true
 		}
 	}
-	return err
+	return "", false
 }
 
 func (r *connectorRun) writeFinalCursor(ctx context.Context) error {
-	if r.lastCursor == r.writtenCursor {
+	if r.lastCursor != r.sealedCursor {
+		r.checkpoint()
+	}
+	if len(r.pending) == 0 {
 		return nil
 	}
 	finalContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalCursorWriteTimeout)
 	defer cancel()
-	return r.writeCursor(finalContext)
-}
-
-func (r *connectorRun) writeCursor(ctx context.Context) error {
-	if err := r.service.publisher.AwaitPublished(ctx, r.service.connector.Name()); err != nil {
-		return fmt.Errorf("awaiting published signals: %w", err)
-	}
-	if err := r.service.cursors.WriteCursor(ctx, r.service.connector.Name(), r.lastCursor); err != nil {
-		return fmt.Errorf("writing cursor: %w", err)
-	}
-	r.writtenCursor = r.lastCursor
-	return nil
+	return r.writeAcknowledged(finalContext, 0)
 }

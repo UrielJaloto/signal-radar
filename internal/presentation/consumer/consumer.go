@@ -17,16 +17,19 @@ import (
 )
 
 const (
-	outboxIDHeader = "outbox-id"
-	replayedHeader = "replayed"
-	keySeparator   = ":"
+	contentTypeHeader   = "content-type"
+	protobufContentType = "application/x-protobuf"
+	outboxIDHeader      = "outbox-id"
+	replayedHeader      = "replayed"
+	keySeparator        = ":"
 )
 
 var (
 	ErrMissingTLS      = errors.New("kafka consumer requires a tls configuration")
 	ErrConsumerStalled = errors.New("kafka consumer stalled")
 	errMalformed       = errors.New("malformed record")
-	decodeSettings     = protojson.UnmarshalOptions{DiscardUnknown: true}
+	legacyDecoding     = protojson.UnmarshalOptions{DiscardUnknown: true}
+	protobufDecoding   = proto.UnmarshalOptions{DiscardUnknown: true}
 )
 
 type Record struct {
@@ -118,7 +121,11 @@ func collectRecords(fetches kgo.Fetches) []Record {
 }
 
 func decodeEvent(record Record, message proto.Message) error {
-	if err := decodeSettings.Unmarshal(record.Value, message); err != nil {
+	decode := legacyDecoding.Unmarshal
+	if record.Headers[contentTypeHeader] == protobufContentType {
+		decode = protobufDecoding.Unmarshal
+	}
+	if err := decode(record.Value, message); err != nil {
 		return fmt.Errorf("%w: %s partition %d offset %d: %w", errMalformed, record.Topic, record.Partition, record.Offset, err)
 	}
 	return nil

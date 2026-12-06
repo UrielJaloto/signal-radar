@@ -143,7 +143,7 @@ func TestFeedConnector_Poll_SkipsSeen(t *testing.T) {
 	seen.seen = map[string]bool{}
 	connector.validators = map[string]feedValidators{}
 	calls := 0
-	failSecond := func(_ context.Context, item ingestion.SourceItem) error {
+	failSecond := func(_ context.Context, batch []ingestion.SourceItem) error {
 		calls++
 		if calls == 2 {
 			return errEmit
@@ -244,7 +244,7 @@ func TestFeedConnector_Stream_StopsOnEmitError(t *testing.T) {
 	connector, _, _ := startFeeds(t, &feedServer{body: rssFeed, status: http.StatusOK})
 	connector.settings.URLs = append(connector.settings.URLs, "://bad")
 	connector.breakers["://bad"] = resilience.NewBreaker(feedBreakerSettings, connector.clock)
-	err := connector.Stream(context.Background(), "ignored", func(context.Context, ingestion.SourceItem) error { return errEmit })
+	err := connector.Stream(context.Background(), "ignored", func(context.Context, []ingestion.SourceItem) error { return errEmit })
 	if !errors.Is(err, errEmit) || connector.Name() != "feed" {
 		t.Fatalf("error = %v", err)
 	}

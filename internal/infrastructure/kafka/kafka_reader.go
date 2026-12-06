@@ -8,13 +8,10 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
-	"google.golang.org/protobuf/encoding/protojson"
 
 	eventsv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1"
 	"github.com/UrielJaloto/signal-radar/internal/services/deadletter"
 )
-
-var decoding = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 type DeadLetterReader struct {
 	settings ConnectionSettings
@@ -128,7 +125,7 @@ func (r *readRun) visitRecord(ctx context.Context, record *kgo.Record) error {
 
 func decodeDeadLetter(record *kgo.Record) (deadletter.DeadLetter, error) {
 	message := &eventsv1.MatchedSignal{}
-	if err := decoding.Unmarshal(record.Value, message); err != nil {
+	if err := decodeMessage(record, message); err != nil {
 		return deadletter.DeadLetter{}, fmt.Errorf("decoding dead letter at offset %d: %w", record.Offset, err)
 	}
 	letter := deadletter.DeadLetter{Record: readDeadLetter(message), DeadLetteredAt: record.Timestamp}

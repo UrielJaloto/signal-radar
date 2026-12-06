@@ -103,11 +103,11 @@ func (c *FeedConnector) Name() string {
 	return feedSource
 }
 
-func (c *FeedConnector) Stream(ctx context.Context, _ string, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *FeedConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	return c.poller.PollEvery(ctx, func(ctx context.Context) error { return c.poll(ctx, emit) })
 }
 
-func (c *FeedConnector) poll(ctx context.Context, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *FeedConnector) poll(ctx context.Context, emit func(context.Context, []ingestion.SourceItem) error) error {
 	var failures []error
 	for _, result := range c.fetchFeeds(ctx) {
 		if result.err != nil {
@@ -173,7 +173,7 @@ func (c *FeedConnector) fetchFeed(ctx context.Context, address string) ([]ingest
 	return items, nil
 }
 
-func (c *FeedConnector) emitUnseen(ctx context.Context, items []ingestion.SourceItem, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *FeedConnector) emitUnseen(ctx context.Context, items []ingestion.SourceItem, emit func(context.Context, []ingestion.SourceItem) error) error {
 	fingerprints := make([]string, len(items))
 	for index, item := range items {
 		fingerprints[index] = signal.CalculateFingerprint(feedSource, item.ExternalID)

@@ -83,11 +83,11 @@ func (c *GitHubConnector) Name() string {
 	return gitHubSource
 }
 
-func (c *GitHubConnector) Stream(ctx context.Context, _ string, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *GitHubConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	return c.poller.PollEvery(ctx, func(ctx context.Context) error { return c.poll(ctx, emit) })
 }
 
-func (c *GitHubConnector) poll(ctx context.Context, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *GitHubConnector) poll(ctx context.Context, emit func(context.Context, []ingestion.SourceItem) error) error {
 	events, err := c.fetchEvents(ctx)
 	if err != nil {
 		return &PollError{Source: gitHubSource, Cause: err}

@@ -3,12 +3,17 @@ package consumer
 import (
 	"context"
 	"errors"
+	"runtime"
+	"sync"
 
 	eventsv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1"
 	"github.com/UrielJaloto/signal-radar/internal/services/matching"
 )
 
-const undecodableReason = "undecodable"
+const (
+	undecodableReason  = "undecodable"
+	minimumDecodeChunk = 256
+)
 
 type SignalMatcher interface {
 	MatchBatch(ctx context.Context, batch []matching.RawSignal) (matching.MatchReport, error)
@@ -73,16 +78,46 @@ func decodeWatchChange(record Record) (matching.WatchChange, error) {
 	}, nil
 }
 
+type decodedChunk[T any] struct {
+	values   []T
+	failures []error
+}
+
 func decodeEach[T any](records []Record, decode func(Record) (T, error)) ([]T, []error) {
-	values := make([]T, 0, len(records))
-	var failures []error
+	if len(records) <= minimumDecodeChunk {
+		chunk := decodeChunk(records, decode)
+		return chunk.values, chunk.failures
+	}
+	size := max(minimumDecodeChunk, (len(records)+runtime.GOMAXPROCS(0)-1)/runtime.GOMAXPROCS(0))
+	chunks := make([]decodedChunk[T], (len(records)+size-1)/size)
+	var group sync.WaitGroup
+	for position := range chunks {
+		part := records[position*size : min((position+1)*size, len(records))]
+		group.Go(func() { chunks[position] = decodeChunk(part, decode) })
+	}
+	group.Wait()
+	return mergeChunks(chunks, len(records))
+}
+
+func decodeChunk[T any](records []Record, decode func(Record) (T, error)) decodedChunk[T] {
+	chunk := decodedChunk[T]{values: make([]T, 0, len(records))}
 	for _, record := range records {
 		value, err := decode(record)
 		if err != nil {
-			failures = append(failures, err)
+			chunk.failures = append(chunk.failures, err)
 			continue
 		}
-		values = append(values, value)
+		chunk.values = append(chunk.values, value)
+	}
+	return chunk
+}
+
+func mergeChunks[T any](chunks []decodedChunk[T], capacity int) ([]T, []error) {
+	values := make([]T, 0, capacity)
+	var failures []error
+	for _, chunk := range chunks {
+		values = append(values, chunk.values...)
+		failures = append(failures, chunk.failures...)
 	}
 	return values, failures
 }

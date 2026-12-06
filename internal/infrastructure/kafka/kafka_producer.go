@@ -3,12 +3,11 @@ package kafka
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/tracing"
@@ -28,7 +27,6 @@ const (
 )
 
 var (
-	encoding     = protojson.MarshalOptions{UseProtoNames: true}
 	replayedFlag = kgo.RecordHeader{Key: replayedHeader, Value: []byte("true")}
 )
 
@@ -42,7 +40,6 @@ type outgoingRecord struct {
 type recordProducer interface {
 	ProduceSync(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults
 	Produce(ctx context.Context, record *kgo.Record, promise func(*kgo.Record, error))
-	Flush(ctx context.Context) error
 }
 
 type rawPublishObserver interface {
@@ -56,6 +53,7 @@ type nowReader interface {
 
 type Producer struct {
 	client     recordProducer
+	spread     []recordProducer
 	propagator tracing.Propagator
 }
 
@@ -64,12 +62,7 @@ type RawPublisher struct {
 	topic    string
 	clock    nowReader
 	observer rawPublishObserver
-	failures *sourceFailures
-}
-
-type sourceFailures struct {
-	mutex    sync.Mutex
-	bySource map[string]error
+	tracked  *checkpoints
 }
 
 type MatchedPublisher struct {
@@ -104,11 +97,15 @@ type SpikePublisher struct {
 }
 
 func NewProducer(connection *Connection, propagator tracing.Propagator) *Producer {
-	return &Producer{client: connection.client, propagator: propagator}
+	spread := make([]recordProducer, 0, len(connection.producers))
+	for _, client := range connection.producers {
+		spread = append(spread, client)
+	}
+	return &Producer{client: connection.client, spread: spread, propagator: propagator}
 }
 
 func NewRawPublisher(producer *Producer, topics TopicNames, clock nowReader, observer rawPublishObserver) RawPublisher {
-	return RawPublisher{producer: producer, topic: topics.Raw, clock: clock, observer: observer, failures: &sourceFailures{bySource: map[string]error{}}}
+	return RawPublisher{producer: producer, topic: topics.Raw, clock: clock, observer: observer, tracked: newCheckpoints()}
 }
 
 func NewMatchedPublisher(producer *Producer, topics TopicNames) MatchedPublisher {
@@ -141,38 +138,21 @@ func (p RawPublisher) PublishRaw(ctx context.Context, raw ingestion.RawSignal) e
 		return err
 	}
 	started := p.clock.Now()
+	tracked := p.tracked.track(raw.Source)
 	p.producer.produceAsync(ctx, records[0], func(err error) {
 		if err != nil {
-			p.failures.record(raw.Source, wrapError("producing raw signal", err))
+			p.tracked.settle(raw.Source, tracked, wrapError("producing raw signal", err))
 			return
 		}
 		p.observer.ObserveProducerLatency(p.topic, p.clock.Now().Sub(started))
 		p.observer.CountIngested(raw.Source)
+		p.tracked.settle(raw.Source, tracked, nil)
 	})
 	return nil
 }
 
-func (p RawPublisher) AwaitPublished(ctx context.Context, source string) error {
-	if err := p.producer.client.Flush(ctx); err != nil {
-		return wrapError("flushing raw signals", err)
-	}
-	return p.failures.take(source)
-}
-
-func (f *sourceFailures) record(source string, err error) {
-	f.mutex.Lock()
-	defer f.mutex.Unlock()
-	if f.bySource[source] == nil {
-		f.bySource[source] = err
-	}
-}
-
-func (f *sourceFailures) take(source string) error {
-	f.mutex.Lock()
-	defer f.mutex.Unlock()
-	err := f.bySource[source]
-	delete(f.bySource, source)
-	return err
+func (p RawPublisher) Checkpoint(source string) <-chan error {
+	return p.tracked.seal(source)
 }
 
 func (p MatchedPublisher) PublishMatched(ctx context.Context, matched []matching.MatchedSignal) error {
@@ -200,7 +180,11 @@ func (p DeadLetterPublisher) PublishDeadLetter(ctx context.Context, letter enric
 }
 
 func (p ReplayPublisher) PublishRaw(ctx context.Context, archived archiving.ArchivedRecord) error {
-	record := &kgo.Record{Topic: p.topics.Raw, Key: archived.Key, Value: archived.Value, Headers: []kgo.RecordHeader{replayedFlag}}
+	headers := []kgo.RecordHeader{replayedFlag}
+	if contentType, isTyped := archived.Headers[contentTypeHeader]; isTyped {
+		headers = append(headers, kgo.RecordHeader{Key: contentTypeHeader, Value: []byte(contentType)})
+	}
+	record := &kgo.Record{Topic: p.topics.Raw, Key: archived.Key, Value: archived.Value, Headers: headers}
 	return p.producer.produceRecords(ctx, []*kgo.Record{record})
 }
 
@@ -242,10 +226,27 @@ func (p *Producer) produceRecords(ctx context.Context, records []*kgo.Record) er
 	return err
 }
 
+func (p *Producer) spreadClients() []recordProducer {
+	if len(p.spread) == 0 {
+		return []recordProducer{p.client}
+	}
+	return p.spread
+}
+
+func (p *Producer) pickClient(key []byte) recordProducer {
+	clients := p.spreadClients()
+	if len(clients) == 1 {
+		return clients[0]
+	}
+	hash := fnv.New32a()
+	_, _ = hash.Write(key)
+	return clients[hash.Sum32()%uint32(len(clients))]
+}
+
 func (p *Producer) produceAsync(ctx context.Context, record *kgo.Record, done func(error)) {
 	spanContext, end := tracing.StartSpan(ctx, "kafka produce")
 	record.Headers = append(record.Headers, buildHeaders(p.propagator.InjectHeaders(spanContext))...)
-	p.client.Produce(ctx, record, func(_ *kgo.Record, err error) {
+	p.pickClient(record.Key).Produce(ctx, record, func(_ *kgo.Record, err error) {
 		end(err)
 		done(err)
 	})
@@ -254,11 +255,12 @@ func (p *Producer) produceAsync(ctx context.Context, record *kgo.Record, done fu
 func encodeRecords(outgoing []outgoingRecord) ([]*kgo.Record, error) {
 	records := make([]*kgo.Record, 0, len(outgoing))
 	for _, item := range outgoing {
-		value, err := encoding.Marshal(item.message)
+		value, err := encodeMessage(item.message)
 		if err != nil {
 			return nil, fmt.Errorf("encoding %s record: %w", item.topic, err)
 		}
-		records = append(records, &kgo.Record{Topic: item.topic, Key: []byte(item.key), Value: value, Headers: item.headers})
+		headers := append([]kgo.RecordHeader{protobufHeader}, item.headers...)
+		records = append(records, &kgo.Record{Topic: item.topic, Key: []byte(item.key), Value: value, Headers: headers})
 	}
 	return records, nil
 }

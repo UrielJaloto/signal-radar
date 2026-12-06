@@ -431,15 +431,16 @@ func TestLoadIngestSettings_PublishTuning(t *testing.T) {
 
 func TestLoadIngestSettings_ProducerTuning(t *testing.T) {
 	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables)))
-	if err != nil || settings.Kafka.ProducerLinger != 10*time.Millisecond || settings.Kafka.Compression != "snappy" {
-		t.Fatalf("linger = %v, compression = %q, error = %v", settings.Kafka.ProducerLinger, settings.Kafka.Compression, err)
+	if err != nil || settings.Kafka.ProducerLinger != 10*time.Millisecond || settings.Kafka.Compression != "snappy" || settings.Kafka.ProducerConnections != 1 {
+		t.Fatalf("linger = %v, compression = %q, connections = %d, error = %v", settings.Kafka.ProducerLinger, settings.Kafka.Compression, settings.Kafka.ProducerConnections, err)
 	}
-	tuned := map[string]string{"RADAR_KAFKA_PRODUCER_LINGER": "25ms", "RADAR_KAFKA_COMPRESSION": "lz4"}
+	tuned := map[string]string{"RADAR_KAFKA_PRODUCER_LINGER": "25ms", "RADAR_KAFKA_COMPRESSION": "lz4", "RADAR_KAFKA_PRODUCER_CONNECTIONS": "4"}
 	settings, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, tuned)))
-	if err != nil || settings.Kafka.ProducerLinger != 25*time.Millisecond || settings.Kafka.Compression != "lz4" {
-		t.Fatalf("linger = %v, compression = %q, error = %v", settings.Kafka.ProducerLinger, settings.Kafka.Compression, err)
+	if err != nil || settings.Kafka.ProducerLinger != 25*time.Millisecond || settings.Kafka.Compression != "lz4" || settings.Kafka.ProducerConnections != 4 {
+		t.Fatalf("linger = %v, compression = %q, connections = %d, error = %v", settings.Kafka.ProducerLinger, settings.Kafka.Compression, settings.Kafka.ProducerConnections, err)
 	}
-	_, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_KAFKA_PRODUCER_LINGER": "2s", "RADAR_KAFKA_COMPRESSION": "brotli"})))
+	_, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_KAFKA_PRODUCER_LINGER": "2s", "RADAR_KAFKA_COMPRESSION": "brotli", "RADAR_KAFKA_PRODUCER_CONNECTIONS": "17"})))
+	requireProblem(t, err, "RADAR_KAFKA_PRODUCER_CONNECTIONS: out of range 1..16")
 	requireProblem(t, err, "RADAR_KAFKA_PRODUCER_LINGER: out of range 0s..1s")
 	requireProblem(t, err, "RADAR_KAFKA_COMPRESSION: must be one of none, gzip, snappy, lz4, zstd")
 }

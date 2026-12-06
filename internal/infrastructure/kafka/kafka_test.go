@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -57,20 +59,13 @@ type fixedClock struct{ moment time.Time }
 func (c fixedClock) Now() time.Time { return c.moment }
 
 type recordingClient struct {
-	records  []*kgo.Record
-	err      error
-	flushErr error
-	flushes  int
+	records []*kgo.Record
+	err     error
 }
 
 func (c *recordingClient) Produce(_ context.Context, record *kgo.Record, promise func(*kgo.Record, error)) {
 	c.records = append(c.records, record)
 	promise(record, c.err)
-}
-
-func (c *recordingClient) Flush(context.Context) error {
-	c.flushes++
-	return c.flushErr
 }
 
 type publishObserver struct {
@@ -129,7 +124,7 @@ func decodeSingle(t *testing.T, client *recordingClient, message proto.Message) 
 	if len(client.records) != 1 {
 		t.Fatalf("records = %d, want 1", len(client.records))
 	}
-	if err := decoding.Unmarshal(client.records[0].Value, message); err != nil {
+	if err := decodeMessage(client.records[0], message); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	return client.records[0]
@@ -217,8 +212,8 @@ func TestRawPublisher_DecodesExample(t *testing.T) {
 	if err := publisher.PublishRaw(context.Background(), exampleRaw); err != nil {
 		t.Fatalf("error = %v", err)
 	}
-	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); err != nil || client.flushes != 1 {
-		t.Fatalf("await error = %v, flushes = %d", err, client.flushes)
+	if err := <-publisher.Checkpoint(exampleRaw.Source); err != nil {
+		t.Fatalf("checkpoint error = %v", err)
 	}
 	if observer.ingested[exampleRaw.Source] != 1 || !slices.Equal(observer.latencies["signals.raw"], []time.Duration{time.Millisecond}) {
 		t.Fatalf("ingested = %v, latencies = %v", observer.ingested, observer.latencies)
@@ -311,12 +306,15 @@ func TestReplayPublisher_PublishMatched_DecodesExample(t *testing.T) {
 
 func TestReplayPublisher_PublishRaw_KeepsArchivedBytes(t *testing.T) {
 	producer, client := newRecordingProducer()
-	archived := archiving.ArchivedRecord{Key: []byte("hackernews:1"), Value: []byte(`{"version":1}`)}
+	archived := archiving.ArchivedRecord{Key: []byte("hackernews:1"), Value: []byte(`{"version":1}`), Headers: map[string]string{contentTypeHeader: protobufContentType, "traceparent": "x"}}
 	if err := NewReplayPublisher(producer, NewTopicNames("")).PublishRaw(context.Background(), archived); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	record := client.records[0]
 	flag, _ := readHeader(record, replayedHeader)
+	if contentType, _ := readHeader(record, contentTypeHeader); contentType != protobufContentType {
+		t.Fatalf("content type = %q", contentType)
+	}
 	if record.Topic != "signals.raw" || string(record.Key) != "hackernews:1" || string(record.Value) != `{"version":1}` || flag != "true" {
 		t.Fatalf("record = %+v", record)
 	}
@@ -363,7 +361,7 @@ func TestProducer_RefusesInvalidText(t *testing.T) {
 	}
 }
 
-func TestRawPublisher_AwaitPublished_ReturnsTheFirstFailureOfThatSourceOnce(t *testing.T) {
+func TestRawPublisher_Checkpoint_ReportsTheFirstFailureOfThatSourceOnly(t *testing.T) {
 	publisher, client, observer := newRawPublisherDoubles()
 	client.err = errBroker
 	if err := publisher.PublishRaw(context.Background(), exampleRaw); err != nil {
@@ -371,38 +369,62 @@ func TestRawPublisher_AwaitPublished_ReturnsTheFirstFailureOfThatSourceOnce(t *t
 	}
 	client.err = timeoutError{}
 	_ = publisher.PublishRaw(context.Background(), exampleRaw)
-	if err := publisher.AwaitPublished(context.Background(), "feed"); err != nil {
+	if err := <-publisher.Checkpoint("feed"); err != nil {
 		t.Fatalf("other source error = %v", err)
 	}
-	err := publisher.AwaitPublished(context.Background(), exampleRaw.Source)
+	err := <-publisher.Checkpoint(exampleRaw.Source)
 	var unavailable *resilience.UnavailableError
 	if !errors.Is(err, errBroker) || errors.As(err, &unavailable) {
 		t.Fatalf("error = %v", err)
 	}
-	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); err != nil {
-		t.Fatalf("second await error = %v", err)
+	if err := <-publisher.Checkpoint(exampleRaw.Source); err != nil {
+		t.Fatalf("next checkpoint error = %v", err)
 	}
 	if len(observer.ingested) != 0 || len(observer.latencies) != 0 {
 		t.Fatalf("failed records observed: %v %v", observer.ingested, observer.latencies)
 	}
 }
 
-func TestRawPublisher_AwaitPublished_MarksATimeoutUnavailable(t *testing.T) {
+func TestRawPublisher_Checkpoint_MarksATimeoutUnavailable(t *testing.T) {
 	publisher, client, _ := newRawPublisherDoubles()
 	client.err = timeoutError{}
 	_ = publisher.PublishRaw(context.Background(), exampleRaw)
 	var unavailable *resilience.UnavailableError
-	if err := publisher.AwaitPublished(context.Background(), exampleRaw.Source); !errors.As(err, &unavailable) || unavailable.Dependency != "kafka" {
+	if err := <-publisher.Checkpoint(exampleRaw.Source); !errors.As(err, &unavailable) || unavailable.Dependency != "kafka" {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestRawPublisher_AwaitPublished_WrapsAFlushFailure(t *testing.T) {
-	publisher, client, _ := newRawPublisherDoubles()
-	client.flushErr = context.DeadlineExceeded
-	err := publisher.AwaitPublished(context.Background(), exampleRaw.Source)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "flushing raw signals") {
-		t.Fatalf("error = %v", err)
+func TestCheckpoints_AcknowledgeEpochsInOrderOnceEveryEarlierRecordSettled(t *testing.T) {
+	tracked := newCheckpoints()
+	first, second := tracked.track("bluesky"), tracked.track("bluesky")
+	firstAcknowledged := tracked.seal("bluesky")
+	third := tracked.track("bluesky")
+	secondAcknowledged := tracked.seal("bluesky")
+	tracked.settle("bluesky", third, nil)
+	requirePending(t, firstAcknowledged, secondAcknowledged)
+	tracked.settle("bluesky", second, nil)
+	requirePending(t, firstAcknowledged, secondAcknowledged)
+	tracked.settle("bluesky", first, errBroker)
+	if err := <-firstAcknowledged; !errors.Is(err, errBroker) {
+		t.Fatalf("first epoch error = %v", err)
+	}
+	if err := <-secondAcknowledged; err != nil {
+		t.Fatalf("second epoch error = %v", err)
+	}
+	if err := <-tracked.seal("bluesky"); err != nil {
+		t.Fatalf("empty epoch error = %v", err)
+	}
+}
+
+func requirePending(t *testing.T, channels ...<-chan error) {
+	t.Helper()
+	for position, acknowledged := range channels {
+		select {
+		case err := <-acknowledged:
+			t.Fatalf("epoch %d acknowledged early with %v", position, err)
+		default:
+		}
 	}
 }
 
@@ -443,7 +465,7 @@ func TestEventPublisher_BuildRecord(t *testing.T) {
 	}
 	record, err := publisher.buildRecord(watch)
 	decoded := &eventsv1.WatchChange{}
-	if err != nil || decoding.Unmarshal(record.Value, decoded) != nil {
+	if err != nil || decodeMessage(record, decoded) != nil {
 		t.Fatalf("error = %v", err)
 	}
 	requireMessage(t, decoded, &eventsv1.WatchChange{
@@ -464,11 +486,11 @@ func TestEventPublisher_BuildRecord_Rule(t *testing.T) {
 	}
 	record, err := (&EventPublisher{topics: topics}).buildRecord(outbox.OutboxEvent{ID: 8, Topic: topics.AlertRules, Rule: rule})
 	decoded := &eventsv1.RuleChange{}
-	if err != nil || decoding.Unmarshal(record.Value, decoded) != nil {
+	if err != nil || decodeMessage(record, decoded) != nil {
 		t.Fatalf("error = %v", err)
 	}
-	if !strings.Contains(string(record.Value), `"secret_ciphertext":"AQI="`) {
-		t.Fatalf("secret not base64: %s", record.Value)
+	if contentType, _ := readHeader(record, contentTypeHeader); contentType != protobufContentType {
+		t.Fatalf("content type = %q", contentType)
 	}
 	requireMessage(t, decoded, &eventsv1.RuleChange{
 		Version: 1, TenantId: "tenant-1", RuleId: "rule-1", WatchId: "watch-1", Kind: "match", Destination: "https://hooks.example.com",
@@ -494,9 +516,9 @@ func TestEventPublisher_BuildRecord_TombstoneAndInvalid(t *testing.T) {
 }
 
 func TestDecodeDeadLetter(t *testing.T) {
-	value, _ := encoding.Marshal(exampleMatchedMessage)
+	value, _ := encodeMessage(exampleMatchedMessage)
 	record := &kgo.Record{Value: value, Timestamp: matchedAt, Headers: []kgo.RecordHeader{
-		{Key: errorHeader, Value: []byte("timeout")}, {Key: attemptsHeader, Value: []byte("3")}, {Key: "traceparent", Value: []byte("x")},
+		protobufHeader, {Key: errorHeader, Value: []byte("timeout")}, {Key: attemptsHeader, Value: []byte("3")}, {Key: "traceparent", Value: []byte("x")},
 	}}
 	letter, err := decodeDeadLetter(record)
 	if err != nil || letter.Reason != "timeout" || letter.Attempts != 3 || !letter.DeadLetteredAt.Equal(matchedAt) {
@@ -762,6 +784,31 @@ func TestBuildClientOptions_RejectsAnUnknownCompression(t *testing.T) {
 	}
 }
 
+func TestDecodeMessage_ReadsProtobufAndLegacyJSONRecords(t *testing.T) {
+	binary, err := encodeMessage(exampleMatchedMessage)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	legacy, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(exampleMatchedMessage)
+	if err != nil {
+		t.Fatalf("encode legacy: %v", err)
+	}
+	records := map[string]*kgo.Record{
+		"protobuf":    {Value: binary, Headers: []kgo.RecordHeader{protobufHeader}},
+		"legacy json": {Value: legacy},
+	}
+	for name, record := range records {
+		decoded := &eventsv1.MatchedSignal{}
+		if err := decodeMessage(record, decoded); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		requireMessage(t, decoded, exampleMatchedMessage)
+	}
+	if err := decodeMessage(&kgo.Record{Value: binary}, &eventsv1.MatchedSignal{}); err == nil {
+		t.Fatal("binary record without content type decoded as json")
+	}
+}
+
 func TestNewConnection_KeepsTheConfiguredLingerAndCompression(t *testing.T) {
 	settings := ConnectionSettings{
 		Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords,
@@ -778,5 +825,38 @@ func TestNewConnection_KeepsTheConfiguredLingerAndCompression(t *testing.T) {
 	codecs, isList := connection.client.OptValue(kgo.ProducerBatchCompression).([]kgo.CompressionCodec)
 	if !isList || len(codecs) != 1 || codecs[0] != kgo.Lz4Compression() {
 		t.Fatalf("compression = %v", connection.client.OptValue(kgo.ProducerBatchCompression))
+	}
+}
+
+func TestRawPublisher_WithSeveralConnections_KeepsEachKeyOnOneConnectionAndAcknowledgesThemAll(t *testing.T) {
+	clients := []*recordingClient{{}, {}, {}, {}}
+	spread := make([]recordProducer, 0, len(clients))
+	for _, client := range clients {
+		spread = append(spread, client)
+	}
+	producer := &Producer{client: clients[0], spread: spread, propagator: tracing.NewPropagator()}
+	observer := newPublishObserver()
+	publisher := NewRawPublisher(producer, NewTopicNames(""), observer, observer)
+	for index := range 400 {
+		raw := exampleRaw
+		raw.ExternalID = strconv.Itoa(index % 100)
+		if err := publisher.PublishRaw(context.Background(), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owners := map[string]int{}
+	for position, client := range clients {
+		if len(client.records) == 0 {
+			t.Fatalf("connection %d received nothing", position)
+		}
+		for _, record := range client.records {
+			if owner, isSeen := owners[string(record.Key)]; isSeen && owner != position {
+				t.Fatalf("key %s went to connections %d and %d", record.Key, owner, position)
+			}
+			owners[string(record.Key)] = position
+		}
+	}
+	if err := <-publisher.Checkpoint(exampleRaw.Source); err != nil || observer.ingested[exampleRaw.Source] != 400 {
+		t.Fatalf("checkpoint error = %v, ingested = %d", err, observer.ingested[exampleRaw.Source])
 	}
 }

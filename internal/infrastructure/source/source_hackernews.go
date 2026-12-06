@@ -57,7 +57,7 @@ type fetchedItem struct {
 type hackerNewsRun struct {
 	position  int64
 	nullTicks map[int64]int
-	emit      func(context.Context, ingestion.SourceItem) error
+	emit      func(context.Context, []ingestion.SourceItem) error
 }
 
 func NewHackerNewsConnector(settings HackerNewsSettings, dependencies PollingDependencies) *HackerNewsConnector {
@@ -72,7 +72,7 @@ func (c *HackerNewsConnector) Name() string {
 	return hackerNewsSource
 }
 
-func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, ingestion.SourceItem) error) error {
+func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	position, err := strconv.ParseInt(startCursor, 10, 64)
 	if err != nil {
 		position = -1

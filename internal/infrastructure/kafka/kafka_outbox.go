@@ -73,10 +73,11 @@ func (p *EventPublisher) buildRecord(event outbox.OutboxEvent) (*kgo.Record, err
 	if event.Topic == p.topics.Watches {
 		message = buildWatchChangeMessage(event.Watch)
 	}
-	value, err := encoding.Marshal(message)
+	value, err := encodeMessage(message)
 	if err != nil {
 		return nil, fmt.Errorf("encoding outbox event %d: %w", event.ID, err)
 	}
 	record.Value = value
+	record.Headers = append(record.Headers, protobufHeader)
 	return record, nil
 }

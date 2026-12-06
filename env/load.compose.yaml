@@ -74,6 +74,7 @@ services:
       RADAR_SOURCES: bluesky
       RADAR_JETSTREAM_URLS: wss://loadgen:8443/subscribe
       RADAR_CURSOR_WRITE_INTERVAL: "20000"
+      RADAR_KAFKA_PRODUCER_CONNECTIONS: "4"
       SSL_CERT_FILE: /etc/radar/tls/ca.crt
     depends_on:
       radar-provision:

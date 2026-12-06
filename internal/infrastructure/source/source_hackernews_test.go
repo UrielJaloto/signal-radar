@@ -78,9 +78,9 @@ func startHackerNews(t *testing.T, maxItem int64, items map[int64]string) (*hack
 	return server, NewHackerNewsConnector(HackerNewsSettings{BaseURL: httpServer.URL, PollInterval: time.Minute}, dependencies), drops
 }
 
-func collectEmit(items *[]ingestion.SourceItem) func(context.Context, ingestion.SourceItem) error {
-	return func(_ context.Context, item ingestion.SourceItem) error {
-		*items = append(*items, item)
+func collectEmit(items *[]ingestion.SourceItem) func(context.Context, []ingestion.SourceItem) error {
+	return func(_ context.Context, batch []ingestion.SourceItem) error {
+		*items = append(*items, batch...)
 		return nil
 	}
 }
@@ -124,7 +124,7 @@ func TestHackerNewsConnector_FirstRun(t *testing.T) {
 	server, connector, _ := startHackerNews(t, 1000, map[int64]string{})
 	ctx, cancel := context.WithCancel(context.Background())
 	emitted := 0
-	err := connector.Stream(ctx, "", func(context.Context, ingestion.SourceItem) error {
+	err := connector.Stream(ctx, "", func(context.Context, []ingestion.SourceItem) error {
 		emitted++
 		if emitted == 100 {
 			cancel()
@@ -165,7 +165,7 @@ func TestHackerNewsConnector_Poll_Errors(t *testing.T) {
 		t.Fatalf("error = %v, position = %d", err, run.position)
 	}
 	server.setItem(101, `{"id":101,"type":"story","title":"x"}`)
-	failing := &hackerNewsRun{position: 100, nullTicks: map[int64]int{}, emit: func(context.Context, ingestion.SourceItem) error { return errEmit }}
+	failing := &hackerNewsRun{position: 100, nullTicks: map[int64]int{}, emit: func(context.Context, []ingestion.SourceItem) error { return errEmit }}
 	if err := connector.poll(context.Background(), failing); !errors.Is(err, errEmit) {
 		t.Fatalf("emit error = %v", err)
 	}

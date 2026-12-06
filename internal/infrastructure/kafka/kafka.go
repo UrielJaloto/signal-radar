@@ -40,11 +40,13 @@ type ConnectionSettings struct {
 	MaximumBufferedRecords int
 	ProducerLinger         time.Duration
 	Compression            string
+	ProducerConnections    int
 }
 
 type Connection struct {
-	client   *kgo.Client
-	settings ConnectionSettings
+	client    *kgo.Client
+	producers []*kgo.Client
+	settings  ConnectionSettings
 }
 
 type TopicNames struct {
@@ -66,11 +68,22 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 	}
 	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(maximumBatchBytes),
 		kgo.MaxBufferedBytes(maximumBufferedBytes))
-	client, err := newClient("producer", options...)
-	if err != nil {
-		return nil, err
+	producers := make([]*kgo.Client, 0, max(1, settings.ProducerConnections))
+	for range cap(producers) {
+		client, err := newClient("producer", options...)
+		if err != nil {
+			closeClients(producers)
+			return nil, err
+		}
+		producers = append(producers, client)
 	}
-	return &Connection{client: client, settings: settings}, nil
+	return &Connection{client: producers[0], producers: producers, settings: settings}, nil
+}
+
+func closeClients(clients []*kgo.Client) {
+	for _, client := range clients {
+		client.Close()
+	}
 }
 
 func newClient(purpose string, options ...kgo.Opt) (*kgo.Client, error) {
@@ -108,9 +121,12 @@ func (c *Connection) Open(ctx context.Context) error {
 }
 
 func (c *Connection) Close(ctx context.Context) error {
-	err := c.client.Flush(ctx)
-	c.client.Close()
-	return wrapError("flushing kafka producer", err)
+	var failures []error
+	for _, producer := range c.producers {
+		failures = append(failures, producer.Flush(ctx))
+	}
+	closeClients(c.producers)
+	return wrapError("flushing kafka producer", errors.Join(failures...))
 }
 
 func NewTopicNames(prefix string) TopicNames {

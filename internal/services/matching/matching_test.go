@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -218,5 +219,32 @@ func TestService_ApplyWatchChanges_WithSeveralChangesOfOneWatchInABatch_KeepsThe
 				t.Fatalf("watches = %d, matcher = %d, want %d", len(fakes.watches), fakes.matcher.WatchCount(), testCase.want)
 			}
 		})
+	}
+}
+
+func TestService_MatchBatch_WithABatchSpreadOverManyChunks_KeepsTheBatchOrder(t *testing.T) {
+	fakes := newMatchingFakes()
+	service := newService(fakes)
+	service.ApplyWatchChanges([]WatchChange{goChange("t1", "w1")})
+	batch := make([]RawSignal, 0, 10*minimumChunkSize)
+	for index := range cap(batch) {
+		text := "nothing here"
+		if index%3 == 0 {
+			text = "golang " + strconv.Itoa(index)
+		}
+		batch = append(batch, rawSignal("s"+strconv.Itoa(index), text))
+	}
+	batch[7].URL = "not a url"
+	report, err := service.MatchBatch(context.Background(), batch)
+	if err != nil || report.MatchedCount != len(fakes.published) || len(report.InvalidRecords) != 1 || report.InvalidRecords[0].ExternalID != "s7" {
+		t.Fatalf("report = %+v, error = %v", report, err)
+	}
+	for position, matched := range fakes.published {
+		if want := "s" + strconv.Itoa(position*3); matched.Signal.ExternalID != want {
+			t.Fatalf("published[%d] = %s, want %s", position, matched.Signal.ExternalID, want)
+		}
+	}
+	if len(fakes.published) != (cap(batch)+2)/3 || len(fakes.increments) != len(fakes.published) {
+		t.Fatalf("published %d, increments %d", len(fakes.published), len(fakes.increments))
 	}
 }

@@ -88,25 +88,9 @@ func (s *Service) MatchBatch(ctx context.Context, batch []RawSignal) (MatchRepor
 	if err := ctx.Err(); err != nil {
 		return MatchReport{}, err
 	}
-	matcher := s.watches.Matcher()
-	report := MatchReport{}
-	matched := make([]MatchedSignal, 0, len(batch))
-	increments := make([]trend.Increment, 0, len(batch))
-	for _, raw := range batch {
-		decoded, err := toSignal(raw)
-		if err != nil {
-			report.InvalidRecords = append(report.InvalidRecords, raw)
-			continue
-		}
-		matches := matcher.Match(decoded)
-		if len(matches) == 0 {
-			continue
-		}
-		matched = append(matched, toMatchedSignal(raw, matches, s.clock.Now()))
-		increments = append(increments, buildIncrements(decoded, matches)...)
-	}
-	report.MatchedCount = len(matched)
-	return report, s.publishMatched(ctx, matched, increments)
+	outcome := s.matchInParallel(s.watches.Matcher(), batch)
+	report := MatchReport{MatchedCount: len(outcome.matched), InvalidRecords: outcome.invalid}
+	return report, s.publishMatched(ctx, outcome.matched, outcome.increments)
 }
 
 func (s *Service) publishMatched(ctx context.Context, matched []MatchedSignal, increments []trend.Increment) error {

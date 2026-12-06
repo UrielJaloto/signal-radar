@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ type fakeConnector struct {
 	cancel       context.CancelFunc
 	streamCalled bool
 	name         string
+	batchSize    int
 }
 
 func (f *fakeConnector) Name() string {
@@ -35,15 +37,16 @@ func (f *fakeConnector) Name() string {
 	return f.name
 }
 
-func (f *fakeConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, SourceItem) error) error {
+func (f *fakeConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []SourceItem) error) error {
 	f.streamCalled, f.startCursor = true, startCursor
-	for index, item := range f.items {
-		if f.cancel != nil && index == f.cancelAfter {
+	size := max(1, f.batchSize)
+	for start := 0; start < len(f.items); start += size {
+		if f.cancel != nil && start == f.cancelAfter {
 			f.cancel()
 			return ctx.Err()
 		}
-		err := emit(ctx, item)
-		var dropped *DroppedItemError
+		err := emit(ctx, f.items[start:min(start+size, len(f.items))])
+		var dropped *DroppedItemsError
 		if errors.As(err, &dropped) {
 			f.emitErrors = append(f.emitErrors, err)
 			continue
@@ -65,6 +68,8 @@ type ingestionFakes struct {
 	writeError      error
 	awaitError      error
 	events          []string
+	holdAcks        bool
+	held            []chan error
 }
 
 func newIngestionFakes() *ingestionFakes {
@@ -79,9 +84,15 @@ func (i *ingestionFakes) PublishRaw(_ context.Context, raw RawSignal) error {
 	return nil
 }
 
-func (i *ingestionFakes) AwaitPublished(_ context.Context, source string) error {
-	i.events = append(i.events, "await "+source)
-	return i.awaitError
+func (i *ingestionFakes) Checkpoint(source string) <-chan error {
+	i.events = append(i.events, "checkpoint "+source)
+	acknowledged := make(chan error, 1)
+	if i.holdAcks {
+		i.held = append(i.held, acknowledged)
+		return acknowledged
+	}
+	acknowledged <- i.awaitError
+	return acknowledged
 }
 
 func (i *ingestionFakes) ReadCursor(_ context.Context, source string) (string, error) {
@@ -149,8 +160,8 @@ func TestService_RunConnector_DropsInvalid(t *testing.T) {
 		t.Fatalf("errors = %v, published = %d", connector.emitErrors, len(fakes.published))
 	}
 	for index, err := range connector.emitErrors {
-		var dropped *DroppedItemError
-		if !errors.As(err, &dropped) || dropped.Reason != want[index] || err.Error() != "dropped source item: "+want[index] {
+		var dropped *DroppedItemsError
+		if !errors.As(err, &dropped) || !slices.Equal(dropped.Reasons, want[index:index+1]) || err.Error() != "dropped source items: "+want[index] {
 			t.Fatalf("error %d = %v, want reason %s", index, err, want[index])
 		}
 	}
@@ -245,7 +256,7 @@ func TestService_RunConnector_AwaitsEveryPublishBeforeWritingTheCursor(t *testin
 	if err := NewService(&fakeConnector{items: validItems(5)}, fakes, fakes, fakes, 2).RunConnector(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"await bluesky", "write c2", "await bluesky", "write c4", "await bluesky", "write c5"}
+	want := []string{"checkpoint bluesky", "write c2", "checkpoint bluesky", "write c4", "checkpoint bluesky", "write c5"}
 	if !slices.Equal(fakes.events, want) {
 		t.Fatalf("events = %v, want %v", fakes.events, want)
 	}
@@ -258,4 +269,116 @@ func TestService_RunConnector_WithAFailedPublish_KeepsTheCursor(t *testing.T) {
 	if !errors.Is(err, errStore) || len(fakes.cursorWrites) != 0 {
 		t.Fatalf("error = %v, cursor writes = %v", err, fakes.cursorWrites)
 	}
+}
+
+func TestService_RunConnector_WithLargeBatches_PublishesInOrderAndWritesTheCursorAtBatchEnds(t *testing.T) {
+	fakes := &concurrentFakes{ingestionFakes: newIngestionFakes()}
+	items := validItems(5000)
+	items[10].Text, items[4321].URL = " ", "ftp://x"
+	connector := &fakeConnector{items: items, batchSize: 2000}
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).RunConnector(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fakes.published) != 4998 || len(connector.emitErrors) != 2 {
+		t.Fatalf("published = %d, drops = %v", len(fakes.published), connector.emitErrors)
+	}
+	if !slices.Equal(fakes.cursorWrites, []string{"c2000", "c4000", "c5000"}) {
+		t.Fatalf("cursor writes = %v", fakes.cursorWrites)
+	}
+	seen := map[string]bool{}
+	for _, raw := range fakes.published {
+		seen[raw.ExternalID] = true
+	}
+	if len(seen) != 4998 || seen["id11"] || seen["id4322"] {
+		t.Fatalf("published %d distinct signals", len(seen))
+	}
+}
+
+func TestService_RunConnector_WithAFailedPublishInsideABatch_KeepsTheCursorBeforeTheBatch(t *testing.T) {
+	fakes := &concurrentFakes{ingestionFakes: newIngestionFakes()}
+	fakes.failOnPublish = 2500
+	connector := &fakeConnector{items: validItems(4000), batchSize: 2000}
+	err := NewService(connector, fakes, fakes, fakes, 3000).RunConnector(context.Background())
+	if !errors.Is(err, errStore) || fakes.cursors[signal.SourceBluesky] != "c2000" {
+		t.Fatalf("error = %v, cursor = %s", err, fakes.cursors[signal.SourceBluesky])
+	}
+}
+
+type concurrentFakes struct {
+	*ingestionFakes
+	mutex sync.Mutex
+}
+
+func (c *concurrentFakes) PublishRaw(ctx context.Context, raw RawSignal) error {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.ingestionFakes.PublishRaw(ctx, raw)
+}
+
+func TestService_RunConnector_KeepsPublishingWhileACheckpointAwaitsItsAcknowledgement(t *testing.T) {
+	fakes := newIngestionFakes()
+	fakes.holdAcks = true
+	connector := &heldAckConnector{fakes: fakes, items: validItems(6)}
+	done := make(chan error, 1)
+	go func() { done <- NewService(connector, fakes, fakes, fakes, 2).RunConnector(context.Background()) }()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(connector.publishedBeforeFirstWrite, []int{2, 4, 6}) {
+		t.Fatalf("published before the first cursor write = %v", connector.publishedBeforeFirstWrite)
+	}
+	if !slices.Equal(fakes.cursorWrites, []string{"c2", "c4", "c6"}) {
+		t.Fatalf("cursor writes = %v", fakes.cursorWrites)
+	}
+}
+
+type heldAckConnector struct {
+	fakes                     *ingestionFakes
+	items                     []SourceItem
+	publishedBeforeFirstWrite []int
+}
+
+func (h *heldAckConnector) Name() string { return signal.SourceBluesky }
+
+func (h *heldAckConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
+	for start := 0; start < len(h.items); start += 2 {
+		if err := emit(ctx, h.items[start:start+2]); err != nil {
+			return err
+		}
+		if len(h.fakes.cursorWrites) == 0 {
+			h.publishedBeforeFirstWrite = append(h.publishedBeforeFirstWrite, len(h.fakes.published))
+		}
+	}
+	for _, acknowledged := range h.fakes.held {
+		acknowledged <- nil
+	}
+	return nil
+}
+
+func TestService_RunConnector_WithAFailedAcknowledgement_StopsBeforeWritingThatCursor(t *testing.T) {
+	fakes := newIngestionFakes()
+	fakes.holdAcks = true
+	connector := &failedAckConnector{fakes: fakes, items: validItems(4)}
+	err := NewService(connector, fakes, fakes, fakes, 2).RunConnector(context.Background())
+	if !errors.Is(err, errStore) || !slices.Equal(fakes.cursorWrites, []string{"c2"}) {
+		t.Fatalf("error = %v, cursor writes = %v", err, fakes.cursorWrites)
+	}
+}
+
+type failedAckConnector struct {
+	fakes *ingestionFakes
+	items []SourceItem
+}
+
+func (f *failedAckConnector) Name() string { return signal.SourceBluesky }
+
+func (f *failedAckConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
+	for start := 0; start < len(f.items); start += 2 {
+		if err := emit(ctx, f.items[start:start+2]); err != nil {
+			return err
+		}
+	}
+	f.fakes.held[0] <- nil
+	f.fakes.held[1] <- errStore
+	return nil
 }
