@@ -21,7 +21,7 @@ const (
 	websocketGUID  = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	historyLimit   = 500_000
 	subscriberRoom = 65536
-	writeTimeout   = 10 * time.Second
+	writeTimeout   = 2 * time.Minute
 )
 
 type sentFrame struct {
