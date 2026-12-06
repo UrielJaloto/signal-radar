@@ -290,16 +290,16 @@ func TestSender_SendWebhook_NoRedirect(t *testing.T) {
 	}
 }
 
-func TestSender_SendWebhook_Non2xx(t *testing.T) {
-	var written atomic.Int64
+func TestSender_SendWebhook_Non2xx_ClosesWithoutDrainingTheBody(t *testing.T) {
+	abandoned := make(chan struct{})
 	server, _ := startTLS(t, func(writer http.ResponseWriter, _ *http.Request) {
+		defer close(abandoned)
 		writer.WriteHeader(http.StatusInternalServerError)
 		chunk := make([]byte, 1<<10)
-		for range 1 << 10 {
+		for {
 			if _, err := writer.Write(chunk); err != nil {
 				return
 			}
-			written.Add(int64(len(chunk)))
 		}
 	})
 	sender, _ := newSenderForTest(t, server, 5*time.Second)
@@ -307,8 +307,10 @@ func TestSender_SendWebhook_Non2xx(t *testing.T) {
 	if err := sender.SendWebhook(t.Context(), webhookRequest(server)); !errors.As(err, &failed) || failed.Status != http.StatusInternalServerError {
 		t.Fatalf("error = %v", err)
 	}
-	if written.Load() >= 1<<20 {
-		t.Fatalf("server wrote the whole body: %d bytes", written.Load())
+	select {
+	case <-abandoned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sender kept the connection open on an endless body")
 	}
 }
 
