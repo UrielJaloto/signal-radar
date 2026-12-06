@@ -65,7 +65,7 @@ func (s *Service) ApplyRuleChanges(changes []RuleChange) int {
 	upserts := make([]alert.Rule, 0, len(changes))
 	removals := make([]RuleKey, 0)
 	skipped := 0
-	for _, change := range changes {
+	for _, change := range keepLatestRuleChanges(changes) {
 		if change.IsDeleted {
 			removals = append(removals, RuleKey{TenantID: change.TenantID, RuleID: change.RuleID})
 			continue
@@ -79,6 +79,21 @@ func (s *Service) ApplyRuleChanges(changes []RuleChange) int {
 	}
 	s.dependencies.Rules.ApplyRules(upserts, removals)
 	return skipped
+}
+
+func keepLatestRuleChanges(changes []RuleChange) []RuleChange {
+	positions := make(map[RuleKey]int, len(changes))
+	latest := make([]RuleChange, 0, len(changes))
+	for _, change := range changes {
+		key := RuleKey{TenantID: change.TenantID, RuleID: change.RuleID}
+		if position, isSeen := positions[key]; isSeen {
+			latest[position] = change
+			continue
+		}
+		positions[key] = len(latest)
+		latest = append(latest, change)
+	}
+	return latest
 }
 
 func (s *Service) EvaluateBatch(ctx context.Context, records []EnrichedSignal) (int, error) {

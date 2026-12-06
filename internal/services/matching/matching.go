@@ -44,7 +44,7 @@ func (s *Service) ApplyWatchChanges(changes []WatchChange) int {
 	upserts := make([]watch.Watch, 0, len(changes))
 	removals := make([]WatchKey, 0)
 	skipped := 0
-	for _, change := range changes {
+	for _, change := range keepLatestWatchChanges(changes) {
 		key := WatchKey{TenantID: change.TenantID, WatchID: change.WatchID}
 		if change.IsDeleted || !change.IsEnabled {
 			removals = append(removals, key)
@@ -60,6 +60,21 @@ func (s *Service) ApplyWatchChanges(changes []WatchChange) int {
 	current := s.watches.ApplyWatches(upserts, removals)
 	s.watches.ReplaceMatcher(match.NewMatcher(current))
 	return skipped
+}
+
+func keepLatestWatchChanges(changes []WatchChange) []WatchChange {
+	positions := make(map[WatchKey]int, len(changes))
+	latest := make([]WatchChange, 0, len(changes))
+	for _, change := range changes {
+		key := WatchKey{TenantID: change.TenantID, WatchID: change.WatchID}
+		if position, isSeen := positions[key]; isSeen {
+			latest[position] = change
+			continue
+		}
+		positions[key] = len(latest)
+		latest = append(latest, change)
+	}
+	return latest
 }
 
 func (s *Service) buildWatch(change WatchChange) (watch.Watch, error) {

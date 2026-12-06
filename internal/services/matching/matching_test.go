@@ -196,3 +196,27 @@ func TestService_ApplyWatchChanges_Cases(t *testing.T) {
 		t.Fatalf("watches = %d, replacements = %d", len(fakes.watches), fakes.replacements)
 	}
 }
+
+func TestService_ApplyWatchChanges_WithSeveralChangesOfOneWatchInABatch_KeepsTheLatest(t *testing.T) {
+	deleted := goChange("t1", "w1")
+	deleted.IsDeleted = true
+	cases := []struct {
+		name    string
+		changes []WatchChange
+		want    int
+	}{
+		{name: "created then deleted", changes: []WatchChange{goChange("t1", "w1"), deleted}, want: 0},
+		{name: "deleted then created", changes: []WatchChange{deleted, goChange("t1", "w1")}, want: 1},
+		{name: "created deleted created", changes: []WatchChange{goChange("t1", "w1"), deleted, goChange("t1", "w1")}, want: 1},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fakes := newMatchingFakes()
+			service := newService(fakes)
+			service.ApplyWatchChanges(testCase.changes)
+			if len(fakes.watches) != testCase.want || fakes.matcher.WatchCount() != testCase.want {
+				t.Fatalf("watches = %d, matcher = %d, want %d", len(fakes.watches), fakes.matcher.WatchCount(), testCase.want)
+			}
+		})
+	}
+}

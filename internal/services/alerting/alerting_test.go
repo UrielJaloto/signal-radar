@@ -422,3 +422,25 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 		}
 	}
 }
+
+func TestService_ApplyRuleChanges_WithSeveralChangesOfOneRuleInABatch_KeepsTheLatest(t *testing.T) {
+	deleted := ruleChange("r1", "t1", alert.KindMatch)
+	deleted.IsDeleted = true
+	cases := []struct {
+		name    string
+		changes []RuleChange
+		want    int
+	}{
+		{name: "created then deleted", changes: []RuleChange{ruleChange("r1", "t1", alert.KindMatch), deleted}, want: 0},
+		{name: "deleted then created", changes: []RuleChange{deleted, ruleChange("r1", "t1", alert.KindMatch)}, want: 1},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fakes := newAlertingFakes()
+			newService(fakes).ApplyRuleChanges(testCase.changes)
+			if len(fakes.rules) != testCase.want {
+				t.Fatalf("rules = %d, want %d", len(fakes.rules), testCase.want)
+			}
+		})
+	}
+}
