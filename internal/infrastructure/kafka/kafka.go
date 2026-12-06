@@ -109,6 +109,7 @@ func BuildClientOptions(settings ConnectionSettings) ([]kgo.Opt, error) {
 		kgo.SeedBrokers(settings.Brokers...), kgo.ClientID(settings.ClientID),
 		kgo.DialTLSConfig(clientConfig), kgo.SASL(mechanism), kgo.MaxBufferedRecords(settings.MaximumBufferedRecords),
 		kgo.ProducerLinger(settings.ProducerLinger), kgo.ProducerBatchCompression(codec),
+		kgo.RecordPartitioner(kgo.StickyKeyPartitioner(kgo.KafkaHasher(hashKey))),
 	}, nil
 }
 

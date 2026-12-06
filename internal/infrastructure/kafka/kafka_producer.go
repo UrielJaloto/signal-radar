@@ -238,9 +238,13 @@ func (p *Producer) pickClient(key []byte) recordProducer {
 	if len(clients) == 1 {
 		return clients[0]
 	}
+	return clients[(hashKey(key)&0x7fffffff)%uint32(len(clients))]
+}
+
+func hashKey(key []byte) uint32 {
 	hash := fnv.New32a()
 	_, _ = hash.Write(key)
-	return clients[hash.Sum32()%uint32(len(clients))]
+	return hash.Sum32()
 }
 
 func (p *Producer) produceAsync(ctx context.Context, record *kgo.Record, done func(error)) {
