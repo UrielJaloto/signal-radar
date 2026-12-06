@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -111,37 +113,67 @@ func (c *JetstreamConnector) readConnectionEvents(ctx context.Context, state *st
 		return fmt.Errorf("dialing jetstream: %w", err)
 	}
 	defer connection.CloseNow()
+	readContext, stopWatching := c.watchIdleConnection(ctx)
+	defer stopWatching()
 	for {
-		message, err := c.readMessage(ctx, connection)
+		_, message, err := connection.Read(readContext.ctx)
 		if err != nil {
 			return fmt.Errorf("reading jetstream: %w", err)
 		}
+		readContext.recordActivity()
 		state.failures, state.urlFailures = 0, 0
-		item, isPost := decodePost(message)
-		if !isPost {
-			continue
-		}
-		if err := c.emitter.EmitItem(ctx, emit, item); err != nil {
-			state.emitError = err
+		if err := c.emitPost(ctx, state, message, emit); err != nil {
 			return err
 		}
-		state.cursor = item.Cursor
 	}
 }
 
-func (c *JetstreamConnector) readMessage(ctx context.Context, connection websocketConnection) ([]byte, error) {
-	readContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-	idle := c.clock.After(c.settings.IdleTimeout)
-	go func() {
+func (c *JetstreamConnector) emitPost(ctx context.Context, state *streamState, message []byte, emit func(context.Context, ingestion.SourceItem) error) error {
+	item, isPost := decodePost(message)
+	if !isPost {
+		return nil
+	}
+	if err := c.emitter.EmitItem(ctx, emit, item); err != nil {
+		state.emitError = err
+		return err
+	}
+	state.cursor = item.Cursor
+	return nil
+}
+
+type idleWatch struct {
+	ctx      context.Context
+	activity *atomic.Uint64
+}
+
+func (w idleWatch) recordActivity() {
+	w.activity.Add(1)
+}
+
+func (c *JetstreamConnector) watchIdleConnection(ctx context.Context) (idleWatch, func()) {
+	watchContext, cancel := context.WithCancel(ctx)
+	watch := idleWatch{ctx: watchContext, activity: &atomic.Uint64{}}
+	var group sync.WaitGroup
+	group.Go(func() { c.cancelWhenIdle(watch, cancel) })
+	return watch, func() {
+		cancel()
+		group.Wait()
+	}
+}
+
+func (c *JetstreamConnector) cancelWhenIdle(watch idleWatch, cancel context.CancelFunc) {
+	for {
+		seen := watch.activity.Load()
 		select {
-		case <-idle:
-			cancel()
-		case <-readContext.Done():
+		case <-watch.ctx.Done():
+			return
+		case <-c.clock.After(c.settings.IdleTimeout):
 		}
-	}()
-	_, message, err := connection.Read(readContext)
-	return message, err
+		if watch.activity.Load() == seen {
+			cancel()
+			return
+		}
+	}
 }
 
 func (s *streamState) recordFailure(urlCount int) {
