@@ -391,3 +391,49 @@ func TestNewServices_KeepsOnlyEnabledConnectorsInOrder(t *testing.T) {
 		t.Fatalf("services = %+v", services)
 	}
 }
+
+func TestService_Name_IsTheConnectorName(t *testing.T) {
+	fakes := newIngestionFakes()
+	connector := &canceledWaitConnector{fakes: fakes}
+	if name := NewService(connector, fakes, fakes, fakes, cursorInterval).Name(); name != signal.SourceBluesky {
+		t.Fatalf("name = %q, want %q", name, signal.SourceBluesky)
+	}
+}
+
+func TestService_Run_WhenCanceledWhileWaitingForAcknowledgements_WritesTheAcknowledgedCursorsOnTheWayOut(t *testing.T) {
+	fakes := newIngestionFakes()
+	fakes.holdAcks = true
+	connector := &canceledWaitConnector{fakes: fakes, items: validItems(maximumPendingCheckpoints + 1)}
+	err := NewService(connector, fakes, fakes, fakes, 1).Run(context.Background())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want the cancellation", err)
+	}
+	if len(fakes.cursorWrites) != len(connector.items) || fakes.cursorWrites[len(fakes.cursorWrites)-1] != "c9" {
+		t.Fatalf("cursor writes = %v", fakes.cursorWrites)
+	}
+}
+
+type canceledWaitConnector struct {
+	fakes *ingestionFakes
+	items []SourceItem
+}
+
+func (c *canceledWaitConnector) Name() string { return signal.SourceBluesky }
+
+func (c *canceledWaitConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
+	if err := emit(ctx, nil); err != nil {
+		return err
+	}
+	for _, item := range c.items[:len(c.items)-1] {
+		if err := emit(ctx, []SourceItem{item}); err != nil {
+			return err
+		}
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	err := emit(canceled, c.items[len(c.items)-1:])
+	for _, acknowledged := range c.fakes.held {
+		acknowledged <- nil
+	}
+	return err
+}
