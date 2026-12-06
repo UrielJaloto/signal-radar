@@ -56,7 +56,7 @@ func (w *progressWatch) recordMisses(endpoints map[string]string, counts StageCo
 	return lost
 }
 
-const progressInterval = 30 * time.Second
+const progressInterval = 5 * time.Second
 
 func (r *runner) reportProgress(ctx context.Context, before StageCounts, started time.Time) {
 	if r.settings.Progress == nil {

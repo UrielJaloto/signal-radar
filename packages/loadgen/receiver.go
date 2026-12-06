@@ -42,6 +42,8 @@ func (r *WebhookReceiver) ServeHTTP(writer http.ResponseWriter, request *http.Re
 	writer.WriteHeader(http.StatusNoContent)
 }
 
+const deliveryPollInterval = 500 * time.Millisecond
+
 func deliveryBound(drain time.Duration, expected int) time.Duration {
 	return drain + time.Duration(expected)*time.Minute/hostSendsRate
 }
@@ -57,7 +59,7 @@ func (r *WebhookReceiver) AwaitDeliveries(ctx context.Context, expected int, bou
 		select {
 		case <-deadline.Done():
 			return err
-		case <-time.After(5 * time.Second):
+		case <-time.After(deliveryPollInterval):
 		}
 	}
 }

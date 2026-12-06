@@ -5,15 +5,19 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,14 +27,20 @@ func TestBuildPosts_DuplicateRatio(t *testing.T) {
 	posts := BuildPosts(10_000, []string{"alpha", "beta"}, rand.New(rand.NewPCG(1, 2)))
 	unique := map[string]bool{}
 	matching := map[string]bool{}
+	alerted := map[string]bool{}
 	for _, post := range posts {
 		unique[post.URL()] = true
+		if post.Term == alertTerm {
+			alerted[post.URL()] = true
+			continue
+		}
 		if post.Term != "" {
 			matching[post.URL()] = true
 		}
 	}
-	if len(posts) != 10_000 || len(posts)-len(unique) != 100 || len(matching) != 500 {
-		t.Fatalf("posts = %d, duplicates = %d, matching = %d; want 10000, 100, 500", len(posts), len(posts)-len(unique), len(matching))
+	if len(posts) != 10_000 || len(posts)-len(unique) != 100 || len(matching) != 500 || len(alerted) != alertedPosts {
+		t.Fatalf("posts = %d, duplicates = %d, matching = %d, alerted = %d; want 10000, 100, 500, %d",
+			len(posts), len(posts)-len(unique), len(matching), len(alerted), alertedPosts)
 	}
 }
 
@@ -86,13 +96,14 @@ func TestHistogramQuantile_Interpolates(t *testing.T) {
 	}
 }
 
-func TestExpectIndexed_DeliveriesFollowOnlyTheFirstWatchOfTheFirstTenant(t *testing.T) {
+func TestExpectIndexed_DeliveriesFollowOnlyTheAlertWatchOfTheFirstTenant(t *testing.T) {
 	posts := []Post{
 		{Author: "a", RecordKey: "r1", Term: "kafka"},
-		{Author: "a", RecordKey: "r2", Term: "kafka"},
-		{Author: "a", RecordKey: "r3", Term: "redis"},
+		{Author: "a", RecordKey: "r2", Term: alertTerm},
+		{Author: "a", RecordKey: "r3", Term: alertTerm},
+		{Author: "a", RecordKey: "r4", Term: "redis"},
 	}
-	tenants := []*Tenant{{Terms: []string{"kafka", "redis"}}, {Terms: []string{"kafka"}}}
+	tenants := []*Tenant{{Terms: []string{"kafka", alertTerm}}, {Terms: []string{"kafka", "redis"}}}
 	expectation := expectIndexed(tenants, posts)
 	if expectation.Deliveries != 2 || len(expectation.PerTenant[0]) != 3 || len(expectation.PerTenant[1]) != 2 {
 		t.Fatalf("expectation = %+v", expectation)
@@ -405,4 +416,112 @@ func countFrames(reader *bufio.Reader, want int) int {
 		}
 	}
 	return want
+}
+
+func TestExpectIndexed_CountsOneCanaryRowForEveryTenant(t *testing.T) {
+	canary := BuildCanary("run", []string{"kafka", alertTerm})
+	posts := []Post{{Author: "a", RecordKey: "r1", Term: "kafka"}, canary}
+	tenants := []*Tenant{{Terms: []string{alertTerm}}, {Terms: []string{"redis", "kafka"}}}
+	expectation := expectIndexed(tenants, posts)
+	wantSecond := []string{posts[0].URL(), canary.URL()}
+	if expectation.Deliveries != 1 || !slices.Equal(expectation.PerTenant[0], []string{canary.URL()}) || !slices.Equal(expectation.PerTenant[1], wantSecond) {
+		t.Fatalf("expectation = %+v", expectation)
+	}
+	if canary.Text != "loadcanary kafka loadalert" || canary.RecordKey != "run-canary" {
+		t.Fatalf("canary = %+v", canary)
+	}
+}
+
+func TestEmit_SendsEveryPostOnceAcrossTheSenders(t *testing.T) {
+	var mutex sync.Mutex
+	received := map[string]int{}
+	jetstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var posts []Post
+		_ = json.NewDecoder(request.Body).Decode(&posts)
+		mutex.Lock()
+		for _, post := range posts {
+			received[post.RecordKey]++
+		}
+		mutex.Unlock()
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	defer jetstream.Close()
+	posts := BuildPosts(10*emitBatch+7, []string{"alpha"}, rand.New(rand.NewPCG(1, 2)))
+	_, err := emit(context.Background(), jetstream.Client(), RunSettings{Rate: 1_000_000, Jetstream: jetstream.URL}, posts)
+	want := map[string]int{}
+	for _, post := range posts {
+		want[post.RecordKey]++
+	}
+	if err != nil || !maps.Equal(received, want) {
+		t.Fatalf("error = %v, received %d keys, want %d", err, len(received), len(want))
+	}
+}
+
+func TestEmit_StopsAtTheFirstRefusedBatch(t *testing.T) {
+	jetstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusBadGateway) }))
+	defer jetstream.Close()
+	posts := BuildPosts(100*emitBatch, []string{"alpha"}, rand.New(rand.NewPCG(1, 2)))
+	if _, err := emit(context.Background(), jetstream.Client(), RunSettings{Rate: 1_000_000, Jetstream: jetstream.URL}, posts); err == nil || !strings.Contains(err.Error(), "status 502") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestAwaitWatchesActive_ResendsTheCanaryUntilEveryTenantFindsIt(t *testing.T) {
+	canary := BuildCanary("run", []string{"kafka"})
+	var sent atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			sent.Add(1)
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if sent.Load() < 3 || request.Header.Get("Authorization") == "ApiKey late" && sent.Load() < 4 {
+			_, _ = writer.Write([]byte(`{"items":[]}`))
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(signalPage{Items: []signalItem{{URL: canary.URL()}}})
+	}))
+	defer server.Close()
+	run := &runner{
+		settings: RunSettings{Jetstream: server.URL, Endpoints: Endpoints{PublicURL: server.URL}, DrainBound: time.Minute},
+		tenants:  []*Tenant{{Key: "early"}, {Key: "late"}}, browser: server.Client(),
+	}
+	if err := run.awaitWatchesActive(context.Background(), canary); err != nil || sent.Load() != 4 {
+		t.Fatalf("error = %v, canary sent %d times, want 4", err, sent.Load())
+	}
+}
+
+func TestAwaitWatchesActive_FailsWhenTheCanaryNeverArrives(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_, _ = writer.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+	run := &runner{
+		settings: RunSettings{Jetstream: server.URL, Endpoints: Endpoints{PublicURL: server.URL}, DrainBound: 600 * time.Millisecond},
+		tenants:  []*Tenant{{Key: "key"}}, browser: server.Client(),
+	}
+	if err := run.awaitWatchesActive(context.Background(), BuildCanary("run", nil)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestTenantIndexedURLs_CountsASignalFoundByTwoTermsOnceAndKeepsADuplicateOfOneTerm(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		items := map[string][]signalItem{
+			"kafka": {{URL: "shared"}, {URL: "repeated"}, {URL: "repeated"}},
+			"redis": {{URL: "shared"}, {URL: "redis-only"}},
+		}[request.URL.Query().Get("q")]
+		_ = json.NewEncoder(writer).Encode(signalPage{Items: items})
+	}))
+	defer api.Close()
+	tenant := &Tenant{Key: "key", Terms: []string{"kafka", "redis"}}
+	urls, err := tenant.indexedURLs(api.Client(), Endpoints{PublicURL: api.URL})
+	slices.Sort(urls)
+	if err != nil || !slices.Equal(urls, []string{"redis-only", "repeated", "repeated", "shared"}) {
+		t.Fatalf("urls = %v, error = %v", urls, err)
+	}
 }

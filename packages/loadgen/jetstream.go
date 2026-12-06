@@ -57,22 +57,38 @@ func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
-	for _, post := range posts {
-		now := time.Now()
-		s.broadcast(sentFrame{timeMicros: now.UnixMicro(), payload: encodeFrame(post, now)})
-	}
+	s.broadcastPosts(posts)
 	writer.WriteHeader(http.StatusNoContent)
 }
 
+type postRecord struct {
+	Text      string   `json:"text"`
+	Languages []string `json:"langs"`
+	CreatedAt string   `json:"createdAt"`
+}
+
 func encodeFrame(post Post, now time.Time) []byte {
-	record, _ := json.Marshal(map[string]any{"text": post.Text, "langs": []string{"en"}, "createdAt": now.UTC().Format(time.RFC3339Nano)})
+	record, _ := json.Marshal(postRecord{Text: post.Text, Languages: []string{"en"}, CreatedAt: now.UTC().Format(time.RFC3339Nano)})
 	return fmt.Appendf(nil, `{"did":"did:plc:%s","time_us":%d,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"%s","record":%s}}`,
 		post.Author, now.UnixMicro(), post.RecordKey, record)
+}
+
+func (s *JetstreamServer) broadcastPosts(posts []Post) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	for _, post := range posts {
+		now := time.Now()
+		s.broadcastLocked(sentFrame{timeMicros: now.UnixMicro(), payload: encodeFrame(post, now)})
+	}
 }
 
 func (s *JetstreamServer) broadcast(frame sentFrame) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+	s.broadcastLocked(frame)
+}
+
+func (s *JetstreamServer) broadcastLocked(frame sentFrame) {
 	s.history = append(s.history, frame)
 	if len(s.history) >= 2*historyLimit {
 		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])

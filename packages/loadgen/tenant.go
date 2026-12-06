@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -17,11 +18,13 @@ type Tenant struct {
 }
 
 type signalPage struct {
-	Items []struct {
-		URL         string    `json:"url"`
-		PublishedAt time.Time `json:"published_at"`
-	} `json:"items"`
-	NextCursor string `json:"next_cursor"`
+	Items      []signalItem `json:"items"`
+	NextCursor string       `json:"next_cursor"`
+}
+
+type signalItem struct {
+	URL         string    `json:"url"`
+	PublishedAt time.Time `json:"published_at"`
 }
 
 type tenantSession struct {
@@ -87,7 +90,7 @@ func (t *Tenant) createWatches(endpoints Endpoints, terms []string, hookURL stri
 			return err
 		}
 		t.WatchIDs = append(t.WatchIDs, watch.ID)
-		if hookURL == "" || term != terms[0] {
+		if hookURL == "" || term != alertTerm {
 			continue
 		}
 		var created struct {
@@ -152,13 +155,27 @@ func (t *Tenant) termURLs(client *http.Client, endpoints Endpoints, term string)
 }
 
 func (t *Tenant) indexedURLs(client *http.Client, endpoints Endpoints) ([]string, error) {
-	var urls []string
+	counts := map[string]int{}
 	for _, term := range t.Terms {
 		found, err := t.termURLs(client, endpoints, term)
 		if err != nil {
 			return nil, err
 		}
-		urls = append(urls, found...)
+		keepHighestCounts(counts, found)
+	}
+	var urls []string
+	for url, count := range counts {
+		urls = append(urls, slices.Repeat([]string{url}, count)...)
 	}
 	return urls, nil
+}
+
+func keepHighestCounts(counts map[string]int, urls []string) {
+	found := map[string]int{}
+	for _, url := range urls {
+		found[url]++
+	}
+	for url, count := range found {
+		counts[url] = max(counts[url], count)
+	}
 }

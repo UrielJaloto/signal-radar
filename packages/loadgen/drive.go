@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -96,6 +97,34 @@ func (r *runner) search(ctx context.Context, seed uint64, pace <-chan time.Time)
 		page, err := tenant.search(browser, r.settings.Endpoints, tenant.Terms[random.IntN(len(tenant.Terms))], "")
 		r.measurements.recordSearch(page, time.Since(started), err)
 	}
+}
+
+func (r *runner) awaitWatchesActive(ctx context.Context, canary Post) error {
+	deadline, cancel := context.WithTimeout(ctx, r.settings.DrainBound)
+	defer cancel()
+	for {
+		if err := sendBatch(deadline, r.browser, r.settings.Jetstream, []Post{canary}); err != nil {
+			return fmt.Errorf("sending the canary post: %w", err)
+		}
+		select {
+		case <-deadline.Done():
+			return fmt.Errorf("watches did not become active: %w", deadline.Err())
+		case <-time.After(canaryPollInterval):
+		}
+		if r.isCanaryIndexed(canary) {
+			return nil
+		}
+	}
+}
+
+func (r *runner) isCanaryIndexed(canary Post) bool {
+	for _, tenant := range r.tenants {
+		page, err := tenant.search(r.browser, r.settings.Endpoints, canaryTerm, "")
+		if err != nil || !slices.ContainsFunc(page.Items, func(item signalItem) bool { return item.URL == canary.URL() }) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *runner) awaitIndexed(ctx context.Context, before StageCounts) error {

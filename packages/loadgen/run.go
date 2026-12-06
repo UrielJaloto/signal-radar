@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -15,12 +16,14 @@ const (
 	termPool       = 100
 	searchClients  = 50
 	emitBatch      = 500
+	emitSenders    = 16
 	hostSendsRate  = 60
 	tenantParallel = 5
 )
 
 const (
-	counterPollInterval = 2 * time.Second
+	canaryPollInterval  = 250 * time.Millisecond
+	counterPollInterval = 250 * time.Millisecond
 	indexCheckInterval  = 30 * time.Second
 )
 
@@ -86,11 +89,10 @@ func prepareTenant(settings RunSettings, run string, index int, terms []string) 
 	if err != nil {
 		return nil, err
 	}
-	hookURL := ""
-	if index == 0 {
-		hookURL = settings.HookURL
+	if index > 0 {
+		return tenant, tenant.createWatches(settings.Endpoints, terms, "")
 	}
-	return tenant, tenant.createWatches(settings.Endpoints, terms, hookURL)
+	return tenant, tenant.createWatches(settings.Endpoints, append(terms, alertTerm), settings.HookURL)
 }
 
 func pickTerms(pool []string, count int, random *rand.Rand) []string {
@@ -107,8 +109,8 @@ func expectIndexed(tenants []*Tenant, posts []Post) Expectation {
 	for index, tenant := range tenants {
 		expectation.PerTenant[index] = expectForTenant(tenant.Terms, posts)
 	}
-	if len(tenants) > 0 && len(tenants[0].Terms) > 0 {
-		expectation.Deliveries = len(expectForTenant(tenants[0].Terms[:1], posts))
+	if len(tenants) > 0 && slices.Contains(tenants[0].Terms, alertTerm) {
+		expectation.Deliveries = len(expectForTenant([]string{alertTerm}, posts))
 	}
 	return expectation
 }
@@ -121,7 +123,7 @@ func expectForTenant(terms []string, posts []Post) []string {
 	seen := map[string]bool{}
 	var urls []string
 	for _, post := range posts {
-		if watched[post.Term] && !seen[post.URL()] {
+		if (watched[post.Term] || post.Term == canaryTerm) && !seen[post.URL()] {
 			seen[post.URL()] = true
 			urls = append(urls, post.URL())
 		}
@@ -131,18 +133,42 @@ func expectForTenant(terms []string, posts []Post) []string {
 
 func emit(ctx context.Context, client *http.Client, settings RunSettings, posts []Post) (time.Duration, error) {
 	started := time.Now()
-	interval := time.Duration(float64(time.Second) * emitBatch / float64(settings.Rate))
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	sendContext, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	batches := make(chan []Post, emitSenders)
+	var group sync.WaitGroup
+	for range emitSenders {
+		group.Go(func() {
+			for batch := range batches {
+				if err := sendBatch(sendContext, client, settings.Jetstream, batch); err != nil {
+					cancel(err)
+					return
+				}
+			}
+		})
+	}
+	paceBatches(sendContext, settings.Rate, posts, batches)
+	close(batches)
+	group.Wait()
+	if err := context.Cause(sendContext); err != nil {
+		return 0, err
+	}
+	return time.Since(started), nil
+}
+
+func paceBatches(ctx context.Context, rate int, posts []Post, batches chan<- []Post) {
+	started := time.Now()
 	for offset := 0; offset < len(posts); offset += emitBatch {
-		if err := sendBatch(ctx, client, settings.Jetstream, posts[offset:min(offset+emitBatch, len(posts))]); err != nil {
-			return 0, err
+		due := started.Add(time.Duration(float64(time.Second) * float64(offset) / float64(rate)))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(due)):
 		}
 		select {
 		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-ticker.C:
+			return
+		case batches <- posts[offset:min(offset+emitBatch, len(posts))]:
 		}
 	}
-	return time.Since(started), nil
 }

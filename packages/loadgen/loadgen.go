@@ -14,6 +14,9 @@ import (
 const (
 	matchingShare  = 0.05
 	duplicateShare = 0.01
+	alertTerm      = "loadalert"
+	alertedPosts   = 20
+	canaryTerm     = "loadcanary"
 )
 
 var vocabulary = []string{"release", "deploy", "latency", "queue", "cache", "index", "schema", "build", "rollout", "metrics", "budget", "review"}
@@ -35,13 +38,18 @@ func BuildPosts(count int, terms []string, random *rand.Rand) []Post {
 	unique := count - duplicates
 	posts := make([]Post, 0, count)
 	for index := range unique {
-		posts = append(posts, buildPost(index, index < matching, terms, random))
+		posts = append(posts, buildPost(index, selectPostTerm(index, matching, terms, random), random))
 	}
 	for index := range duplicates {
 		posts = append(posts, posts[index*unique/max(duplicates, 1)])
 	}
 	random.Shuffle(len(posts), func(left, right int) { posts[left], posts[right] = posts[right], posts[left] })
 	return posts
+}
+
+func BuildCanary(run string, terms []string) Post {
+	words := append([]string{canaryTerm}, terms...)
+	return Post{Author: "canary", RecordKey: run + "-canary", Text: strings.Join(words, " "), Term: canaryTerm}
 }
 
 func StampRun(posts []Post, run string) []Post {
@@ -51,14 +59,22 @@ func StampRun(posts []Post, run string) []Post {
 	return posts
 }
 
-func buildPost(index int, isMatching bool, terms []string, random *rand.Rand) Post {
+func selectPostTerm(index, matching int, terms []string, random *rand.Rand) string {
+	switch {
+	case index < matching:
+		return terms[random.IntN(len(terms))]
+	case index < matching+alertedPosts:
+		return alertTerm
+	}
+	return ""
+}
+
+func buildPost(index int, term string, random *rand.Rand) Post {
 	words := make([]string, 0, 8)
 	for range 6 {
 		words = append(words, vocabulary[random.IntN(len(vocabulary))])
 	}
-	term := ""
-	if isMatching {
-		term = terms[random.IntN(len(terms))]
+	if term != "" {
 		words = append(words, term)
 	}
 	return Post{Author: fmt.Sprintf("load%d", index%997), RecordKey: fmt.Sprintf("r%09d", index), Text: strings.Join(words, " "), Term: term}
