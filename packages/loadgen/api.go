@@ -58,7 +58,7 @@ func (f forwardedTransport) RoundTrip(request *http.Request) (*http.Response, er
 
 func newBrowser(endpoints Endpoints, sequence int) *http.Client {
 	jar, _ := cookiejar.New(nil)
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: endpoints.Authority, MinVersion: tls.VersionTLS12}, MaxIdleConnsPerHost: emitSenders}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: endpoints.Authority, MinVersion: tls.VersionTLS12}, MaxIdleConnsPerHost: idleAPIConns}
 	address := fmt.Sprintf("10.200.%d.%d", sequence/250, 1+sequence%250)
 	return &http.Client{Jar: insecureCookieJar{inner: jar}, Transport: forwardedTransport{base: transport, address: address}, Timeout: 30 * time.Second}
 }

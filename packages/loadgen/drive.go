@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -53,19 +51,8 @@ type runner struct {
 
 func sendBatch(ctx context.Context, client *http.Client, jetstream string, posts []Post) error {
 	encoded, _ := json.Marshal(posts)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, jetstream+"/posts", bytes.NewReader(encoded))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(request)
-	if err != nil {
+	if err := postJSON(ctx, client, jetstream+"/posts", encoded); err != nil {
 		return fmt.Errorf("sending posts: %w", err)
-	}
-	_, _ = io.Copy(io.Discard, response.Body)
-	_ = response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("sending posts: status %d", response.StatusCode)
 	}
 	return nil
 }

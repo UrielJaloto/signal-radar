@@ -44,7 +44,8 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 		receiver.ExpectRule(tenant.RuleID)
 	}
 	canary := BuildCanary(runID, collectTerms(tenants))
-	posts := append(StampRun(BuildPosts(settings.Signals, pool, random), runID), canary)
+	plan := PostPlan{Run: runID, Seed: [2]uint64{uint64(started.UnixNano()), ^uint64(settings.Signals)}, Signals: settings.Signals, Rate: settings.Rate}
+	posts := append(plan.Posts(), canary)
 	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
 		browser: newBrowser(settings.Endpoints, 0)}
 	before := readStageCounts(run.browser, settings.StageMetrics)
@@ -57,7 +58,7 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	defer stopProgress()
 	go run.reportProgress(progressContext, before, time.Now())
 	emitStarted := time.Now()
-	took, err := emit(ctx, run.browser, settings, posts)
+	took, err := emit(ctx, run.browser, settings.Jetstream, plan)
 	if err != nil {
 		stopSearches()
 		return Report{}, err

@@ -1,0 +1,67 @@
+package main
+
+import (
+	"context"
+	"encoding/json/v2"
+	"net/http"
+	"sync"
+	"time"
+)
+
+type playedPlan struct {
+	mutex    sync.Mutex
+	progress PlanProgress
+}
+
+func (s *JetstreamServer) startPlan(writer http.ResponseWriter, request *http.Request) {
+	var plan PostPlan
+	if err := json.UnmarshalRead(request.Body, &plan); err != nil || plan.Run == "" || plan.Rate <= 0 {
+		http.Error(writer, "invalid post plan", http.StatusBadRequest)
+		return
+	}
+	played := &playedPlan{}
+	if _, isPlaying := s.plans.LoadOrStore(plan.Run, played); isPlaying {
+		http.Error(writer, "post plan already started", http.StatusConflict)
+		return
+	}
+	go s.playPlan(plan, played)
+	writer.WriteHeader(http.StatusAccepted)
+}
+
+func (s *JetstreamServer) playPlan(plan PostPlan, played *playedPlan) {
+	posts := plan.Posts()
+	started := time.Now()
+	_ = paceBatches(context.Background(), plan.Rate, posts, func(batch []Post) {
+		s.broadcastPosts(batch)
+		played.recordSearch(len(batch))
+	})
+	played.finish(time.Since(started))
+}
+
+func (p *playedPlan) recordEmitted(emitted int) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	p.progress.Emitted += emitted
+}
+
+func (p *playedPlan) finish(took time.Duration) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	p.progress.IsDone, p.progress.TookMicros = true, took.Microseconds()
+}
+
+func (p *playedPlan) snapshot() PlanProgress {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	return p.progress
+}
+
+func (s *JetstreamServer) reportPlan(writer http.ResponseWriter, request *http.Request) {
+	stored, isKnown := s.plans.Load(request.PathValue("run"))
+	if !isKnown {
+		http.NotFound(writer, request)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.MarshalWrite(writer, stored.(*playedPlan).snapshot())
+}

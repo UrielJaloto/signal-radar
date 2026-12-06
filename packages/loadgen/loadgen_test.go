@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -238,10 +237,10 @@ func TestJetstreamServer_BoundsTheHistoryAndKeepsTheNewestFrames(t *testing.T) {
 	for micros := int64(1); micros <= last; micros++ {
 		server.broadcast(sentFrame{timeMicros: micros})
 	}
-	if size := len(server.history); size < historyLimit || size >= 2*historyLimit {
+	if size := server.history.len(); size < historyLimit || size >= 2*historyLimit {
 		t.Fatalf("history size = %d", size)
 	}
-	if newest := server.history[len(server.history)-1].timeMicros; newest != last {
+	if newest := server.history.frame(server.history.len() - 1).timeMicros; newest != last {
 		t.Fatalf("newest = %d, want %d", newest, last)
 	}
 }
@@ -383,14 +382,11 @@ func BenchmarkJetstreamServer_DeliversFrames(b *testing.B) {
 	if _, err := http.ReadResponse(reader, nil); err != nil {
 		b.Fatal(err)
 	}
-	posts := StampRun(BuildPosts(emitBatch, buildTerms(termPool), rand.New(rand.NewPCG(1, 2))), "bench")
 	done := make(chan int)
 	go func() { done <- countFrames(reader, b.N) }()
 	b.ResetTimer()
-	for sent := 0; sent < b.N; sent += emitBatch {
-		if err := sendBatch(context.Background(), api.Client(), api.URL, posts[:min(emitBatch, b.N-sent)]); err != nil {
-			b.Fatal(err)
-		}
+	if _, err := emit(context.Background(), api.Client(), api.URL, PostPlan{Run: "bench", Seed: [2]uint64{1, 2}, Signals: b.N, Rate: 1 << 40}); err != nil {
+		b.Fatal(err)
 	}
 	<-done
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "frames/s")
@@ -432,36 +428,62 @@ func TestExpectIndexed_CountsOneCanaryRowForEveryTenant(t *testing.T) {
 	}
 }
 
-func TestEmit_SendsEveryPostOnceAcrossTheSenders(t *testing.T) {
-	var mutex sync.Mutex
-	received := map[string]int{}
-	jetstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		var posts []Post
-		_ = json.NewDecoder(request.Body).Decode(&posts)
-		mutex.Lock()
-		for _, post := range posts {
-			received[post.RecordKey]++
-		}
-		mutex.Unlock()
-		writer.WriteHeader(http.StatusNoContent)
-	}))
+func TestEmit_PlaysThePlanOnTheServerAndSendsEveryPostOnce(t *testing.T) {
+	server := NewJetstreamServer()
+	jetstream := httptest.NewServer(server.Routes())
 	defer jetstream.Close()
-	posts := BuildPosts(10*emitBatch+7, []string{"alpha"}, rand.New(rand.NewPCG(1, 2)))
-	_, err := emit(context.Background(), jetstream.Client(), RunSettings{Rate: 1_000_000, Jetstream: jetstream.URL}, posts)
+	plan := PostPlan{Run: "run", Seed: [2]uint64{1, 2}, Signals: 10*emitBatch + 7, Rate: 1_000_000}
+	took, err := emit(context.Background(), jetstream.Client(), jetstream.URL, plan)
+	if err != nil || took <= 0 {
+		t.Fatalf("took = %v, error = %v", took, err)
+	}
 	want := map[string]int{}
-	for _, post := range posts {
+	for _, post := range plan.Posts() {
 		want[post.RecordKey]++
 	}
-	if err != nil || !maps.Equal(received, want) {
-		t.Fatalf("error = %v, received %d keys, want %d", err, len(received), len(want))
+	received := map[string]int{}
+	for position := range server.history.len() {
+		frame := server.history.frame(position)
+		var event struct {
+			Commit struct {
+				RecordKey string `json:"rkey"`
+			} `json:"commit"`
+		}
+		if err := json.Unmarshal(frame.payload, &event); err != nil {
+			t.Fatal(err)
+		}
+		received[event.Commit.RecordKey]++
+	}
+	if !maps.Equal(received, want) {
+		t.Fatalf("received %d keys, want %d", len(received), len(want))
 	}
 }
 
-func TestEmit_StopsAtTheFirstRefusedBatch(t *testing.T) {
-	jetstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusBadGateway) }))
+func TestPostPlan_Posts_IsTheSameOnEverySide(t *testing.T) {
+	plan := PostPlan{Run: "run", Seed: [2]uint64{7, 9}, Signals: 5000, Rate: 1}
+	if !slices.Equal(plan.Posts(), plan.Posts()) {
+		t.Fatal("the same plan built different posts")
+	}
+	other := plan
+	other.Seed[1]++
+	if slices.Equal(plan.Posts(), other.Posts()) {
+		t.Fatal("a different seed built the same posts")
+	}
+}
+
+func TestEmit_RejectsARefusedOrRepeatedPlan(t *testing.T) {
+	refusing := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusBadGateway) }))
+	defer refusing.Close()
+	plan := PostPlan{Run: "run", Seed: [2]uint64{1, 2}, Signals: emitBatch, Rate: 1_000_000}
+	if _, err := emit(context.Background(), refusing.Client(), refusing.URL, plan); err == nil || !strings.Contains(err.Error(), "status 502") {
+		t.Fatalf("error = %v", err)
+	}
+	jetstream := httptest.NewServer(NewJetstreamServer().Routes())
 	defer jetstream.Close()
-	posts := BuildPosts(100*emitBatch, []string{"alpha"}, rand.New(rand.NewPCG(1, 2)))
-	if _, err := emit(context.Background(), jetstream.Client(), RunSettings{Rate: 1_000_000, Jetstream: jetstream.URL}, posts); err == nil || !strings.Contains(err.Error(), "status 502") {
+	if _, err := emit(context.Background(), jetstream.Client(), jetstream.URL, plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emit(context.Background(), jetstream.Client(), jetstream.URL, plan); err == nil || !strings.Contains(err.Error(), "status 409") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -523,5 +545,35 @@ func TestTenantIndexedURLs_CountsASignalFoundByTwoTermsOnceAndKeepsADuplicateOfO
 	slices.Sort(urls)
 	if err != nil || !slices.Equal(urls, []string{"redis-only", "repeated", "repeated", "shared"}) {
 		t.Fatalf("urls = %v, error = %v", urls, err)
+	}
+}
+
+func TestAppendFrame_WritesAJetstreamCommitEvent(t *testing.T) {
+	now := time.Date(2026, 11, 29, 1, 2, 3, 456789000, time.UTC)
+	post := Post{Author: "abc", RecordKey: "run-7", Text: "say \"hi\"\né <go>"}
+	var event struct {
+		DID    string `json:"did"`
+		TimeUS int64  `json:"time_us"`
+		Kind   string `json:"kind"`
+		Commit struct {
+			Operation  string `json:"operation"`
+			Collection string `json:"collection"`
+			RecordKey  string `json:"rkey"`
+			Record     struct {
+				Text      string   `json:"text"`
+				Languages []string `json:"langs"`
+				CreatedAt string   `json:"createdAt"`
+			} `json:"record"`
+		} `json:"commit"`
+	}
+	frame := appendFrame([]byte("prefix"), post, now)
+	if err := json.Unmarshal(frame[len("prefix"):], &event); err != nil {
+		t.Fatalf("frame %s: %v", frame, err)
+	}
+	record := event.Commit.Record
+	if event.DID != "did:plc:abc" || event.TimeUS != now.UnixMicro() || event.Kind != "commit" || event.Commit.Operation != "create" ||
+		event.Commit.Collection != "app.bsky.feed.post" || event.Commit.RecordKey != "run-7" || record.Text != post.Text ||
+		!slices.Equal(record.Languages, []string{"en"}) || record.CreatedAt != "2026-11-29T01:02:03.456789Z" {
+		t.Fatalf("event = %+v", event)
 	}
 }

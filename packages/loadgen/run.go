@@ -1,12 +1,10 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
-	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -15,8 +13,8 @@ import (
 const (
 	termPool       = 100
 	searchClients  = 50
-	emitBatch      = 500
-	emitSenders    = 16
+	emitBatch      = 1000
+	idleAPIConns   = 16
 	hostSendsRate  = 60
 	tenantParallel = 5
 )
@@ -129,46 +127,4 @@ func expectForTenant(terms []string, posts []Post) []string {
 		}
 	}
 	return urls
-}
-
-func emit(ctx context.Context, client *http.Client, settings RunSettings, posts []Post) (time.Duration, error) {
-	started := time.Now()
-	sendContext, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	batches := make(chan []Post, emitSenders)
-	var group sync.WaitGroup
-	for range emitSenders {
-		group.Go(func() {
-			for batch := range batches {
-				if err := sendBatch(sendContext, client, settings.Jetstream, batch); err != nil {
-					cancel(err)
-					return
-				}
-			}
-		})
-	}
-	paceBatches(sendContext, settings.Rate, posts, batches)
-	close(batches)
-	group.Wait()
-	if err := context.Cause(sendContext); err != nil {
-		return 0, err
-	}
-	return time.Since(started), nil
-}
-
-func paceBatches(ctx context.Context, rate int, posts []Post, batches chan<- []Post) {
-	started := time.Now()
-	for offset := 0; offset < len(posts); offset += emitBatch {
-		due := started.Add(time.Duration(float64(time.Second) * float64(offset) / float64(rate)))
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Until(due)):
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case batches <- posts[offset:min(offset+emitBatch, len(posts))]:
-		}
-	}
 }

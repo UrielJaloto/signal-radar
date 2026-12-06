@@ -2,26 +2,26 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
 const (
-	websocketGUID  = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-	historyLimit   = 500_000
-	subscriberRoom = 65536
-	writeTimeout   = 2 * time.Minute
+	websocketGUID      = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	historyLimit       = 500_000
+	subscriberRoom     = 65536
+	writeTimeout       = 2 * time.Minute
+	frameBytesEstimate = 512
 )
 
 type sentFrame struct {
@@ -32,7 +32,8 @@ type sentFrame struct {
 type JetstreamServer struct {
 	mutex       sync.Mutex
 	subscribers map[*subscriber]struct{}
-	history     []sentFrame
+	history     frameHistory
+	plans       sync.Map
 }
 
 type subscriber struct {
@@ -48,12 +49,14 @@ func (s *JetstreamServer) Routes() http.Handler {
 	serveMux := http.NewServeMux()
 	serveMux.HandleFunc("GET /subscribe", s.subscribe)
 	serveMux.HandleFunc("POST /posts", s.receivePosts)
+	serveMux.HandleFunc("POST /plans", s.startPlan)
+	serveMux.HandleFunc("GET /plans/{run}", s.reportPlan)
 	return serveMux
 }
 
 func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http.Request) {
 	var posts []Post
-	if err := json.NewDecoder(request.Body).Decode(&posts); err != nil {
+	if err := json.UnmarshalRead(request.Body, &posts); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -61,24 +64,31 @@ func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http
 	writer.WriteHeader(http.StatusNoContent)
 }
 
-type postRecord struct {
-	Text      string   `json:"text"`
-	Languages []string `json:"langs"`
-	CreatedAt string   `json:"createdAt"`
-}
-
-func encodeFrame(post Post, now time.Time) []byte {
-	record, _ := json.Marshal(postRecord{Text: post.Text, Languages: []string{"en"}, CreatedAt: now.UTC().Format(time.RFC3339Nano)})
-	return fmt.Appendf(nil, `{"did":"did:plc:%s","time_us":%d,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"%s","record":%s}}`,
-		post.Author, now.UnixMicro(), post.RecordKey, record)
+func appendFrame(dst []byte, post Post, now time.Time) []byte {
+	dst = append(append(dst, `{"did":"did:plc:`...), post.Author...)
+	dst = strconv.AppendInt(append(dst, `","time_us":`...), now.UnixMicro(), 10)
+	dst = append(dst, `,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"`...)
+	dst = append(append(dst, post.RecordKey...), `","record":{"text":`...)
+	dst, _ = jsontext.AppendQuote(dst, post.Text)
+	dst = now.UTC().AppendFormat(append(dst, `,"langs":["en"],"createdAt":"`...), time.RFC3339Nano)
+	return append(dst, `"}}}`...)
 }
 
 func (s *JetstreamServer) broadcastPosts(posts []Post) {
+	encoded := make([]byte, 0, len(posts)*frameBytesEstimate)
+	ends := make([]int, len(posts))
+	times := make([]int64, len(posts))
+	for position, post := range posts {
+		now := time.Now()
+		encoded = appendFrame(encoded, post, now)
+		ends[position], times[position] = len(encoded), now.UnixMicro()
+	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	for _, post := range posts {
-		now := time.Now()
-		s.broadcastLocked(sentFrame{timeMicros: now.UnixMicro(), payload: encodeFrame(post, now)})
+	start := 0
+	for position, end := range ends {
+		s.broadcastLocked(sentFrame{timeMicros: times[position], payload: encoded[start:end]})
+		start = end
 	}
 }
 
@@ -89,13 +99,13 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 }
 
 func (s *JetstreamServer) broadcastLocked(frame sentFrame) {
-	s.history = append(s.history, frame)
-	if len(s.history) >= 2*historyLimit {
-		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
+	payload := s.history.append(frame.timeMicros, frame.payload)
+	if s.history.len() >= 2*historyLimit {
+		s.history.keepNewest(historyLimit)
 	}
 	for listener := range s.subscribers {
 		select {
-		case listener.frames <- frame.payload:
+		case listener.frames <- payload:
 		case <-listener.gone:
 			delete(s.subscribers, listener)
 		}
@@ -103,10 +113,7 @@ func (s *JetstreamServer) broadcastLocked(frame sentFrame) {
 }
 
 func (s *JetstreamServer) replaySince(cursor int64) []sentFrame {
-	first, _ := slices.BinarySearchFunc(s.history, cursor, func(frame sentFrame, target int64) int {
-		return cmp.Compare(frame.timeMicros, target)
-	})
-	return slices.Clone(s.history[first:])
+	return s.history.since(cursor)
 }
 
 func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Request) {
@@ -141,33 +148,33 @@ type frameStream struct {
 
 func (f frameStream) replay(missed []sentFrame) error {
 	for _, frame := range missed {
-		if err := f.write(frame.payload); err != nil {
+		if err := writeTextFrame(f.buffered, frame.payload); err != nil {
 			return err
 		}
 	}
-	return f.buffered.Flush()
+	return f.flush()
 }
 
 func (f frameStream) forward(frames chan []byte) error {
 	for frame := range frames {
-		if err := f.write(frame); err != nil {
+		if err := writeTextFrame(f.buffered, frame); err != nil {
 			return err
 		}
 		if len(frames) > 0 {
 			continue
 		}
-		if err := f.buffered.Flush(); err != nil {
+		if err := f.flush(); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (f frameStream) write(payload []byte) error {
+func (f frameStream) flush() error {
 	if err := f.connection.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
 		return err
 	}
-	return writeTextFrame(f.buffered, payload)
+	return f.buffered.Flush()
 }
 
 func readCursor(request *http.Request) (int64, bool) {
@@ -200,7 +207,8 @@ func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, *bufi
 }
 
 func writeTextFrame(connection *bufio.ReadWriter, payload []byte) error {
-	header := []byte{0x81}
+	var buffer [10]byte
+	header := append(buffer[:0], 0x81)
 	switch length := len(payload); {
 	case length < 126:
 		header = append(header, byte(length))
@@ -209,6 +217,9 @@ func writeTextFrame(connection *bufio.ReadWriter, payload []byte) error {
 	default:
 		header = binary.BigEndian.AppendUint64(append(header, 127), uint64(length))
 	}
-	_, err := connection.Write(append(header, payload...))
+	if _, err := connection.Write(header); err != nil {
+		return err
+	}
+	_, err := connection.Write(payload)
 	return err
 }
