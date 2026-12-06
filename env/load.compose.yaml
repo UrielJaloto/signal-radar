@@ -73,6 +73,7 @@ services:
     environment:
       RADAR_SOURCES: bluesky
       RADAR_JETSTREAM_URLS: wss://loadgen:8443/subscribe
+      RADAR_CURSOR_WRITE_INTERVAL: "20000"
       SSL_CERT_FILE: /etc/radar/tls/ca.crt
     depends_on:
       radar-provision:
@@ -90,6 +91,7 @@ services:
     extends: { file: compose.yaml, service: radar-enrich }
     environment:
       RADAR_CLASSIFIER_URL: http://host.docker.internal:18446/v1
+      RADAR_CLASSIFIER_CONCURRENCY: "64"
     depends_on: !override
       radar-provision:
         condition: service_completed_successfully
