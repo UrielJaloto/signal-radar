@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"math/big"
 	"net"
 	"os"
@@ -322,5 +323,28 @@ func TestDeliveryClient_ListDeliveries_Converts(t *testing.T) {
 func TestDialMutual_TargetWithoutPort(t *testing.T) {
 	if _, err := DialMutual(MutualDialSettings{Target: "radar-index", Client: settingsOf(time.Second)}); err == nil {
 		t.Fatal("target without port accepted")
+	}
+}
+
+func TestDialMutual_MissingCertificates(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.pem")
+	settings := MutualDialSettings{
+		Target: "radar-index:9090", Client: settingsOf(time.Second),
+		TLSFiles: mtls.TLSFiles{CAFile: missing, CertificateFile: missing, KeyFile: missing},
+	}
+	if _, err := DialMutual(settings); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("error = %v, want a missing file", err)
+	}
+}
+
+func TestDialMutual_BuildsAClientForTheTargetHost(t *testing.T) {
+	settings := MutualDialSettings{Target: "radar-index:9090", TLSFiles: writeTLSFiles(t), Client: settingsOf(time.Second), Clock: fixedClock{}}
+	connection, err := DialMutual(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	if target := connection.Target(); target != settings.Target {
+		t.Fatalf("target = %q, want %q", target, settings.Target)
 	}
 }

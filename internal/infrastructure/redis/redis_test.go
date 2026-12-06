@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"io"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
+	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
 )
 
@@ -141,4 +143,13 @@ func (zeroReader) Read(buffer []byte) (int, error) {
 func bucketQueryOf(span time.Duration) trending.BucketQuery {
 	from := newFakeClock().Now()
 	return trending.BucketQuery{TenantID: "tenant", WatchID: "watch", From: from, To: from.Add(span)}
+}
+
+func TestClassificationCache_StoreClassification_RefusesATimeJSONCannotWrite(t *testing.T) {
+	result := enrichment.ClassificationResponse{Sentiment: "neutral", ClassifiedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	err := ClassificationCache{}.StoreClassification(context.Background(), "content", "lease", result)
+	var marshalError *json.MarshalerError
+	if !errors.As(err, &marshalError) {
+		t.Fatalf("error = %v, want a marshaler error", err)
+	}
 }

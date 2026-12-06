@@ -18,6 +18,7 @@ func TestFoldText_Cases(t *testing.T) {
 		{text: "Straße", want: "strasse"},
 		{text: "Łódź", want: "lodz"},
 		{text: "Æsir Œuvre Øre Þing Đak", want: "aesir oeuvre ore thing dak"},
+		{text: "ΩMEGA 日本", want: "ωmega 日本"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.text, func(t *testing.T) {
@@ -36,6 +37,7 @@ func TestExtractWords_Cases(t *testing.T) {
 		{text: "I like C++, c# and #golang!", want: []string{"i", "like", "c++", "c#", "and", "golang"}},
 		{text: "Programação", want: []string{"programacao"}},
 		{text: "  !!  ", want: []string{}},
+		{text: "東京 Ωmega2", want: []string{"東京", "ωmega2"}},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.text, func(t *testing.T) {

@@ -351,6 +351,15 @@ func TestSpikePublisher_DecodesExample(t *testing.T) {
 	}
 }
 
+func TestSpikePublisher_RefusesInvalidText(t *testing.T) {
+	producer, client := newRecordingProducer()
+	spike := trending.Spike{TenantID: "tenant-1", WatchID: "\xff", Hour: publishedAt, DetectedAt: matchedAt}
+	err := NewSpikePublisher(producer, NewTopicNames("")).PublishSpike(context.Background(), spike)
+	if err == nil || !strings.Contains(err.Error(), "encoding") || len(client.records) != 0 {
+		t.Fatalf("error = %v, records = %d", err, len(client.records))
+	}
+}
+
 func TestProducer_RefusesInvalidText(t *testing.T) {
 	publisher, client, _ := newRawPublisherDoubles()
 	invalid := exampleRaw
@@ -528,6 +537,14 @@ func TestDecodeDeadLetter(t *testing.T) {
 		t.Fatalf("record = %+v", letter.Record)
 	}
 	if _, err := decodeDeadLetter(&kgo.Record{Value: []byte("{"), Offset: 4}); err == nil || !strings.Contains(err.Error(), "offset 4") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestDecodeDeadLetter_RefusesAnUnreadableAttemptsHeader(t *testing.T) {
+	value, _ := encodeMessage(exampleMatchedMessage)
+	record := &kgo.Record{Value: value, Headers: []kgo.RecordHeader{protobufHeader, {Key: attemptsHeader, Value: []byte("three")}}}
+	if _, err := decodeDeadLetter(record); !errors.Is(err, strconv.ErrSyntax) || !strings.Contains(err.Error(), "attempts header") {
 		t.Fatalf("error = %v", err)
 	}
 }
