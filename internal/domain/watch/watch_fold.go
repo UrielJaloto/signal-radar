@@ -3,6 +3,7 @@ package watch
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -41,7 +42,12 @@ var symbolSpellings = strings.NewReplacer("+", "plus", "#", "sharp")
 func FoldText(text string) string {
 	var folded strings.Builder
 	folded.Grow(len(text))
-	for _, letter := range strings.ToLower(text) {
+	for _, letter := range text {
+		if letter < utf8.RuneSelf {
+			folded.WriteByte(lowerASCII(byte(letter)))
+			continue
+		}
+		letter = unicode.ToLower(letter)
 		if isCombiningMark(letter) {
 			continue
 		}
@@ -54,17 +60,33 @@ func FoldText(text string) string {
 	return folded.String()
 }
 
+func lowerASCII(character byte) byte {
+	if character >= 'A' && character <= 'Z' {
+		return character + 'a' - 'A'
+	}
+	return character
+}
+
 func ExtractWords(text string) []string {
+	folded := FoldText(text)
 	words := []string{}
-	var word strings.Builder
-	for _, character := range FoldText(text) {
-		if isWordCharacter(character) || (word.Len() > 0 && isWordSymbol(character)) {
-			word.WriteRune(character)
+	start := -1
+	for position, character := range folded {
+		if isWordCharacter(character) || (start >= 0 && isWordSymbol(character)) {
+			if start < 0 {
+				start = position
+			}
 			continue
 		}
-		words = appendWord(words, &word)
+		if start >= 0 {
+			words = append(words, folded[start:position])
+			start = -1
+		}
 	}
-	return appendWord(words, &word)
+	if start >= 0 {
+		words = append(words, folded[start:])
+	}
+	return words
 }
 
 func ReplaceSymbols(word string) string {
@@ -76,18 +98,12 @@ func isCombiningMark(character rune) bool {
 }
 
 func isWordCharacter(character rune) bool {
+	if character < utf8.RuneSelf {
+		return character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character >= 'A' && character <= 'Z'
+	}
 	return unicode.IsLetter(character) || unicode.IsDigit(character)
 }
 
 func isWordSymbol(character rune) bool {
 	return character == '+' || character == '#'
-}
-
-func appendWord(words []string, word *strings.Builder) []string {
-	if word.Len() == 0 {
-		return words
-	}
-	words = append(words, word.String())
-	word.Reset()
-	return words
 }

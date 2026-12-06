@@ -171,7 +171,7 @@ func TestMatcher_Match_SpecialTokens(t *testing.T) {
 }
 
 func TestWordSequence_CanSatisfy_UnknownExpression(t *testing.T) {
-	if newWordSequence([]string{"golang"}).canSatisfy(watch.Expression{}) {
+	if (wordSequence{words: []string{"golang"}}).canSatisfy(compiledExpression{}) {
 		t.Fatal("nil expression satisfied")
 	}
 }

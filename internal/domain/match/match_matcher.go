@@ -15,12 +15,17 @@ type Matcher struct {
 
 type compiledWatch struct {
 	watch      watch.Watch
-	expression watch.Expression
+	expression compiledExpression
+}
+
+type compiledExpression struct {
+	operator string
+	phrase   []string
+	children []compiledExpression
 }
 
 type wordSequence struct {
-	words    []string
-	distinct map[string]bool
+	words []string
 }
 
 func NewMatcher(watches []watch.Watch) Matcher {
@@ -35,7 +40,7 @@ func NewMatcher(watches []watch.Watch) Matcher {
 
 func (m *Matcher) addWatch(candidate watch.Watch) {
 	position := len(m.watches)
-	m.watches = append(m.watches, compiledWatch{watch: candidate, expression: candidate.Query().Expression()})
+	m.watches = append(m.watches, compiledWatch{watch: candidate, expression: compileExpression(candidate.Query().Expression())})
 	for _, word := range collectPositiveWords(candidate.Query()) {
 		m.index[word] = append(m.index[word], position)
 	}
@@ -55,9 +60,13 @@ func (m Matcher) WatchCount() int {
 }
 
 func (m Matcher) Match(item signal.Signal) []Match {
-	sequence := newWordSequence(watch.ExtractWords(item.Text()))
+	sequence := wordSequence{words: watch.ExtractWords(item.Text())}
+	candidates := m.findCandidates(sequence)
+	if len(candidates) == 0 {
+		return nil
+	}
 	watchIDsByTenant := map[string][]string{}
-	for _, position := range m.findCandidates(sequence) {
+	for _, position := range candidates {
 		candidate := m.watches[position]
 		if candidate.canMatch(item, sequence) {
 			tenantID := candidate.watch.TenantID()
@@ -67,17 +76,9 @@ func (m Matcher) Match(item signal.Signal) []Match {
 	return groupByTenant(watchIDsByTenant, item)
 }
 
-func newWordSequence(words []string) wordSequence {
-	distinct := make(map[string]bool, len(words))
-	for _, word := range words {
-		distinct[word] = true
-	}
-	return wordSequence{words: words, distinct: distinct}
-}
-
 func (m Matcher) findCandidates(sequence wordSequence) []int {
-	candidates := []int{}
-	for word := range sequence.distinct {
+	var candidates []int
+	for _, word := range sequence.words {
 		candidates = append(candidates, m.index[word]...)
 	}
 	slices.Sort(candidates)
@@ -89,21 +90,29 @@ func (c compiledWatch) canMatch(item signal.Signal, sequence wordSequence) bool 
 		sequence.canSatisfy(c.expression)
 }
 
-func (s wordSequence) canSatisfy(expression watch.Expression) bool {
-	switch expression.Operator {
+func compileExpression(expression watch.Expression) compiledExpression {
+	compiled := compiledExpression{operator: expression.Operator, phrase: expression.Term.Words()}
+	for _, child := range expression.Children {
+		compiled.children = append(compiled.children, compileExpression(child))
+	}
+	return compiled
+}
+
+func (s wordSequence) canSatisfy(expression compiledExpression) bool {
+	switch expression.operator {
 	case watch.OperatorTerm:
-		return s.containsPhrase(expression.Term.Words())
+		return s.containsPhrase(expression.phrase)
 	case watch.OperatorAll:
-		return s.canSatisfyAll(expression.Children)
+		return s.canSatisfyAll(expression.children)
 	case watch.OperatorAny:
-		return slices.ContainsFunc(expression.Children, s.canSatisfy)
+		return slices.ContainsFunc(expression.children, s.canSatisfy)
 	case watch.OperatorNot:
-		return !s.canSatisfy(expression.Children[0])
+		return !s.canSatisfy(expression.children[0])
 	}
 	return false
 }
 
-func (s wordSequence) canSatisfyAll(children []watch.Expression) bool {
+func (s wordSequence) canSatisfyAll(children []compiledExpression) bool {
 	for _, child := range children {
 		if !s.canSatisfy(child) {
 			return false
@@ -114,7 +123,7 @@ func (s wordSequence) canSatisfyAll(children []watch.Expression) bool {
 
 func (s wordSequence) containsPhrase(phrase []string) bool {
 	if len(phrase) == 1 {
-		return s.distinct[phrase[0]]
+		return slices.Contains(s.words, phrase[0])
 	}
 	for start := 0; start+len(phrase) <= len(s.words); start++ {
 		if slices.Equal(s.words[start:start+len(phrase)], phrase) {
