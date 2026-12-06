@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"time"
@@ -75,10 +76,24 @@ func serveJetstream(ctx context.Context, args []string, _ io.Writer) error {
 	address := flags.String("addr", ":8443", "listen address")
 	certificate := flags.String("cert", "", "TLS certificate file")
 	key := flags.String("key", "", "TLS key file")
+	profiling := flags.Bool("profiling", false, "serve net/http/pprof under /debug/pprof/")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	return serveTLS(ctx, *address, NewJetstreamServer().Routes(), [2]string{*certificate, *key})
+	handler := NewJetstreamServer().Routes()
+	if *profiling {
+		handler = withProfiling(handler)
+	}
+	return serveTLS(ctx, *address, handler, [2]string{*certificate, *key})
+}
+
+func withProfiling(handler http.Handler) http.Handler {
+	serveMux := http.NewServeMux()
+	serveMux.HandleFunc("GET /debug/pprof/", pprof.Index)
+	serveMux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	serveMux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	serveMux.Handle("/", handler)
+	return serveMux
 }
 
 func serveClassifier(ctx context.Context, args []string, _ io.Writer) error {

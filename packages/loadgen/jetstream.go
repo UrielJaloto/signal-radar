@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -19,7 +20,8 @@ import (
 const (
 	websocketGUID      = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	historyLimit       = 500_000
-	subscriberRoom     = 65536
+	subscriberRoom     = 128
+	streamBufferBytes  = 256 << 10
 	writeTimeout       = 2 * time.Minute
 	frameBytesEstimate = 512
 )
@@ -75,21 +77,20 @@ func appendFrame(dst []byte, post Post, now time.Time) []byte {
 }
 
 func (s *JetstreamServer) broadcastPosts(posts []Post) {
-	encoded := make([]byte, 0, len(posts)*frameBytesEstimate)
-	ends := make([]int, len(posts))
-	times := make([]int64, len(posts))
+	block := historyBlock{
+		wire:  make([]byte, 0, len(posts)*frameBytesEstimate),
+		times: make([]int64, len(posts)), starts: make([]int, len(posts)), ends: make([]int, len(posts)),
+	}
 	for position, post := range posts {
 		now := time.Now()
-		encoded = appendFrame(encoded, post, now)
-		ends[position], times[position] = len(encoded), now.UnixMicro()
+		var start int
+		block.wire, start = appendFramedPost(block.wire, post, now)
+		block.times[position], block.starts[position], block.ends[position] = now.UnixMicro(), start, len(block.wire)
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	start := 0
-	for position, end := range ends {
-		s.broadcastLocked(sentFrame{timeMicros: times[position], payload: encoded[start:end]})
-		start = end
-	}
+	s.rememberLocked(block)
+	s.deliverLocked(block.wire)
 }
 
 func (s *JetstreamServer) broadcast(frame sentFrame) {
@@ -99,13 +100,22 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 }
 
 func (s *JetstreamServer) broadcastLocked(frame sentFrame) {
-	payload := s.history.append(frame.timeMicros, frame.payload)
+	wire := appendTextFrame(nil, frame.payload)
+	s.rememberLocked(historyBlock{wire: wire, times: []int64{frame.timeMicros}, starts: []int{len(wire) - len(frame.payload)}, ends: []int{len(wire)}})
+	s.deliverLocked(wire)
+}
+
+func (s *JetstreamServer) rememberLocked(block historyBlock) {
+	s.history.appendBlock(block)
 	if s.history.len() >= 2*historyLimit {
 		s.history.keepNewest(historyLimit)
 	}
+}
+
+func (s *JetstreamServer) deliverLocked(wire []byte) {
 	for listener := range s.subscribers {
 		select {
-		case listener.frames <- payload:
+		case listener.frames <- wire:
 		case <-listener.gone:
 			delete(s.subscribers, listener)
 		}
@@ -117,7 +127,7 @@ func (s *JetstreamServer) replaySince(cursor int64) []sentFrame {
 }
 
 func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Request) {
-	connection, buffered, err := upgrade(writer, request)
+	connection, err := upgrade(writer, request)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
@@ -134,7 +144,7 @@ func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Re
 	defer s.unsubscribe(listener)
 	defer close(listener.gone)
 	defer connection.Close()
-	stream := frameStream{connection: connection, buffered: buffered}
+	stream := frameStream{connection: connection, writer: bufio.NewWriterSize(connection, streamBufferBytes)}
 	if err := stream.replay(missed); err != nil {
 		return
 	}
@@ -143,12 +153,14 @@ func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Re
 
 type frameStream struct {
 	connection net.Conn
-	buffered   *bufio.ReadWriter
+	writer     *bufio.Writer
 }
 
 func (f frameStream) replay(missed []sentFrame) error {
+	var wire []byte
 	for _, frame := range missed {
-		if err := writeTextFrame(f.buffered, frame.payload); err != nil {
+		wire = appendTextFrame(wire[:0], frame.payload)
+		if _, err := f.writer.Write(wire); err != nil {
 			return err
 		}
 	}
@@ -156,8 +168,8 @@ func (f frameStream) replay(missed []sentFrame) error {
 }
 
 func (f frameStream) forward(frames chan []byte) error {
-	for frame := range frames {
-		if err := writeTextFrame(f.buffered, frame); err != nil {
+	for wire := range frames {
+		if _, err := f.writer.Write(wire); err != nil {
 			return err
 		}
 		if len(frames) > 0 {
@@ -174,7 +186,7 @@ func (f frameStream) flush() error {
 	if err := f.connection.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
 		return err
 	}
-	return f.buffered.Flush()
+	return f.writer.Flush()
 }
 
 func readCursor(request *http.Request) (int64, bool) {
@@ -188,38 +200,48 @@ func (s *JetstreamServer) unsubscribe(listener *subscriber) {
 	delete(s.subscribers, listener)
 }
 
-func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, *bufio.ReadWriter, error) {
+func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, error) {
 	key := request.Header.Get("Sec-WebSocket-Key")
 	if key == "" {
-		return nil, nil, errors.New("not a websocket handshake")
+		return nil, errors.New("not a websocket handshake")
 	}
 	hijacker, isHijacker := writer.(http.Hijacker)
 	if !isHijacker {
-		return nil, nil, errors.New("connection cannot be hijacked")
+		return nil, errors.New("connection cannot be hijacked")
 	}
 	connection, buffered, err := hijacker.Hijack()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	digest := sha1.Sum([]byte(key + websocketGUID))
 	fmt.Fprintf(buffered, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", base64.StdEncoding.EncodeToString(digest[:]))
-	return connection, buffered, buffered.Flush()
+	return connection, buffered.Flush()
 }
 
-func writeTextFrame(connection *bufio.ReadWriter, payload []byte) error {
-	var buffer [10]byte
-	header := append(buffer[:0], 0x81)
+func appendFramedPost(dst []byte, post Post, now time.Time) ([]byte, int) {
+	headerAt := len(dst)
+	dst = append(dst, 0x81, 126, 0, 0)
+	payloadAt := len(dst)
+	dst = appendFrame(dst, post, now)
+	length := len(dst) - payloadAt
+	if length >= 126 && length <= 0xFFFF {
+		binary.BigEndian.PutUint16(dst[headerAt+2:], uint16(length))
+		return dst, payloadAt
+	}
+	payload := slices.Clone(dst[payloadAt:])
+	dst = appendTextFrame(dst[:headerAt], payload)
+	return dst, len(dst) - length
+}
+
+func appendTextFrame(dst, payload []byte) []byte {
+	dst = append(dst, 0x81)
 	switch length := len(payload); {
 	case length < 126:
-		header = append(header, byte(length))
+		dst = append(dst, byte(length))
 	case length <= 0xFFFF:
-		header = binary.BigEndian.AppendUint16(append(header, 126), uint16(length))
+		dst = binary.BigEndian.AppendUint16(append(dst, 126), uint16(length))
 	default:
-		header = binary.BigEndian.AppendUint64(append(header, 127), uint64(length))
+		dst = binary.BigEndian.AppendUint64(append(dst, 127), uint64(length))
 	}
-	if _, err := connection.Write(header); err != nil {
-		return err
-	}
-	_, err := connection.Write(payload)
-	return err
+	return append(dst, payload...)
 }

@@ -4,53 +4,68 @@ import (
 	"slices"
 )
 
-type frameHistory struct {
-	times []int64
-	ends  []int
-	bytes []byte
+type historyBlock struct {
+	wire   []byte
+	times  []int64
+	starts []int
+	ends   []int
 }
 
-func (h *frameHistory) append(timeMicros int64, payload []byte) []byte {
-	start := len(h.bytes)
-	h.bytes = append(h.bytes, payload...)
-	h.times = append(h.times, timeMicros)
-	h.ends = append(h.ends, len(h.bytes))
-	return h.bytes[start:len(h.bytes):len(h.bytes)]
+type frameHistory struct {
+	blocks  []historyBlock
+	offsets []int
+	count   int
+}
+
+func (b historyBlock) frame(position int) sentFrame {
+	start, end := b.starts[position], b.ends[position]
+	return sentFrame{timeMicros: b.times[position], payload: b.wire[start:end:end]}
+}
+
+func (h *frameHistory) appendBlock(block historyBlock) {
+	if len(block.times) == 0 {
+		return
+	}
+	h.blocks = append(h.blocks, block)
+	h.offsets = append(h.offsets, h.count)
+	h.count += len(block.times)
 }
 
 func (h *frameHistory) len() int {
-	return len(h.times)
+	if len(h.blocks) == 0 {
+		return 0
+	}
+	return h.count - h.offsets[0]
 }
 
 func (h *frameHistory) frame(position int) sentFrame {
-	start := 0
-	if position > 0 {
-		start = h.ends[position-1]
+	absolute := h.offsets[0] + position
+	index, isExact := slices.BinarySearch(h.offsets, absolute)
+	if !isExact {
+		index--
 	}
-	end := h.ends[position]
-	return sentFrame{timeMicros: h.times[position], payload: h.bytes[start:end:end]}
+	return h.blocks[index].frame(absolute - h.offsets[index])
 }
 
 func (h *frameHistory) keepNewest(limit int) {
-	first := h.len() - limit
-	if first <= 0 {
-		return
+	dropped := 0
+	for dropped < len(h.blocks)-1 && h.count-h.offsets[dropped+1] >= limit {
+		dropped++
 	}
-	base := h.ends[first-1]
-	ends := make([]int, 0, 2*limit)
-	for _, end := range h.ends[first:] {
-		ends = append(ends, end-base)
-	}
-	h.times = append(make([]int64, 0, 2*limit), h.times[first:]...)
-	h.ends = ends
-	h.bytes = slices.Clone(h.bytes[base:])
+	h.blocks = slices.Delete(h.blocks, 0, dropped)
+	h.offsets = slices.Delete(h.offsets, 0, dropped)
 }
 
 func (h *frameHistory) since(cursor int64) []sentFrame {
-	first, _ := slices.BinarySearch(h.times, cursor)
-	frames := make([]sentFrame, 0, h.len()-first)
-	for position := first; position < h.len(); position++ {
-		frames = append(frames, h.frame(position))
+	var frames []sentFrame
+	for _, block := range h.blocks {
+		if block.times[len(block.times)-1] < cursor {
+			continue
+		}
+		first, _ := slices.BinarySearch(block.times, cursor)
+		for position := first; position < len(block.times); position++ {
+			frames = append(frames, block.frame(position))
+		}
 	}
 	return frames
 }

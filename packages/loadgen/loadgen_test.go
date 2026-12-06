@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
@@ -280,7 +281,7 @@ func TestJetstreamServer_DropsASubscriberThatIsGone(t *testing.T) {
 	close(gone.gone)
 	server.subscribers[gone], server.subscribers[keeping] = struct{}{}, struct{}{}
 	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
-	if _, isSubscribed := server.subscribers[gone]; isSubscribed || string(<-keeping.frames) != "post" {
+	if _, isSubscribed := server.subscribers[gone]; isSubscribed || string(<-keeping.frames) != string(appendTextFrame(nil, []byte("post"))) {
 		t.Fatalf("subscribers = %v", server.subscribers)
 	}
 	server.unsubscribe(gone)
@@ -332,7 +333,7 @@ func TestJetstreamServer_WaitsForASubscriberThatCatchesUp(t *testing.T) {
 	received := make(chan []byte, 1)
 	go func() { received <- <-slow.frames }()
 	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
-	if _, isSubscribed := server.subscribers[slow]; !isSubscribed || string(<-received) != "post" {
+	if _, isSubscribed := server.subscribers[slow]; !isSubscribed || string(<-received) != string(appendTextFrame(nil, []byte("post"))) {
 		t.Fatalf("subscribers = %v", server.subscribers)
 	}
 }
@@ -575,5 +576,28 @@ func TestAppendFrame_WritesAJetstreamCommitEvent(t *testing.T) {
 		event.Commit.Collection != "app.bsky.feed.post" || event.Commit.RecordKey != "run-7" || record.Text != post.Text ||
 		!slices.Equal(record.Languages, []string{"en"}) || record.CreatedAt != "2026-11-29T01:02:03.456789Z" {
 		t.Fatalf("event = %+v", event)
+	}
+}
+
+func TestWithProfiling_ServesProfilesBesideTheRoutes(t *testing.T) {
+	handler := withProfiling(NewJetstreamServer().Routes())
+	for target, want := range map[string]int{"/debug/pprof/": http.StatusOK, "/plans/missing": http.StatusNotFound} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+		if recorder.Code != want {
+			t.Fatalf("%s = %d, want %d", target, recorder.Code, want)
+		}
+	}
+}
+
+func TestAppendFramedPost_MatchesAFramedEncoding(t *testing.T) {
+	now := time.UnixMicro(1_700_000_000_000_000)
+	for _, text := range []string{"hi", strings.Repeat("long post ", 40)} {
+		post := Post{Author: "author", RecordKey: "key", Text: text}
+		framed, start := appendFramedPost([]byte("prefix"), post, now)
+		want := append([]byte("prefix"), appendTextFrame(nil, appendFrame(nil, post, now))...)
+		if !bytes.Equal(framed, want) || !bytes.Equal(framed[start:], appendFrame(nil, post, now)) {
+			t.Fatalf("text %q: framed = %q, want %q", text, framed, want)
+		}
 	}
 }
