@@ -31,13 +31,17 @@ type sentFrame struct {
 
 type JetstreamServer struct {
 	mutex       sync.Mutex
-	subscribers map[chan []byte]struct{}
+	subscribers map[*subscriber]struct{}
 	history     []sentFrame
-	patience    time.Duration
+}
+
+type subscriber struct {
+	frames chan []byte
+	gone   chan struct{}
 }
 
 func NewJetstreamServer() *JetstreamServer {
-	return &JetstreamServer{subscribers: map[chan []byte]struct{}{}, patience: writeTimeout}
+	return &JetstreamServer{subscribers: map[*subscriber]struct{}{}}
 }
 
 func (s *JetstreamServer) Routes() http.Handler {
@@ -73,27 +77,12 @@ func (s *JetstreamServer) broadcast(frame sentFrame) {
 	if len(s.history) >= 2*historyLimit {
 		s.history = slices.Clone(s.history[len(s.history)-historyLimit:])
 	}
-	for subscriber := range s.subscribers {
-		if !deliverFrame(subscriber, frame.payload, s.patience) {
-			delete(s.subscribers, subscriber)
-			close(subscriber)
+	for listener := range s.subscribers {
+		select {
+		case listener.frames <- frame.payload:
+		case <-listener.gone:
+			delete(s.subscribers, listener)
 		}
-	}
-}
-
-func deliverFrame(subscriber chan []byte, payload []byte, patience time.Duration) bool {
-	select {
-	case subscriber <- payload:
-		return true
-	default:
-	}
-	timeout := time.NewTimer(patience)
-	defer timeout.Stop()
-	select {
-	case subscriber <- payload:
-		return true
-	case <-timeout.C:
-		return false
 	}
 }
 
@@ -111,21 +100,22 @@ func (s *JetstreamServer) subscribe(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	cursor, hasCursor := readCursor(request)
-	frames := make(chan []byte, subscriberRoom)
+	listener := &subscriber{frames: make(chan []byte, subscriberRoom), gone: make(chan struct{})}
 	s.mutex.Lock()
 	var missed []sentFrame
 	if hasCursor {
 		missed = s.replaySince(cursor)
 	}
-	s.subscribers[frames] = struct{}{}
+	s.subscribers[listener] = struct{}{}
 	s.mutex.Unlock()
-	defer s.unsubscribe(frames)
+	defer s.unsubscribe(listener)
+	defer close(listener.gone)
 	defer connection.Close()
 	stream := frameStream{connection: connection, buffered: buffered}
 	if err := stream.replay(missed); err != nil {
 		return
 	}
-	_ = stream.forward(frames)
+	_ = stream.forward(listener.frames)
 }
 
 type frameStream struct {
@@ -169,12 +159,10 @@ func readCursor(request *http.Request) (int64, bool) {
 	return cursor, err == nil
 }
 
-func (s *JetstreamServer) unsubscribe(frames chan []byte) {
+func (s *JetstreamServer) unsubscribe(listener *subscriber) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	if _, isSubscribed := s.subscribers[frames]; isSubscribed {
-		delete(s.subscribers, frames)
-	}
+	delete(s.subscribers, listener)
 }
 
 func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, *bufio.ReadWriter, error) {

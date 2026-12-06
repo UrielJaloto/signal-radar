@@ -377,3 +377,37 @@ func TestStripHTML_Cases(t *testing.T) {
 		}
 	}
 }
+
+type wallClock struct{}
+
+func (wallClock) Now() time.Time                                { return time.Now() }
+func (wallClock) After(duration time.Duration) <-chan time.Time { return time.After(duration) }
+
+func BenchmarkJetstreamConnector_Stream(b *testing.B) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := websocket.Accept(writer, request, nil)
+		if err != nil {
+			return
+		}
+		defer connection.CloseNow()
+		for range b.N {
+			if connection.Write(request.Context(), websocket.MessageText, []byte(createEvent)) != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+	connector := NewJetstreamConnector(JetstreamSettings{URLs: []string{"ws" + strings.TrimPrefix(server.URL, "http")}, IdleTimeout: idleWindow},
+		wallClock{}, identity, &recordingDrops{}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	received := 0
+	b.ResetTimer()
+	_ = connector.Stream(ctx, "", func(context.Context, ingestion.SourceItem) error {
+		received++
+		if received == b.N {
+			cancel()
+		}
+		return nil
+	})
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "signals/s")
+}

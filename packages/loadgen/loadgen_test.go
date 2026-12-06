@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -258,19 +263,17 @@ func TestTenantClose_ReportsARefusedDelete(t *testing.T) {
 	}
 }
 
-func TestJetstreamServer_DropsASubscriberThatFellBehind(t *testing.T) {
+func TestJetstreamServer_DropsASubscriberThatIsGone(t *testing.T) {
 	server := NewJetstreamServer()
-	server.patience = time.Millisecond
-	stalled, keeping := make(chan []byte), make(chan []byte, 1)
-	server.subscribers[stalled], server.subscribers[keeping] = struct{}{}, struct{}{}
+	gone := &subscriber{frames: make(chan []byte), gone: make(chan struct{})}
+	keeping := &subscriber{frames: make(chan []byte, 1), gone: make(chan struct{})}
+	close(gone.gone)
+	server.subscribers[gone], server.subscribers[keeping] = struct{}{}, struct{}{}
 	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
-	if _, isOpen := <-stalled; isOpen {
-		t.Fatal("stalled subscriber still open")
-	}
-	if _, isSubscribed := server.subscribers[stalled]; isSubscribed || string(<-keeping) != "post" {
+	if _, isSubscribed := server.subscribers[gone]; isSubscribed || string(<-keeping.frames) != "post" {
 		t.Fatalf("subscribers = %v", server.subscribers)
 	}
-	server.unsubscribe(stalled)
+	server.unsubscribe(gone)
 }
 
 func TestProgressWatch_FailsOnlyAfterTheBoundWithoutProgress(t *testing.T) {
@@ -314,10 +317,10 @@ func TestFormatProgress_ListsMeasuredStagesInPipelineOrder(t *testing.T) {
 
 func TestJetstreamServer_WaitsForASubscriberThatCatchesUp(t *testing.T) {
 	server := NewJetstreamServer()
-	slow := make(chan []byte)
+	slow := &subscriber{frames: make(chan []byte), gone: make(chan struct{})}
 	server.subscribers[slow] = struct{}{}
 	received := make(chan []byte, 1)
-	go func() { received <- <-slow }()
+	go func() { received <- <-slow.frames }()
 	server.broadcast(sentFrame{timeMicros: 1, payload: []byte("post")})
 	if _, isSubscribed := server.subscribers[slow]; !isSubscribed || string(<-received) != "post" {
 		t.Fatalf("subscribers = %v", server.subscribers)
@@ -353,4 +356,53 @@ func TestTenantJournal_RejectsACorruptFile(t *testing.T) {
 	if _, err := (tenantJournal{path: path}).readLeftovers(); err == nil || !strings.Contains(err.Error(), "decoding tenant journal") {
 		t.Fatalf("error = %v", err)
 	}
+}
+
+func BenchmarkJetstreamServer_DeliversFrames(b *testing.B) {
+	server := NewJetstreamServer()
+	api := httptest.NewTLSServer(server.Routes())
+	defer api.Close()
+	connection, err := tls.Dial("tcp", api.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer connection.Close()
+	fmt.Fprintf(connection, "GET /subscribe HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a2V5a2V5a2V5a2V5a2V5aw==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+	reader := bufio.NewReaderSize(connection, 1<<16)
+	if _, err := http.ReadResponse(reader, nil); err != nil {
+		b.Fatal(err)
+	}
+	posts := StampRun(BuildPosts(emitBatch, buildTerms(termPool), rand.New(rand.NewPCG(1, 2))), "bench")
+	done := make(chan int)
+	go func() { done <- countFrames(reader, b.N) }()
+	b.ResetTimer()
+	for sent := 0; sent < b.N; sent += emitBatch {
+		if err := sendBatch(context.Background(), api.Client(), api.URL, posts[:min(emitBatch, b.N-sent)]); err != nil {
+			b.Fatal(err)
+		}
+	}
+	<-done
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "frames/s")
+}
+
+func countFrames(reader *bufio.Reader, want int) int {
+	header := make([]byte, 10)
+	for read := 0; read < want; read++ {
+		if _, err := io.ReadFull(reader, header[:2]); err != nil {
+			return read
+		}
+		length := int(header[1] & 0x7F)
+		switch length {
+		case 126:
+			_, _ = io.ReadFull(reader, header[2:4])
+			length = int(binary.BigEndian.Uint16(header[2:4]))
+		case 127:
+			_, _ = io.ReadFull(reader, header[2:10])
+			length = int(binary.BigEndian.Uint64(header[2:10]))
+		}
+		if _, err := reader.Discard(length); err != nil {
+			return read
+		}
+	}
+	return want
 }

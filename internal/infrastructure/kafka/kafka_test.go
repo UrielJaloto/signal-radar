@@ -730,3 +730,21 @@ func TestProvisioner_EnsureACLs_Errors(t *testing.T) {
 		t.Fatalf("provision error = %v", err)
 	}
 }
+
+func BenchmarkRawPublisher_PublishRaw(b *testing.B) {
+	producer := &Producer{client: &discardingClient{}, propagator: tracing.NewPropagator()}
+	observer := newPublishObserver()
+	publisher := NewRawPublisher(producer, NewTopicNames(""), observer, observer)
+	for b.Loop() {
+		if err := publisher.PublishRaw(context.Background(), exampleRaw); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "signals/s")
+}
+
+type discardingClient struct{ recordingClient }
+
+func (c *discardingClient) Produce(_ context.Context, record *kgo.Record, promise func(*kgo.Record, error)) {
+	promise(record, nil)
+}
