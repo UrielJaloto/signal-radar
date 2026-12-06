@@ -828,6 +828,44 @@ func TestNewConnection_KeepsTheConfiguredLingerAndCompression(t *testing.T) {
 	}
 }
 
+func TestNewConnection_SplitsTheProducerBufferAcrossConnections(t *testing.T) {
+	cases := []struct {
+		name            string
+		connections     int
+		bufferedRecords int
+		wantProducers   int
+		wantRecords     int64
+		wantBytes       int64
+	}{
+		{name: "unset counts as one connection", connections: 0, bufferedRecords: testBufferedRecords, wantProducers: 1, wantRecords: testBufferedRecords, wantBytes: maximumBufferedBytes},
+		{name: "four connections share the budget", connections: 4, bufferedRecords: testBufferedRecords, wantProducers: 4, wantRecords: testBufferedRecords / 4, wantBytes: maximumBufferedBytes / 4},
+		{name: "never below one record or one batch", connections: 128, bufferedRecords: 3, wantProducers: 128, wantRecords: 1, wantBytes: maximumBatchBytes},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			connection, err := NewConnection(ConnectionSettings{
+				Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testCase.bufferedRecords,
+				ProducerConnections: testCase.connections, Compression: "none",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeClients(connection.producers)
+			if len(connection.producers) != testCase.wantProducers {
+				t.Fatalf("producers = %d, want %d", len(connection.producers), testCase.wantProducers)
+			}
+			for _, producer := range connection.producers {
+				if records := producer.OptValue(kgo.MaxBufferedRecords); records != testCase.wantRecords {
+					t.Fatalf("buffered records = %v, want %d", records, testCase.wantRecords)
+				}
+				if bytes := producer.OptValue(kgo.MaxBufferedBytes); bytes != testCase.wantBytes {
+					t.Fatalf("buffered bytes = %v, want %d", bytes, testCase.wantBytes)
+				}
+			}
+		})
+	}
+}
+
 func TestRawPublisher_WithSeveralConnections_KeepsEachKeyOnOneConnectionAndAcknowledgesThemAll(t *testing.T) {
 	clients := []*recordingClient{{}, {}, {}, {}}
 	spread := make([]recordProducer, 0, len(clients))

@@ -62,13 +62,16 @@ type TopicNames struct {
 }
 
 func NewConnection(settings ConnectionSettings) (*Connection, error) {
-	options, err := BuildClientOptions(settings)
+	connections := max(1, settings.ProducerConnections)
+	shared := settings
+	shared.MaximumBufferedRecords = max(1, settings.MaximumBufferedRecords/connections)
+	options, err := BuildClientOptions(shared)
 	if err != nil {
 		return nil, err
 	}
 	options = append(options, kgo.RequiredAcks(kgo.AllISRAcks()), kgo.ProducerBatchMaxBytes(maximumBatchBytes),
-		kgo.MaxBufferedBytes(maximumBufferedBytes))
-	producers := make([]*kgo.Client, 0, max(1, settings.ProducerConnections))
+		kgo.MaxBufferedBytes(max(maximumBatchBytes, maximumBufferedBytes/connections)))
+	producers := make([]*kgo.Client, 0, connections)
 	for range cap(producers) {
 		client, err := newClient("producer", options...)
 		if err != nil {
