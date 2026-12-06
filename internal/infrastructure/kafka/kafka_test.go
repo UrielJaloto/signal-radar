@@ -172,7 +172,7 @@ func TestNewConnection_RefusesWithoutTLS(t *testing.T) {
 }
 
 func TestNewConnection_RefusesInvalidBroker(t *testing.T) {
-	settings := ConnectionSettings{Brokers: []string{"host:notaport"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords}
+	settings := ConnectionSettings{Brokers: []string{"host:notaport"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords, Compression: "snappy"}
 	if _, err := NewConnection(settings); err == nil || !strings.Contains(err.Error(), "creating kafka producer client") {
 		t.Fatalf("error = %v", err)
 	}
@@ -185,7 +185,7 @@ func TestNewConnection_RefusesInvalidBroker(t *testing.T) {
 }
 
 func TestNewConnection_Name(t *testing.T) {
-	connection, err := NewConnection(ConnectionSettings{Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords})
+	connection, err := NewConnection(ConnectionSettings{Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords, Compression: "snappy"})
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -747,4 +747,17 @@ type discardingClient struct{ recordingClient }
 
 func (c *discardingClient) Produce(_ context.Context, record *kgo.Record, promise func(*kgo.Record, error)) {
 	promise(record, nil)
+}
+
+func TestBuildClientOptions_RejectsAnUnknownCompression(t *testing.T) {
+	settings := ConnectionSettings{Brokers: []string{"localhost:1"}, TLS: &tls.Config{}, MaximumBufferedRecords: testBufferedRecords, Compression: "brotli"}
+	if _, err := BuildClientOptions(settings); !errors.Is(err, ErrUnknownCompression) {
+		t.Fatalf("error = %v", err)
+	}
+	for codec := range compressionCodecs {
+		settings.Compression = codec
+		if _, err := BuildClientOptions(settings); err != nil {
+			t.Fatalf("codec %s: %v", codec, err)
+		}
+	}
 }

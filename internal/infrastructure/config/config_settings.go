@@ -22,6 +22,8 @@ const (
 	sslModeVerifyFull      = "verify-full"
 
 	defaultMaximumBufferedRecords = 50_000
+	defaultProducerLinger         = 10 * time.Millisecond
+	defaultCompression            = "snappy"
 	maximumBufferedRecords        = 1_000_000
 )
 
@@ -63,6 +65,8 @@ type KafkaSettings struct {
 	Password               string
 	TopicPrefix            string
 	MaximumBufferedRecords int
+	ProducerLinger         time.Duration
+	Compression            string
 }
 
 type RedisSettings struct {
@@ -129,6 +133,8 @@ func readKafkaSettings(reader *Reader) KafkaSettings {
 		MaximumBufferedRecords: reader.ReadInteger("RADAR_KAFKA_MAX_BUFFERED_RECORDS", IntegerRule{
 			Fallback: defaultMaximumBufferedRecords, Minimum: 1, Maximum: maximumBufferedRecords,
 		}),
+		ProducerLinger: reader.ReadDuration("RADAR_KAFKA_PRODUCER_LINGER", DurationRule{Fallback: defaultProducerLinger, Minimum: 0, Maximum: time.Second}),
+		Compression:    reader.ReadChoice("RADAR_KAFKA_COMPRESSION", defaultCompression, "none", "gzip", "snappy", "lz4", "zstd"),
 	}
 }
 

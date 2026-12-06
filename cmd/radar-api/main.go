@@ -68,7 +68,7 @@ func main() {
 		PostLogoutRedirectURL: settings.HTTP.PublicURL + "/", Audience: settings.OIDC.ClientID, Clock: systemClock,
 	})
 	publisher, err := kafka.NewEventPublisher(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, TLS: clientTLS,
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, TLS: clientTLS,
 	}, kafka.NewTopicNames(settings.Kafka.TopicPrefix), tracing.NewPropagator())
 	exitOnError(err, exitFailure)
 	wired := buildServices(settings, database, cache, provider, publisher)

@@ -22,7 +22,15 @@ const (
 	outboxTransaction    = "radar-api-outbox"
 )
 
-var ErrMissingTLS = errors.New("kafka connection requires a tls configuration")
+var (
+	ErrMissingTLS         = errors.New("kafka connection requires a tls configuration")
+	ErrUnknownCompression = errors.New("unknown kafka compression codec")
+)
+
+var compressionCodecs = map[string]kgo.CompressionCodec{
+	"none": kgo.NoCompression(), "gzip": kgo.GzipCompression(), "snappy": kgo.SnappyCompression(),
+	"lz4": kgo.Lz4Compression(), "zstd": kgo.ZstdCompression(),
+}
 
 type ConnectionSettings struct {
 	Brokers                []string
@@ -31,6 +39,8 @@ type ConnectionSettings struct {
 	Password               string
 	TLS                    *tls.Config
 	MaximumBufferedRecords int
+	ProducerLinger         time.Duration
+	Compression            string
 }
 
 type Connection struct {
@@ -77,12 +87,17 @@ func BuildClientOptions(settings ConnectionSettings) ([]kgo.Opt, error) {
 	if settings.TLS == nil {
 		return nil, ErrMissingTLS
 	}
+	codec, isKnown := compressionCodecs[settings.Compression]
+	if !isKnown {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownCompression, settings.Compression)
+	}
 	clientConfig := settings.TLS.Clone()
 	clientConfig.MinVersion = tls.VersionTLS13
 	mechanism := scram.Auth{User: settings.Username, Pass: settings.Password}.AsSha512Mechanism()
 	return []kgo.Opt{
 		kgo.SeedBrokers(settings.Brokers...), kgo.ClientID(settings.ClientID),
 		kgo.DialTLSConfig(clientConfig), kgo.SASL(mechanism), kgo.MaxBufferedRecords(settings.MaximumBufferedRecords),
+		kgo.ProducerLinger(settings.ProducerLinger), kgo.ProducerBatchCompression(codec),
 	}, nil
 }
 

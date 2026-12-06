@@ -61,7 +61,7 @@ func buildSettings(t *testing.T, user string) ConnectionSettings {
 	if err != nil {
 		t.Fatalf("tls: %v", err)
 	}
-	return ConnectionSettings{Brokers: []string{testBroker}, ClientID: "radar-test", Username: user, Password: readPassword(t, user), TLS: config, MaximumBufferedRecords: testBufferedRecords}
+	return ConnectionSettings{Brokers: []string{testBroker}, ClientID: "radar-test", Username: user, Password: readPassword(t, user), TLS: config, MaximumBufferedRecords: testBufferedRecords, Compression: "snappy"}
 }
 
 func connect(t *testing.T, user string) *Connection {
