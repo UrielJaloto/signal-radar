@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maximumPollRecords = 500
+	maximumPollRecords = 2000
 	idlePollWait       = time.Second
 	fetchMaximumBytes  = 16 << 20
 	lagPeriod          = 15 * time.Second
