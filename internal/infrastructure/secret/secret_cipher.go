@@ -31,12 +31,9 @@ func NewCipher(key []byte, purpose string, random io.Reader) (Cipher, error) {
 	if len(key) != keyBytes {
 		return Cipher{}, ErrInvalidKeySize
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return Cipher{}, err
-	}
-	aead, err := cipher.NewGCM(block)
-	return Cipher{aead: aead, purpose: []byte(purpose), random: random}, err
+	block, _ := aes.NewCipher(key)
+	aead, _ := cipher.NewGCM(block)
+	return Cipher{aead: aead, purpose: []byte(purpose), random: random}, nil
 }
 
 func (c Cipher) Encrypt(plain []byte) ([]byte, error) {

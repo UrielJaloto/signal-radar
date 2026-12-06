@@ -57,11 +57,7 @@ func scanEntry(row pgx.CollectableRow) (audit.Entry, page.Cursor, error) {
 		return audit.Entry{}, page.Cursor{}, err
 	}
 	if clientAddress != nil {
-		address, err := netip.ParseAddr(*clientAddress)
-		if err != nil {
-			return audit.Entry{}, page.Cursor{}, err
-		}
-		input.ClientAddress = address
+		input.ClientAddress, _ = netip.ParseAddr(*clientAddress)
 	}
 	input.OccurredAt = input.OccurredAt.UTC()
 	entry, err := audit.NewEntry(input)
