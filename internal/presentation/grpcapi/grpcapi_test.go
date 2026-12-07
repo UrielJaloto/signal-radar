@@ -40,6 +40,7 @@ func (outageError) Unavailable() bool { return true }
 type fakeBackends struct {
 	searched   indexing.SearchInput
 	summarized indexing.SummaryInput
+	changed    indexing.StatusChange
 	series     trending.SeriesInput
 	listed     deliverylog.ListInput
 	failure    error
@@ -51,13 +52,18 @@ func (f *fakeBackends) Search(_ context.Context, input indexing.SearchInput) (in
 		panic("index exploded")
 	}
 	f.searched = input
-	stored := indexing.StoredSignal{Fingerprint: "fp-1", Source: "bluesky", URL: "https://bsky.app/x", Text: "hello", Language: "en", Sentiment: "negative", Topics: []string{"go"}, IsJobPosting: true, PublishedAt: testInstant}
+	stored := indexing.StoredSignal{Fingerprint: "fp-1", Source: "bluesky", URL: "https://bsky.app/x", Text: "hello", Language: "en", Sentiment: "negative", Topics: []string{"go"}, IsJobPosting: true, PublishedAt: testInstant, Status: "new", URLs: []string{"https://bsky.app/x"}}
 	return indexing.SearchOutput{Signals: []indexing.StoredSignal{stored}, NextCursor: "next"}, f.failure
 }
 
 func (f *fakeBackends) Summarize(_ context.Context, input indexing.SummaryInput) (indexing.Summary, error) {
 	f.summarized = input
 	return indexing.Summary{BySource: map[string]int64{"bluesky": 2}, BySentiment: map[string]int64{"neutral": 1}, TopTopics: []indexing.TopicCount{{Topic: "go", Count: 2}}}, f.failure
+}
+
+func (f *fakeBackends) ChangeStatus(_ context.Context, change indexing.StatusChange) error {
+	f.changed = change
+	return f.failure
 }
 
 func (f *fakeBackends) ReadSeries(_ context.Context, input trending.SeriesInput) ([]trending.SeriesPoint, error) {
@@ -121,6 +127,9 @@ func TestQueryServer_Search_Cases(t *testing.T) {
 		t.Fatalf("err %v, input %+v", err, rig.backends.searched)
 	}
 	signal := response.GetSignals()[0]
+	if signal.GetStatus() != "new" || len(signal.GetUrls()) != 1 {
+		t.Fatalf("triage fields = %v", signal)
+	}
 	if signal.GetId() != "fp-1" || signal.GetSentiment() != queryv1.Sentiment_SENTIMENT_NEGATIVE || !signal.GetPublishedAt().AsTime().Equal(testInstant) || response.GetNextCursor() != "next" {
 		t.Fatalf("response = %v", response)
 	}
@@ -152,6 +161,22 @@ func TestQueryServer_Summarize(t *testing.T) {
 	rig.backends.failure = errors.New("disk full")
 	if _, err := client.Summarize(callContext(t), &queryv1.SummarizeRequest{TenantId: "t-1"}); status.Code(err) != codes.Internal || strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("internal = %v", err)
+	}
+}
+
+func TestQueryServer_ChangeStatus_Cases(t *testing.T) {
+	rig := newGRPCRig(t)
+	client := queryv1.NewSignalQueryServiceClient(rig.connection)
+	request := &queryv1.ChangeStatusRequest{TenantId: "t-1", SignalId: "fp-1", Status: "done"}
+	if _, err := client.ChangeStatus(callContext(t), request); err != nil || rig.backends.changed != (indexing.StatusChange{TenantID: "t-1", Fingerprint: "fp-1", Status: "done"}) {
+		t.Fatalf("err %v, change %+v", err, rig.backends.changed)
+	}
+	cases := map[error]codes.Code{indexing.ErrInvalidStatus: codes.InvalidArgument, indexing.ErrSignalNotFound: codes.NotFound}
+	for failure, want := range cases {
+		rig.backends.failure = fmt.Errorf("changing: %w", failure)
+		if _, err := client.ChangeStatus(callContext(t), request); status.Code(err) != want {
+			t.Fatalf("%v: code = %v", failure, status.Code(err))
+		}
 	}
 }
 

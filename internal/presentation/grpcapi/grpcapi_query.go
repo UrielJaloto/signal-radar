@@ -24,6 +24,7 @@ var (
 type SignalQuerier interface {
 	Search(ctx context.Context, input indexing.SearchInput) (indexing.SearchOutput, error)
 	Summarize(ctx context.Context, input indexing.SummaryInput) (indexing.Summary, error)
+	ChangeStatus(ctx context.Context, change indexing.StatusChange) error
 }
 
 type QueryServer struct {
@@ -53,6 +54,14 @@ func (s *QueryServer) Summarize(ctx context.Context, request *queryv1.SummarizeR
 	return toSummarizeResponse(summary), nil
 }
 
+func (s *QueryServer) ChangeStatus(ctx context.Context, request *queryv1.ChangeStatusRequest) (*queryv1.ChangeStatusResponse, error) {
+	change := indexing.StatusChange{TenantID: request.GetTenantId(), Fingerprint: request.GetSignalId(), Status: request.GetStatus()}
+	if err := s.signals.ChangeStatus(ctx, change); err != nil {
+		return nil, toStatus(err)
+	}
+	return &queryv1.ChangeStatusResponse{}, nil
+}
+
 func toSearchInput(request *queryv1.SearchRequest) indexing.SearchInput {
 	filters := request.GetFilters()
 	return indexing.SearchInput{
@@ -77,7 +86,8 @@ func toWireSignal(stored indexing.StoredSignal) *queryv1.Signal {
 	return &queryv1.Signal{
 		Id: stored.Fingerprint, Source: stored.Source, Url: stored.URL, Text: stored.Text, Language: stored.Language,
 		Sentiment: sentimentsToWire[stored.Sentiment], Topics: stored.Topics, IsJobPosting: stored.IsJobPosting,
-		PublishedAt: encodeTimestamp(stored.PublishedAt),
+		PublishedAt: encodeTimestamp(stored.PublishedAt), Status: stored.Status, Urls: stored.URLs, Sources: stored.Sources,
+		Attributes: stored.Attributes,
 	}
 }
 

@@ -18,12 +18,16 @@ const (
 )
 
 var (
-	ErrMissingTenant = errors.New("missing tenant")
-	ErrMissingWatch  = errors.New("missing watch")
+	ErrMissingTenant  = errors.New("missing tenant")
+	ErrMissingWatch   = errors.New("missing watch")
+	ErrSignalNotFound = errors.New("signal not found")
+	ErrInvalidStatus  = signal.ErrInvalidStatus
 )
 
 type SignalRepository interface {
 	InsertSignals(ctx context.Context, signals []StoredSignal) (int, error)
+	WithdrawSignals(ctx context.Context, fingerprints []string) (int, error)
+	UpdateStatus(ctx context.Context, change StatusChange) (bool, error)
 	SearchSignals(ctx context.Context, query SearchQuery) ([]StoredSignal, error)
 	SummarizeSignals(ctx context.Context, query SummaryQuery) (Summary, error)
 	DeleteOlderThan(ctx context.Context, before time.Time, batchSize int) (int, error)
@@ -38,13 +42,14 @@ type Clock interface {
 }
 
 type Service struct {
+	settings    Settings
 	signals     SignalRepository
 	transaction Transaction
 	clock       Clock
 }
 
-func NewService(signals SignalRepository, transaction Transaction, clock Clock) *Service {
-	return &Service{signals: signals, transaction: transaction, clock: clock}
+func NewService(settings Settings, signals SignalRepository, transaction Transaction, clock Clock) *Service {
+	return &Service{settings: settings, signals: signals, transaction: transaction, clock: clock}
 }
 
 func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (StoreReport, error) {
@@ -52,9 +57,14 @@ func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (Sto
 		return StoreReport{}, err
 	}
 	stored := make([]StoredSignal, 0, len(records))
+	withdrawn := []string{}
 	report := StoreReport{}
 	for _, record := range records {
-		converted, err := toStoredSignal(record)
+		if record.Signal.Kind == signal.KindWithdrawn {
+			withdrawn = append(withdrawn, record.Signal.Fingerprint)
+			continue
+		}
+		converted, err := s.toStoredSignal(record)
 		if err != nil {
 			report.Skipped++
 			continue
@@ -66,10 +76,17 @@ func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (Sto
 		return StoreReport{}, fmt.Errorf("inserting signals: %w", err)
 	}
 	report.Inserted = inserted
+	if len(withdrawn) == 0 {
+		return report, nil
+	}
+	report.Withdrawn, err = s.signals.WithdrawSignals(ctx, withdrawn)
+	if err != nil {
+		return StoreReport{}, fmt.Errorf("withdrawing signals: %w", err)
+	}
 	return report, nil
 }
 
-func toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
+func (s *Service) toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
 	if _, err := signal.NewSignal(toSignalInput(record.Signal)); err != nil {
 		return StoredSignal{}, err
 	}
@@ -77,7 +94,9 @@ func toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
 	if err != nil {
 		return StoredSignal{}, err
 	}
-	return record.buildStoredSignal(classification, foldText(record.Signal.Text)), nil
+	attributes := record.Signal.Attributes
+	contentKey := signal.BuildContentKey(attributes[signal.AttributeOrganization], attributes[signal.AttributeTitle], s.settings.ContentKeyStopWords)
+	return record.buildStoredSignal(classification, foldText(record.Signal.Text), contentKey), nil
 }
 
 func foldText(text string) string {

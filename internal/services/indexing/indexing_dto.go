@@ -58,11 +58,28 @@ type StoredSignal struct {
 	PublishedAt  time.Time
 	ReceivedAt   time.Time
 	ClassifiedAt time.Time
+	ContentKey   string
+	Attributes   map[string]string
+	SourceID     string
+	URLs         []string
+	Sources      []string
+	Status       string
 }
 
 type StoreReport struct {
-	Inserted int
-	Skipped  int
+	Inserted  int
+	Withdrawn int
+	Skipped   int
+}
+
+type Settings struct {
+	ContentKeyStopWords []string
+}
+
+type StatusChange struct {
+	TenantID    string
+	Fingerprint string
+	Status      string
 }
 
 type SignalFilters struct {
@@ -137,9 +154,10 @@ func toClassificationInput(classification Classification) signal.ClassificationI
 	}
 }
 
-func (record EnrichedSignal) buildStoredSignal(classification signal.Classification, foldedText string) StoredSignal {
+func (record EnrichedSignal) buildStoredSignal(classification signal.Classification, foldedText, contentKey string) StoredSignal {
 	raw := record.Signal
 	return StoredSignal{
+		ContentKey: contentKey, Attributes: raw.Attributes, SourceID: signal.IdentifySource(raw.Source, raw.ExternalID),
 		TenantID: record.TenantID, WatchIDs: record.WatchIDs, Fingerprint: raw.Fingerprint, Source: raw.Source,
 		ExternalID: raw.ExternalID, URL: raw.URL, AuthorHandle: raw.AuthorHandle, Language: raw.Language, Text: raw.Text,
 		FoldedText: foldedText, Topics: classification.Topics(), Sentiment: classification.Sentiment(),

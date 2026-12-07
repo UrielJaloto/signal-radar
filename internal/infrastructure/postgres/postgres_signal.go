@@ -12,6 +12,8 @@ import (
 const (
 	insertSignalsStatement = "SELECT signals.insert_signals($1)"
 	purgeSignalsStatement  = "SELECT signals.purge_expired($1, $2)"
+	withdrawStatement      = "SELECT signals.withdraw_signals($1)"
+	updateStatusStatement  = "UPDATE signals.signal SET status = $3 WHERE tenant_id = $1 AND fingerprint = $2"
 	summaryScope           = " FROM signals.signal WHERE tenant_id = $1 AND $2::uuid = ANY (watch_ids) AND ($3::timestamptz IS NULL OR published_at >= $3) AND ($4::timestamptz IS NULL OR published_at < $4)"
 	countBySourceStatement = "SELECT source, count(*)" + summaryScope + " GROUP BY source"
 	countBySentiment       = "SELECT sentiment, count(*)" + summaryScope + " GROUP BY sentiment"
@@ -37,6 +39,18 @@ func (r SignalRepository) InsertSignals(ctx context.Context, signals []indexing.
 		records = append(records, buildSignalRecord(stored))
 	}
 	return countMatchingRows(ctx, r.database, rowQuery{statement: insertSignalsStatement, arguments: []any{records}})
+}
+
+func (r SignalRepository) WithdrawSignals(ctx context.Context, fingerprints []string) (int, error) {
+	return countMatchingRows(ctx, r.database, rowQuery{statement: withdrawStatement, arguments: []any{fingerprints}})
+}
+
+func (r SignalRepository) UpdateStatus(ctx context.Context, change indexing.StatusChange) (bool, error) {
+	result, err := selectQuerier(ctx, r.database).Exec(ctx, updateStatusStatement, change.TenantID, change.Fingerprint, change.Status)
+	if err != nil {
+		return false, wrapError("updating signal status", err)
+	}
+	return result.RowsAffected() == 1, nil
 }
 
 func (r SignalRepository) DeleteOlderThan(ctx context.Context, before time.Time, batchSize int) (int, error) {
@@ -84,7 +98,8 @@ func scanSignal(row pgx.CollectableRow) (indexing.StoredSignal, error) {
 	var stored indexing.StoredSignal
 	err := row.Scan(&stored.TenantID, &stored.WatchIDs, &stored.Fingerprint, &stored.Source, &stored.ExternalID, &stored.URL,
 		&stored.AuthorHandle, &stored.Language, &stored.Text, &stored.FoldedText, &stored.Topics, &stored.Sentiment,
-		&stored.IsJobPosting, &stored.Summary, &stored.PublishedAt, &stored.ReceivedAt, &stored.ClassifiedAt)
+		&stored.IsJobPosting, &stored.Summary, &stored.PublishedAt, &stored.ReceivedAt, &stored.ClassifiedAt,
+		&stored.ContentKey, &stored.Attributes, &stored.URLs, &stored.Sources, &stored.Status)
 	stored.PublishedAt, stored.ReceivedAt, stored.ClassifiedAt = stored.PublishedAt.UTC(), stored.ReceivedAt.UTC(), stored.ClassifiedAt.UTC()
 	return stored, err
 }
@@ -96,8 +111,16 @@ func buildSignalRecord(stored indexing.StoredSignal) map[string]any {
 		"language": stored.Language, "text": stored.Text, "folded_text": stored.FoldedText,
 		"topics": toTextArray(stored.Topics), "sentiment": stored.Sentiment, "is_job_posting": stored.IsJobPosting,
 		"summary": stored.Summary, "published_at": stored.PublishedAt, "received_at": stored.ReceivedAt,
-		"classified_at": stored.ClassifiedAt,
+		"classified_at": stored.ClassifiedAt, "content_key": stored.ContentKey, "attributes": toAttributeObject(stored.Attributes),
+		"source_identity": stored.SourceID,
 	}
+}
+
+func toAttributeObject(attributes map[string]string) map[string]string {
+	if attributes == nil {
+		return map[string]string{}
+	}
+	return attributes
 }
 
 func firstError(candidates ...error) error {

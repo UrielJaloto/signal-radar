@@ -59,7 +59,7 @@ func main() {
 	})
 	exitOnError(err, exitFailure)
 	recorder := metrics.NewConsumerRecorder(registry)
-	service := indexing.NewService(metrics.NewCountingSignalRepository(postgres.NewSignalRepository(database), recorder), postgres.NewTransactionRunner(database), systemClock)
+	service := indexing.NewService(indexing.Settings{ContentKeyStopWords: settings.ContentKeyStopWords}, metrics.NewCountingSignalRepository(postgres.NewSignalRepository(database), recorder), postgres.NewTransactionRunner(database), systemClock)
 	components := []lifecycle.Component{
 		buildConsumer(settings, clientTLS, service, recorder, logger),
 		buildQueryServer(settings, service, logger),

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	signalColumns         = "tenant_id, watch_ids, fingerprint, source, external_id, url, author_handle, language, text, folded_text, topics, sentiment, is_job_posting, summary, published_at, received_at, classified_at"
+	signalColumns         = "tenant_id, watch_ids, fingerprint, source, external_id, url, author_handle, language, text, folded_text, topics, sentiment, is_job_posting, summary, published_at, received_at, classified_at, content_key, attributes, urls, sources, status"
 	searchStatementPrefix = "SELECT " + signalColumns + " FROM signals.signal WHERE "
 	searchStatementSuffix = " ORDER BY published_at DESC, fingerprint DESC LIMIT "
 )

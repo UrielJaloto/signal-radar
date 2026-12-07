@@ -35,7 +35,7 @@ const (
 var validationErrors = []error{
 	indexing.ErrMissingTenant, indexing.ErrMissingWatch, trending.ErrMissingTenant, trending.ErrMissingWatch,
 	deliverylog.ErrMissingTenant, deliverylog.ErrMissingRule, page.ErrInvalidLimit, page.ErrInvalidCursor,
-	watch.ErrInvalidQuery, trend.ErrInvalidWindow,
+	watch.ErrInvalidQuery, trend.ErrInvalidWindow, indexing.ErrInvalidStatus,
 }
 
 func NewServer(tlsConfig *tls.Config, logger *slog.Logger, options ...grpc.ServerOption) *grpc.Server {
@@ -77,6 +77,8 @@ func toStatus(err error) error {
 		return status.Error(codes.Unavailable, unavailableMessage)
 	case slices.ContainsFunc(validationErrors, func(sentinel error) bool { return errors.Is(err, sentinel) }):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, indexing.ErrSignalNotFound):
+		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, context.Canceled):
 		return status.Error(codes.Canceled, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):

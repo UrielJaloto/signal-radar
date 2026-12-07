@@ -6,6 +6,8 @@ import (
 )
 
 const (
+	defaultContentKeyStopWords  = "inc,ltd,llc,gmbh,remote,senior,junior"
+	maximumContentKeyStopWords  = 200
 	defaultJetstreamIdleTimeout = 30 * time.Second
 	defaultCursorWriteInterval  = 1000
 	maximumCursorWriteInterval  = 1_000_000
@@ -95,11 +97,12 @@ type EnrichSettings struct {
 }
 
 type IndexSettings struct {
-	Common      CommonSettings
-	TLS         TLSSettings
-	Kafka       KafkaSettings
-	Database    DatabaseSettings
-	GRPCAddress string
+	Common              CommonSettings
+	TLS                 TLSSettings
+	Kafka               KafkaSettings
+	Database            DatabaseSettings
+	GRPCAddress         string
+	ContentKeyStopWords []string
 }
 
 type AlertSettings struct {
@@ -162,6 +165,7 @@ func LoadIndexSettings(reader *Reader) (IndexSettings, error) {
 	settings := IndexSettings{
 		Common: readCommonSettings(reader), TLS: readTLSSettings(reader), Kafka: readKafkaSettings(reader),
 		Database: readDatabaseSettings(reader, "RADAR_"), GRPCAddress: readGRPCAddress(reader),
+		ContentKeyStopWords: reader.ReadStringList("RADAR_CONTENT_KEY_STOP_WORDS", defaultContentKeyStopWords, maximumContentKeyStopWords),
 	}
 	return settings, reader.ValidateValues()
 }

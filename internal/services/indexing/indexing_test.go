@@ -34,6 +34,21 @@ type indexingFakes struct {
 	deleteBatches []int
 	cutoffs       []time.Time
 	deleteError   error
+	withdrawn     []string
+	withdrawError error
+	changes       []StatusChange
+	isChangeFound bool
+	changeError   error
+}
+
+func (i *indexingFakes) WithdrawSignals(_ context.Context, fingerprints []string) (int, error) {
+	i.withdrawn = append(i.withdrawn, fingerprints...)
+	return len(fingerprints), i.withdrawError
+}
+
+func (i *indexingFakes) UpdateStatus(_ context.Context, change StatusChange) (bool, error) {
+	i.changes = append(i.changes, change)
+	return i.isChangeFound, i.changeError
 }
 
 func (i *indexingFakes) InsertSignals(_ context.Context, signals []StoredSignal) (int, error) {
@@ -72,7 +87,7 @@ func (i *indexingFakes) Run(ctx context.Context, tenantID string, work func(cont
 func (i *indexingFakes) Now() time.Time { return now }
 
 func newService(fakes *indexingFakes) *Service {
-	return NewService(fakes, fakes, fakes)
+	return NewService(Settings{ContentKeyStopWords: []string{"inc"}}, fakes, fakes, fakes)
 }
 
 func enrichedRecord(externalID, text string) EnrichedSignal {
@@ -229,5 +244,57 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 		if err := call(); !errors.Is(err, context.Canceled) {
 			t.Errorf("call %d error = %v, want %v", index, err, context.Canceled)
 		}
+	}
+}
+
+func TestIndexingService_StoreBatch_ContentKeyAndWithdrawals(t *testing.T) {
+	fakes := &indexingFakes{}
+	posting := enrichedRecord("greenhouse:acme:1", "Acme Inc Go Engineer")
+	posting.Signal.Source = signal.SourceDocument
+	posting.Signal.Attributes = map[string]string{signal.AttributeOrganization: "Acme Inc", signal.AttributeTitle: "Go Engineer"}
+	withdrawal := EnrichedSignal{Signal: RawSignal{Fingerprint: "fp-gone", Kind: signal.KindWithdrawn}}
+	report, err := newService(fakes).StoreBatch(context.Background(), []EnrichedSignal{posting, withdrawal})
+	if err != nil || report != (StoreReport{Inserted: 1, Withdrawn: 1}) {
+		t.Fatalf("report = %+v, error = %v", report, err)
+	}
+	stored := fakes.inserted[0]
+	if stored.ContentKey != "acme|go engineer" || stored.SourceID != "greenhouse" || stored.Attributes[signal.AttributeTitle] != "Go Engineer" {
+		t.Fatalf("stored = %+v", stored)
+	}
+	if len(fakes.withdrawn) != 1 || fakes.withdrawn[0] != "fp-gone" {
+		t.Fatalf("withdrawn = %v", fakes.withdrawn)
+	}
+	fakes.withdrawError = errStore
+	if _, err := newService(fakes).StoreBatch(context.Background(), []EnrichedSignal{withdrawal}); !errors.Is(err, errStore) {
+		t.Fatalf("withdraw error = %v", err)
+	}
+}
+
+func TestIndexingService_ChangeStatus_Cases(t *testing.T) {
+	cases := []struct {
+		name    string
+		change  StatusChange
+		isFound bool
+		failure error
+		want    error
+	}{
+		{name: "done", change: StatusChange{TenantID: "t1", Fingerprint: "fp", Status: signal.StatusDone}, isFound: true},
+		{name: "archived", change: StatusChange{TenantID: "t1", Fingerprint: "fp", Status: "archived"}, want: ErrInvalidStatus},
+		{name: "withdrawn is not settable", change: StatusChange{TenantID: "t1", Fingerprint: "fp", Status: signal.StatusWithdrawn}, want: ErrInvalidStatus},
+		{name: "unknown", change: StatusChange{TenantID: "t1", Fingerprint: "ghost", Status: signal.StatusNew}, want: ErrSignalNotFound},
+		{name: "missing tenant", change: StatusChange{Fingerprint: "fp", Status: signal.StatusNew}, want: ErrMissingTenant},
+		{name: "store failure", change: StatusChange{TenantID: "t1", Fingerprint: "fp", Status: signal.StatusDismissed}, failure: errStore, want: errStore},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fakes := &indexingFakes{isChangeFound: testCase.isFound, changeError: testCase.failure}
+			err := newService(fakes).ChangeStatus(context.Background(), testCase.change)
+			if !errors.Is(err, testCase.want) || (testCase.want == nil && err != nil) {
+				t.Fatalf("error = %v, want %v", err, testCase.want)
+			}
+			if testCase.want == nil && (fakes.runTenant != "t1" || fakes.changes[0] != testCase.change) {
+				t.Fatalf("changes = %+v", fakes.changes)
+			}
+		})
 	}
 }

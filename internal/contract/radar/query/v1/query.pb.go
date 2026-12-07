@@ -253,6 +253,10 @@ type Signal struct {
 	Topics        []string               `protobuf:"bytes,7,rep,name=topics,proto3" json:"topics,omitempty"`
 	IsJobPosting  bool                   `protobuf:"varint,8,opt,name=is_job_posting,json=isJobPosting,proto3" json:"is_job_posting,omitempty"`
 	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	Status        string                 `protobuf:"bytes,10,opt,name=status,proto3" json:"status,omitempty"`
+	Urls          []string               `protobuf:"bytes,11,rep,name=urls,proto3" json:"urls,omitempty"`
+	Sources       []string               `protobuf:"bytes,12,rep,name=sources,proto3" json:"sources,omitempty"`
+	Attributes    map[string]string      `protobuf:"bytes,13,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -346,6 +350,34 @@ func (x *Signal) GetIsJobPosting() bool {
 func (x *Signal) GetPublishedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.PublishedAt
+	}
+	return nil
+}
+
+func (x *Signal) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Signal) GetUrls() []string {
+	if x != nil {
+		return x.Urls
+	}
+	return nil
+}
+
+func (x *Signal) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *Signal) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
 	}
 	return nil
 }
@@ -582,6 +614,102 @@ func (x *SummarizeResponse) GetTopTopics() []*TopicCount {
 	return nil
 }
 
+type ChangeStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	SignalId      string                 `protobuf:"bytes,2,opt,name=signal_id,json=signalId,proto3" json:"signal_id,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangeStatusRequest) Reset() {
+	*x = ChangeStatusRequest{}
+	mi := &file_radar_query_v1_query_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeStatusRequest) ProtoMessage() {}
+
+func (x *ChangeStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_radar_query_v1_query_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeStatusRequest.ProtoReflect.Descriptor instead.
+func (*ChangeStatusRequest) Descriptor() ([]byte, []int) {
+	return file_radar_query_v1_query_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ChangeStatusRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ChangeStatusRequest) GetSignalId() string {
+	if x != nil {
+		return x.SignalId
+	}
+	return ""
+}
+
+func (x *ChangeStatusRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type ChangeStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangeStatusResponse) Reset() {
+	*x = ChangeStatusResponse{}
+	mi := &file_radar_query_v1_query_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeStatusResponse) ProtoMessage() {}
+
+func (x *ChangeStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_radar_query_v1_query_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeStatusResponse.ProtoReflect.Descriptor instead.
+func (*ChangeStatusResponse) Descriptor() ([]byte, []int) {
+	return file_radar_query_v1_query_proto_rawDescGZIP(), []int{8}
+}
+
 var File_radar_query_v1_query_proto protoreflect.FileDescriptor
 
 const file_radar_query_v1_query_proto_rawDesc = "" +
@@ -600,7 +728,7 @@ const file_radar_query_v1_query_proto_rawDesc = "" +
 	"\x04from\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x16\n" +
 	"\x06cursor\x18\x06 \x01(\tR\x06cursor\x12\x14\n" +
-	"\x05limit\x18\a \x01(\x05R\x05limit\"\xa8\x02\n" +
+	"\x05limit\x18\a \x01(\x05R\x05limit\"\xf5\x03\n" +
 	"\x06Signal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x10\n" +
@@ -610,7 +738,17 @@ const file_radar_query_v1_query_proto_rawDesc = "" +
 	"\tsentiment\x18\x06 \x01(\x0e2\x19.radar.query.v1.SentimentR\tsentiment\x12\x16\n" +
 	"\x06topics\x18\a \x03(\tR\x06topics\x12$\n" +
 	"\x0eis_job_posting\x18\b \x01(\bR\fisJobPosting\x12=\n" +
-	"\fpublished_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\"c\n" +
+	"\fpublished_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12\x16\n" +
+	"\x06status\x18\n" +
+	" \x01(\tR\x06status\x12\x12\n" +
+	"\x04urls\x18\v \x03(\tR\x04urls\x12\x18\n" +
+	"\asources\x18\f \x03(\tR\asources\x12F\n" +
+	"\n" +
+	"attributes\x18\r \x03(\v2&.radar.query.v1.Signal.AttributesEntryR\n" +
+	"attributes\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"c\n" +
 	"\x0eSearchResponse\x120\n" +
 	"\asignals\x18\x01 \x03(\v2\x16.radar.query.v1.SignalR\asignals\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
@@ -634,15 +772,21 @@ const file_radar_query_v1_query_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\x1a>\n" +
 	"\x10BySentimentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01*m\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"g\n" +
+	"\x13ChangeStatusRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
+	"\tsignal_id\x18\x02 \x01(\tR\bsignalId\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\x16\n" +
+	"\x14ChangeStatusResponse*m\n" +
 	"\tSentiment\x12\x19\n" +
 	"\x15SENTIMENT_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12SENTIMENT_POSITIVE\x10\x01\x12\x15\n" +
 	"\x11SENTIMENT_NEUTRAL\x10\x02\x12\x16\n" +
-	"\x12SENTIMENT_NEGATIVE\x10\x032\xaf\x01\n" +
+	"\x12SENTIMENT_NEGATIVE\x10\x032\x8a\x02\n" +
 	"\x12SignalQueryService\x12G\n" +
 	"\x06Search\x12\x1d.radar.query.v1.SearchRequest\x1a\x1e.radar.query.v1.SearchResponse\x12P\n" +
-	"\tSummarize\x12 .radar.query.v1.SummarizeRequest\x1a!.radar.query.v1.SummarizeResponseB\xc8\x01\n" +
+	"\tSummarize\x12 .radar.query.v1.SummarizeRequest\x1a!.radar.query.v1.SummarizeResponse\x12Y\n" +
+	"\fChangeStatus\x12#.radar.query.v1.ChangeStatusRequest\x1a$.radar.query.v1.ChangeStatusResponseB\xc8\x01\n" +
 	"\x12com.radar.query.v1B\n" +
 	"QueryProtoP\x01ZLgithub.com/UrielJaloto/signal-radar/internal/contract/radar/query/v1;queryv1\xa2\x02\x03RQX\xaa\x02\x0eRadar.Query.V1\xca\x02\x0eRadar\\Query\\V1\xe2\x02\x1aRadar\\Query\\V1\\GPBMetadata\xea\x02\x10Radar::Query::V1b\x06proto3"
 
@@ -659,7 +803,7 @@ func file_radar_query_v1_query_proto_rawDescGZIP() []byte {
 }
 
 var file_radar_query_v1_query_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_radar_query_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_radar_query_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_radar_query_v1_query_proto_goTypes = []any{
 	(Sentiment)(0),                // 0: radar.query.v1.Sentiment
 	(*SignalFilters)(nil),         // 1: radar.query.v1.SignalFilters
@@ -669,32 +813,38 @@ var file_radar_query_v1_query_proto_goTypes = []any{
 	(*SummarizeRequest)(nil),      // 5: radar.query.v1.SummarizeRequest
 	(*TopicCount)(nil),            // 6: radar.query.v1.TopicCount
 	(*SummarizeResponse)(nil),     // 7: radar.query.v1.SummarizeResponse
-	nil,                           // 8: radar.query.v1.SummarizeResponse.BySourceEntry
-	nil,                           // 9: radar.query.v1.SummarizeResponse.BySentimentEntry
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*ChangeStatusRequest)(nil),   // 8: radar.query.v1.ChangeStatusRequest
+	(*ChangeStatusResponse)(nil),  // 9: radar.query.v1.ChangeStatusResponse
+	nil,                           // 10: radar.query.v1.Signal.AttributesEntry
+	nil,                           // 11: radar.query.v1.SummarizeResponse.BySourceEntry
+	nil,                           // 12: radar.query.v1.SummarizeResponse.BySentimentEntry
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
 }
 var file_radar_query_v1_query_proto_depIdxs = []int32{
 	0,  // 0: radar.query.v1.SignalFilters.sentiment:type_name -> radar.query.v1.Sentiment
 	1,  // 1: radar.query.v1.SearchRequest.filters:type_name -> radar.query.v1.SignalFilters
-	10, // 2: radar.query.v1.SearchRequest.from:type_name -> google.protobuf.Timestamp
-	10, // 3: radar.query.v1.SearchRequest.to:type_name -> google.protobuf.Timestamp
+	13, // 2: radar.query.v1.SearchRequest.from:type_name -> google.protobuf.Timestamp
+	13, // 3: radar.query.v1.SearchRequest.to:type_name -> google.protobuf.Timestamp
 	0,  // 4: radar.query.v1.Signal.sentiment:type_name -> radar.query.v1.Sentiment
-	10, // 5: radar.query.v1.Signal.published_at:type_name -> google.protobuf.Timestamp
-	3,  // 6: radar.query.v1.SearchResponse.signals:type_name -> radar.query.v1.Signal
-	10, // 7: radar.query.v1.SummarizeRequest.from:type_name -> google.protobuf.Timestamp
-	10, // 8: radar.query.v1.SummarizeRequest.to:type_name -> google.protobuf.Timestamp
-	8,  // 9: radar.query.v1.SummarizeResponse.by_source:type_name -> radar.query.v1.SummarizeResponse.BySourceEntry
-	9,  // 10: radar.query.v1.SummarizeResponse.by_sentiment:type_name -> radar.query.v1.SummarizeResponse.BySentimentEntry
-	6,  // 11: radar.query.v1.SummarizeResponse.top_topics:type_name -> radar.query.v1.TopicCount
-	2,  // 12: radar.query.v1.SignalQueryService.Search:input_type -> radar.query.v1.SearchRequest
-	5,  // 13: radar.query.v1.SignalQueryService.Summarize:input_type -> radar.query.v1.SummarizeRequest
-	4,  // 14: radar.query.v1.SignalQueryService.Search:output_type -> radar.query.v1.SearchResponse
-	7,  // 15: radar.query.v1.SignalQueryService.Summarize:output_type -> radar.query.v1.SummarizeResponse
-	14, // [14:16] is the sub-list for method output_type
-	12, // [12:14] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	13, // 5: radar.query.v1.Signal.published_at:type_name -> google.protobuf.Timestamp
+	10, // 6: radar.query.v1.Signal.attributes:type_name -> radar.query.v1.Signal.AttributesEntry
+	3,  // 7: radar.query.v1.SearchResponse.signals:type_name -> radar.query.v1.Signal
+	13, // 8: radar.query.v1.SummarizeRequest.from:type_name -> google.protobuf.Timestamp
+	13, // 9: radar.query.v1.SummarizeRequest.to:type_name -> google.protobuf.Timestamp
+	11, // 10: radar.query.v1.SummarizeResponse.by_source:type_name -> radar.query.v1.SummarizeResponse.BySourceEntry
+	12, // 11: radar.query.v1.SummarizeResponse.by_sentiment:type_name -> radar.query.v1.SummarizeResponse.BySentimentEntry
+	6,  // 12: radar.query.v1.SummarizeResponse.top_topics:type_name -> radar.query.v1.TopicCount
+	2,  // 13: radar.query.v1.SignalQueryService.Search:input_type -> radar.query.v1.SearchRequest
+	5,  // 14: radar.query.v1.SignalQueryService.Summarize:input_type -> radar.query.v1.SummarizeRequest
+	8,  // 15: radar.query.v1.SignalQueryService.ChangeStatus:input_type -> radar.query.v1.ChangeStatusRequest
+	4,  // 16: radar.query.v1.SignalQueryService.Search:output_type -> radar.query.v1.SearchResponse
+	7,  // 17: radar.query.v1.SignalQueryService.Summarize:output_type -> radar.query.v1.SummarizeResponse
+	9,  // 18: radar.query.v1.SignalQueryService.ChangeStatus:output_type -> radar.query.v1.ChangeStatusResponse
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_radar_query_v1_query_proto_init() }
@@ -708,7 +858,7 @@ func file_radar_query_v1_query_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_radar_query_v1_query_proto_rawDesc), len(file_radar_query_v1_query_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

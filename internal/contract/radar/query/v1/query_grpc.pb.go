@@ -19,8 +19,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SignalQueryService_Search_FullMethodName    = "/radar.query.v1.SignalQueryService/Search"
-	SignalQueryService_Summarize_FullMethodName = "/radar.query.v1.SignalQueryService/Summarize"
+	SignalQueryService_Search_FullMethodName       = "/radar.query.v1.SignalQueryService/Search"
+	SignalQueryService_Summarize_FullMethodName    = "/radar.query.v1.SignalQueryService/Summarize"
+	SignalQueryService_ChangeStatus_FullMethodName = "/radar.query.v1.SignalQueryService/ChangeStatus"
 )
 
 // SignalQueryServiceClient is the client API for SignalQueryService service.
@@ -29,6 +30,7 @@ const (
 type SignalQueryServiceClient interface {
 	Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error)
 	Summarize(ctx context.Context, in *SummarizeRequest, opts ...grpc.CallOption) (*SummarizeResponse, error)
+	ChangeStatus(ctx context.Context, in *ChangeStatusRequest, opts ...grpc.CallOption) (*ChangeStatusResponse, error)
 }
 
 type signalQueryServiceClient struct {
@@ -59,12 +61,23 @@ func (c *signalQueryServiceClient) Summarize(ctx context.Context, in *SummarizeR
 	return out, nil
 }
 
+func (c *signalQueryServiceClient) ChangeStatus(ctx context.Context, in *ChangeStatusRequest, opts ...grpc.CallOption) (*ChangeStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChangeStatusResponse)
+	err := c.cc.Invoke(ctx, SignalQueryService_ChangeStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SignalQueryServiceServer is the server API for SignalQueryService service.
 // All implementations must embed UnimplementedSignalQueryServiceServer
 // for forward compatibility.
 type SignalQueryServiceServer interface {
 	Search(context.Context, *SearchRequest) (*SearchResponse, error)
 	Summarize(context.Context, *SummarizeRequest) (*SummarizeResponse, error)
+	ChangeStatus(context.Context, *ChangeStatusRequest) (*ChangeStatusResponse, error)
 	mustEmbedUnimplementedSignalQueryServiceServer()
 }
 
@@ -80,6 +93,9 @@ func (UnimplementedSignalQueryServiceServer) Search(context.Context, *SearchRequ
 }
 func (UnimplementedSignalQueryServiceServer) Summarize(context.Context, *SummarizeRequest) (*SummarizeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Summarize not implemented")
+}
+func (UnimplementedSignalQueryServiceServer) ChangeStatus(context.Context, *ChangeStatusRequest) (*ChangeStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ChangeStatus not implemented")
 }
 func (UnimplementedSignalQueryServiceServer) mustEmbedUnimplementedSignalQueryServiceServer() {}
 func (UnimplementedSignalQueryServiceServer) testEmbeddedByValue()                            {}
@@ -138,6 +154,24 @@ func _SignalQueryService_Summarize_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SignalQueryService_ChangeStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChangeStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SignalQueryServiceServer).ChangeStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SignalQueryService_ChangeStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SignalQueryServiceServer).ChangeStatus(ctx, req.(*ChangeStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SignalQueryService_ServiceDesc is the grpc.ServiceDesc for SignalQueryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -152,6 +186,10 @@ var SignalQueryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Summarize",
 			Handler:    _SignalQueryService_Summarize_Handler,
+		},
+		{
+			MethodName: "ChangeStatus",
+			Handler:    _SignalQueryService_ChangeStatus_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

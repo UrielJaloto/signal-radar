@@ -55,6 +55,14 @@ func (d stageDoubles) SummarizeSignals(context.Context, indexing.SummaryQuery) (
 	return indexing.Summary{}, nil
 }
 
+func (d stageDoubles) WithdrawSignals(context.Context, []string) (int, error) {
+	return 0, d.err
+}
+
+func (d stageDoubles) UpdateStatus(context.Context, indexing.StatusChange) (bool, error) {
+	return false, d.err
+}
+
 func (d stageDoubles) DeleteOlderThan(context.Context, time.Time, int) (int, error) {
 	return 0, nil
 }

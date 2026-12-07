@@ -520,6 +520,9 @@ func TestLoadIndexSettings_Defaults(t *testing.T) {
 	if err != nil || settings.GRPCAddress != ":9000" || settings.Database.StatementTimeout != 5*time.Second || settings.Database.Password != "database-password" {
 		t.Fatalf("settings = %+v, error = %v", settings, err)
 	}
+	if !slices.Equal(settings.ContentKeyStopWords, []string{"inc", "ltd", "llc", "gmbh", "remote", "senior", "junior"}) {
+		t.Fatalf("stop words = %v", settings.ContentKeyStopWords)
+	}
 }
 
 func TestLoadAlertSettings_OperatorDefaults(t *testing.T) {

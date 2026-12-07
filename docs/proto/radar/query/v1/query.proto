@@ -7,6 +7,7 @@ import "google/protobuf/timestamp.proto";
 service SignalQueryService {
   rpc Search(SearchRequest) returns (SearchResponse);
   rpc Summarize(SummarizeRequest) returns (SummarizeResponse);
+  rpc ChangeStatus(ChangeStatusRequest) returns (ChangeStatusResponse);
 }
 
 enum Sentiment {
@@ -44,6 +45,10 @@ message Signal {
   repeated string topics = 7;
   bool is_job_posting = 8;
   google.protobuf.Timestamp published_at = 9;
+  string status = 10;
+  repeated string urls = 11;
+  repeated string sources = 12;
+  map<string, string> attributes = 13;
 }
 
 message SearchResponse {
@@ -68,3 +73,11 @@ message SummarizeResponse {
   map<string, int64> by_sentiment = 2;
   repeated TopicCount top_topics = 3;
 }
+
+message ChangeStatusRequest {
+  string tenant_id = 1;
+  string signal_id = 2;
+  string status = 3;
+}
+
+message ChangeStatusResponse {}
