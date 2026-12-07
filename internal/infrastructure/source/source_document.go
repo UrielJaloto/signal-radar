@@ -110,6 +110,11 @@ func buildDocumentFormats(templates map[string]string) []documentFormat {
 		buildSlugFormat(target.FormatGreenhouse, templates, parseGreenhouseItems),
 		buildSlugFormat(target.FormatLever, templates, parseLeverItems),
 		buildSlugFormat(target.FormatAshby, templates, parseAshbyItems),
+		buildSlugFormat(target.FormatWorkable, templates, parseWorkableItems),
+		buildSlugFormat(target.FormatSmartRecruiters, templates, parseSmartRecruitersItems),
+		buildSlugFormat(target.FormatRecruitee, templates, parseRecruiteeItems),
+		buildSlugFormat(target.FormatTeamtailor, templates, parseTeamtailorItems),
+		buildSlugFormat(target.FormatPersonio, templates, parsePersonioItems),
 		buildSlugFormat(target.FormatGupy, templates, parseGupyItems),
 		buildSlugFormat(target.FormatRemotive, templates, parseRemotiveItems),
 	}

@@ -431,7 +431,10 @@ func TestNewDocumentConnectors_OnePerFormat(t *testing.T) {
 	for _, connector := range connectors {
 		names = append(names, connector.Name())
 	}
-	want := []string{target.FormatRSS, target.FormatAtom, target.FormatGreenhouse, target.FormatLever, target.FormatAshby, target.FormatGupy, target.FormatRemotive}
+	want := []string{
+		target.FormatRSS, target.FormatAtom, target.FormatGreenhouse, target.FormatLever, target.FormatAshby, target.FormatWorkable,
+		target.FormatSmartRecruiters, target.FormatRecruitee, target.FormatTeamtailor, target.FormatPersonio, target.FormatGupy, target.FormatRemotive,
+	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("names = %v, want %v", names, want)
 	}
