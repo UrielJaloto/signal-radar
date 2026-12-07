@@ -170,11 +170,11 @@ func TestHackerNewsConnector_Poll_Errors(t *testing.T) {
 	if err := connector.poll(context.Background(), failing); !errors.Is(err, errEmit) {
 		t.Fatalf("emit error = %v", err)
 	}
-	connector.settings.BaseURL = "http://127.0.0.1:1"
+	connector.fetcher.baseURL = "http://127.0.0.1:1"
 	if err := connector.poll(context.Background(), run); !errors.As(err, &failed) {
 		t.Fatalf("offline error = %v", err)
 	}
-	connector.settings.BaseURL = "://bad"
+	connector.fetcher.baseURL = "://bad"
 	if err := connector.poll(context.Background(), run); !errors.As(err, &failed) {
 		t.Fatalf("bad url error = %v", err)
 	}

@@ -32,21 +32,27 @@ type HackerNewsSettings struct {
 }
 
 type HackerNewsConnector struct {
-	settings HackerNewsSettings
-	client   *http.Client
-	poller   poller
-	emitter  itemEmitter
+	fetcher hackerNewsFetcher
+	poller  poller
+	emitter itemEmitter
+}
+
+type hackerNewsFetcher struct {
+	baseURL string
+	client  *http.Client
+	source  string
 }
 
 type hackerNewsItem struct {
-	ID        int64  `json:"id"`
-	Type      string `json:"type"`
-	Author    string `json:"by"`
-	Time      int64  `json:"time"`
-	Title     string `json:"title"`
-	Text      string `json:"text"`
-	IsDeleted bool   `json:"deleted"`
-	IsDead    bool   `json:"dead"`
+	ID        int64   `json:"id"`
+	Type      string  `json:"type"`
+	Author    string  `json:"by"`
+	Time      int64   `json:"time"`
+	Title     string  `json:"title"`
+	Text      string  `json:"text"`
+	ChildIDs      []int64 `json:"kids"`
+	IsDeleted bool    `json:"deleted"`
+	IsDead    bool    `json:"dead"`
 }
 
 type fetchedItem struct {
@@ -62,7 +68,7 @@ type hackerNewsRun struct {
 
 func NewHackerNewsConnector(settings HackerNewsSettings, dependencies PollingDependencies) *HackerNewsConnector {
 	return &HackerNewsConnector{
-		settings: settings, client: dependencies.Client,
+		fetcher: hackerNewsFetcher{baseURL: settings.BaseURL, client: dependencies.Client, source: hackerNewsSource},
 		poller:  newPoller(hackerNewsSource, settings.PollInterval, dependencies),
 		emitter: itemEmitter{source: hackerNewsSource, drops: dependencies.Drops},
 	}
@@ -87,7 +93,7 @@ func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, em
 
 func (c *HackerNewsConnector) poll(ctx context.Context, run *hackerNewsRun) error {
 	var newestItemID int64
-	if err := c.fetchJSON(ctx, "/maxitem.json", &newestItemID); err != nil {
+	if err := c.fetcher.fetchJSON(ctx, "/maxitem.json", &newestItemID); err != nil {
 		return err
 	}
 	if run.position < 0 {
@@ -97,7 +103,7 @@ func (c *HackerNewsConnector) poll(ctx context.Context, run *hackerNewsRun) erro
 	for id := run.position + 1; id <= newestItemID && len(ids) < hackerNewsTickLimit; id++ {
 		ids = append(ids, id)
 	}
-	for index, fetched := range c.fetchItems(ctx, ids) {
+	for index, fetched := range c.fetcher.fetchItems(ctx, ids) {
 		if isDone, err := c.handleItem(ctx, run, ids[index], fetched); isDone || err != nil {
 			return err
 		}
@@ -125,7 +131,7 @@ func (c *HackerNewsConnector) handleItem(ctx context.Context, run *hackerNewsRun
 	return false, c.emitter.EmitItem(ctx, run.emit, item.toSourceItem())
 }
 
-func (c *HackerNewsConnector) fetchItems(ctx context.Context, ids []int64) []fetchedItem {
+func (f hackerNewsFetcher) fetchItems(ctx context.Context, ids []int64) []fetchedItem {
 	results := make([]fetchedItem, len(ids))
 	slots := make(chan struct{}, hackerNewsWorkers)
 	var group sync.WaitGroup
@@ -135,7 +141,7 @@ func (c *HackerNewsConnector) fetchItems(ctx context.Context, ids []int64) []fet
 		go func() {
 			defer func() { <-slots; group.Done() }()
 			var item *hackerNewsItem
-			err := c.fetchJSON(ctx, "/item/"+strconv.FormatInt(id, 10)+".json", &item)
+			err := f.fetchJSON(ctx, "/item/"+strconv.FormatInt(id, 10)+".json", &item)
 			results[index] = fetchedItem{item: item, err: err}
 		}()
 	}
@@ -143,17 +149,17 @@ func (c *HackerNewsConnector) fetchItems(ctx context.Context, ids []int64) []fet
 	return results
 }
 
-func (c *HackerNewsConnector) fetchJSON(ctx context.Context, path string, target any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.settings.BaseURL+path, nil)
+func (f hackerNewsFetcher) fetchJSON(ctx context.Context, path string, target any) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, f.baseURL+path, nil)
 	if err == nil {
-		_, body, fetchError := fetchBody(ctx, c.client, request, hackerNewsBodyLimit)
+		_, body, fetchError := fetchBody(ctx, f.client, request, hackerNewsBodyLimit)
 		err = fetchError
 		if err == nil {
 			err = json.Unmarshal(body, target)
 		}
 	}
 	if err != nil {
-		return &PollError{Source: hackerNewsSource, Cause: fmt.Errorf("fetching %s: %w", path, err)}
+		return &PollError{Source: f.source, Cause: fmt.Errorf("fetching %s: %w", path, err)}
 	}
 	return nil
 }
