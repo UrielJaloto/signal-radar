@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	domainsignal "github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/config"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/httpclient"
@@ -36,7 +38,6 @@ const (
 	exitInvalidUsage = 2
 	readinessTimeout = 2 * time.Second
 	sourceTimeout    = 30 * time.Second
-	feedConcurrency  = 4
 )
 
 var backoff = resilience.BackoffSettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
@@ -64,7 +65,7 @@ func main() {
 	recorder := metrics.NewIngestRecorder(registry)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	publisher := kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics, systemClock, recorder)
-	connectors := buildConnectors(settings.Sources, cache, recorder, logger)
+	connectors := buildConnectors(settings, cache, recorder, logger)
 	resources := []lifecycle.Resource{connection, cache}
 	services := ingestion.NewServices(connectors, settings.Sources.Sources, ingestion.ServiceDependencies{
 		Publisher: publisher, Cursors: redis.NewCursorStore(cache), Clock: systemClock, CursorInterval: settings.CursorInterval,
@@ -81,18 +82,74 @@ func main() {
 	os.Exit(cli.NewController(os.Stderr, cli.NewRunCommand(runner)).Run(ctx, os.Args[1:]))
 }
 
-func buildConnectors(settings config.SourceSettings, cache *redis.Connection, recorder metrics.IngestRecorder, logger *slog.Logger) map[string]ingestion.Connector {
+func buildConnectors(settings config.IngestSettings, cache *redis.Connection, recorder metrics.IngestRecorder, logger *slog.Logger) []ingestion.Connector {
 	systemClock := clock.NewClock()
+	sources, targets := settings.Sources, settings.Targets
 	polling := source.PollingDependencies{
 		Client: httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: sourceTimeout, WrapTransport: tracing.WrapHTTPTransport}),
 		Clock:  systemClock, Drops: recorder, Failures: recorder, Logger: logger,
 	}
-	return map[string]ingestion.Connector{
-		"bluesky":    source.NewJetstreamConnector(source.JetstreamSettings{URLs: settings.JetstreamURLs, IdleTimeout: settings.JetstreamIdleTimeout}, systemClock, backoff, recorder, logger),
-		"hackernews": source.NewHackerNewsConnector(source.HackerNewsSettings{BaseURL: settings.HackerNewsBaseURL, PollInterval: settings.HackerNewsPollInterval}, polling),
-		"github":     source.NewGitHubConnector(source.GitHubSettings{BaseURL: settings.GitHubBaseURL, PollInterval: settings.GitHubPollInterval, Token: settings.GitHubToken}, polling),
-		"feed":       source.NewDocumentConnectors(source.DocumentSettings{PollInterval: settings.FeedPollInterval, Concurrency: feedConcurrency, Seeds: map[string][]string{"rss": settings.FeedURLs}}, polling, redis.NewFeedItemStore(cache), redis.NewDocumentHistoryStore(cache))[0],
+	guarded := polling
+	dialer := httpclient.NewGuardedDialer(httpclient.NewGuard(nil), net.DefaultResolver)
+	guarded.Client = httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: sourceTimeout, DialContext: dialer.DialContext, WrapTransport: tracing.WrapHTTPTransport})
+	seen := redis.NewFeedItemStore(cache)
+	connectors := []ingestion.Connector{
+		source.NewJetstreamConnector(source.JetstreamSettings{URLs: sources.JetstreamURLs, IdleTimeout: sources.JetstreamIdleTimeout}, systemClock, backoff, recorder, logger),
+		source.NewHackerNewsConnector(source.HackerNewsSettings{BaseURL: sources.HackerNewsBaseURL, PollInterval: sources.HackerNewsPollInterval}, polling),
+		source.NewGitHubConnector(source.GitHubSettings{BaseURL: sources.GitHubBaseURL, PollInterval: sources.GitHubPollInterval, Token: sources.GitHubToken}, polling),
+		source.NewIssueConnector(source.IssueSettings{
+			BaseURL: sources.GitHubBaseURL, PollInterval: sources.GitHubPollInterval, Token: sources.GitHubToken, Repositories: toIssueRepositories(targets.IssueRepositories),
+		}, polling),
+		source.NewHackerNewsThreadConnector(source.ThreadSettings{
+			BaseURL: sources.HackerNewsBaseURL, PollInterval: sources.HackerNewsPollInterval, Selectors: toThreadSelectors(targets.ThreadSelectors),
+		}, polling, seen),
+		source.NewMastodonConnector(source.MastodonSettings{PollInterval: targets.MastodonPollInterval, Tags: toMastodonTags(targets.MastodonTags)}, guarded),
 	}
+	return append(connectors, buildDocumentConnectors(settings, polling, cache)...)
+}
+
+func buildDocumentConnectors(settings config.IngestSettings, polling source.PollingDependencies, cache *redis.Connection) []ingestion.Connector {
+	targets := settings.Targets
+	documentSettings := source.DocumentSettings{PollInterval: targets.DocumentPollInterval, Concurrency: targets.DocumentConcurrency, Seeds: targets.Documents}
+	feedSettings := documentSettings
+	feedSettings.PollInterval = settings.Sources.FeedPollInterval
+	seen, history := redis.NewFeedItemStore(cache), redis.NewDocumentHistoryStore(cache)
+	connectors := []ingestion.Connector{}
+	for _, connector := range source.NewDocumentConnectors(documentSettings, polling, seen, history) {
+		if connector.Source() == domainsignal.SourceDocument {
+			connectors = append(connectors, connector)
+		}
+	}
+	for _, connector := range source.NewDocumentConnectors(feedSettings, polling, seen, history) {
+		if connector.Source() == domainsignal.SourceFeed {
+			connectors = append(connectors, connector)
+		}
+	}
+	return connectors
+}
+
+func toIssueRepositories(settings []config.IssueRepositorySetting) []source.IssueRepository {
+	repositories := make([]source.IssueRepository, 0, len(settings))
+	for _, setting := range settings {
+		repositories = append(repositories, source.IssueRepository(setting))
+	}
+	return repositories
+}
+
+func toThreadSelectors(settings []config.ThreadSelectorSetting) []source.ThreadSelector {
+	selectors := make([]source.ThreadSelector, 0, len(settings))
+	for _, setting := range settings {
+		selectors = append(selectors, source.ThreadSelector(setting))
+	}
+	return selectors
+}
+
+func toMastodonTags(settings []config.MastodonTagSetting) []source.MastodonTag {
+	tags := make([]source.MastodonTag, 0, len(settings))
+	for _, setting := range settings {
+		tags = append(tags, source.MastodonTag(setting))
+	}
+	return tags
 }
 
 func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsHandler http.Handler, shutdown *state.ShutdownState, resources []lifecycle.Resource) lifecycle.Component {

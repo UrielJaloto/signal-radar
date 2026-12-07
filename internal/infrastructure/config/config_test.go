@@ -446,8 +446,8 @@ func TestLoadIngestSettings_ProducerTuning(t *testing.T) {
 }
 
 func TestLoadIngestSettings_UnknownSource(t *testing.T) {
-	_, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SOURCES": "bluesky,mastodon"})))
-	requireProblem(t, err, "RADAR_SOURCES: unknown source mastodon")
+	_, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SOURCES": "bluesky,myspace"})))
+	requireProblem(t, err, "RADAR_SOURCES: unknown source myspace")
 }
 
 func TestLoadIngestSettings_MissingCertificate(t *testing.T) {
@@ -608,5 +608,46 @@ func TestLoadAPISettings_ProbeProfilingEnabled(t *testing.T) {
 	settings, err := loadAPI(map[string]string{"RADAR_PROBE_PROFILING": "enabled"})
 	if err != nil || !settings.Common.ProbeProfiling {
 		t.Fatalf("profiling = %v, error = %v", settings.Common.ProbeProfiling, err)
+	}
+}
+
+func TestLoadIngestSettings_NewSources(t *testing.T) {
+	valid := map[string]string{
+		"RADAR_DOCUMENT_TARGETS":   "greenhouse:acme,lever:beta-labs,structureddata:https://acme.dev/careers",
+		"RADAR_ISSUE_REPOSITORIES": "remoteintech/remote-jobs#go,acme/jobs",
+		"RADAR_THREAD_SELECTORS":   `whoishiring:^Ask HN: Who is hiring`,
+		"RADAR_MASTODON_TAGS":      "mastodon.social#gojobs,Fosstodon.org#golang",
+		"RADAR_FEED_URLS":          "https://golang.cafe/rss",
+	}
+	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, valid)))
+	targets := settings.Targets
+	if err != nil || !slices.Equal(targets.Documents["greenhouse"], []string{"acme"}) || !slices.Equal(targets.Documents["rss"], []string{"https://golang.cafe/rss"}) {
+		t.Fatalf("documents = %v, error = %v", targets.Documents, err)
+	}
+	if targets.IssueRepositories[0] != (IssueRepositorySetting{Owner: "remoteintech", Name: "remote-jobs", Label: "go"}) || targets.IssueRepositories[1].Label != "" {
+		t.Fatalf("repositories = %+v", targets.IssueRepositories)
+	}
+	if targets.ThreadSelectors[0].Author != "whoishiring" || !targets.ThreadSelectors[0].TitlePattern.MatchString("Ask HN: Who is hiring? (May 2026)") {
+		t.Fatalf("selectors = %+v", targets.ThreadSelectors)
+	}
+	if targets.MastodonTags[1] != (MastodonTagSetting{Instance: "fosstodon.org", Tag: "golang"}) || targets.DocumentPollInterval != 15*time.Minute || targets.MastodonPollInterval != 2*time.Minute {
+		t.Fatalf("tags = %+v", targets)
+	}
+	cases := map[string]string{
+		"RADAR_DOCUMENT_TARGETS=workday:acme":         "RADAR_DOCUMENT_TARGETS: invalid target workday:acme",
+		"RADAR_DOCUMENT_TARGETS=greenhouse:a/b":       "RADAR_DOCUMENT_TARGETS: invalid target greenhouse:a/b",
+		"RADAR_DOCUMENT_TARGETS=greenhouse":           "RADAR_DOCUMENT_TARGETS: invalid target greenhouse",
+		"RADAR_MASTODON_TAGS=10.0.0.1#golang":         "RADAR_MASTODON_TAGS: invalid tag 10.0.0.1#golang",
+		"RADAR_MASTODON_TAGS=evil.example/x#golang":   "RADAR_MASTODON_TAGS: invalid tag evil.example/x#golang",
+		"RADAR_MASTODON_TAGS=mastodon.social#go-lang": "RADAR_MASTODON_TAGS: invalid tag mastodon.social#go-lang",
+		"RADAR_MASTODON_TAGS=localhost#golang":        "RADAR_MASTODON_TAGS: invalid tag localhost#golang",
+		"RADAR_ISSUE_REPOSITORIES=acme":               "RADAR_ISSUE_REPOSITORIES: invalid repository acme",
+		"RADAR_THREAD_SELECTORS=whoishiring:(":        "RADAR_THREAD_SELECTORS: invalid selector whoishiring:(",
+		"RADAR_THREAD_SELECTORS=:^Ask":                "RADAR_THREAD_SELECTORS: invalid selector :^Ask",
+	}
+	for assignment, problem := range cases {
+		name, value, _ := strings.Cut(assignment, "=")
+		_, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{name: value})))
+		requireProblem(t, err, problem)
 	}
 }

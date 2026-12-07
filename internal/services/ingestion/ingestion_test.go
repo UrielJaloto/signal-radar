@@ -436,11 +436,23 @@ func (f *failedAckConnector) Stream(ctx context.Context, _ string, emit func(con
 	return nil
 }
 
-func TestNewServices_KeepsOnlyEnabledConnectorsInOrder(t *testing.T) {
+type sourcedConnector struct {
+	fakeConnector
+	source string
+}
+
+func (c *sourcedConnector) Source() string {
+	return c.source
+}
+
+func TestNewServices_KeepsOnlyEnabledSourcesInOrder(t *testing.T) {
 	fakes := newIngestionFakes()
-	available := map[string]Connector{"bluesky": &fakeConnector{}, "github": &fakeConnector{}, "feed": &fakeConnector{}}
-	services := NewServices(available, []string{"feed", "bluesky"}, ServiceDependencies{Publisher: fakes, Cursors: fakes, Clock: fakes, CursorInterval: cursorInterval})
-	if len(services) != 2 || services[0].connector != available["feed"] || services[1].connector != available["bluesky"] {
+	bluesky, github := &fakeConnector{name: "bluesky"}, &fakeConnector{name: "github"}
+	greenhouse := &sourcedConnector{fakeConnector: fakeConnector{name: "greenhouse"}, source: signal.SourceDocument}
+	lever := &sourcedConnector{fakeConnector: fakeConnector{name: "lever"}, source: signal.SourceDocument}
+	available := []Connector{bluesky, greenhouse, github, lever}
+	services := NewServices(available, []string{signal.SourceDocument, "bluesky", "mastodon"}, ServiceDependencies{Publisher: fakes, Cursors: fakes, Clock: fakes, CursorInterval: cursorInterval})
+	if len(services) != 3 || services[0].connector != greenhouse || services[1].connector != lever || services[2].connector != bluesky {
 		t.Fatalf("services = %+v", services)
 	}
 }

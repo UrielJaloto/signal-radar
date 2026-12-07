@@ -75,10 +75,14 @@ type ServiceDependencies struct {
 	CursorInterval int
 }
 
-func NewServices(available map[string]Connector, enabled []string, dependencies ServiceDependencies) []*Service {
-	services := make([]*Service, 0, len(enabled))
-	for _, name := range enabled {
-		services = append(services, NewService(available[name], dependencies.Publisher, dependencies.Cursors, dependencies.Clock, dependencies.CursorInterval))
+func NewServices(available []Connector, enabledSources []string, dependencies ServiceDependencies) []*Service {
+	services := make([]*Service, 0, len(available))
+	for _, source := range enabledSources {
+		for _, connector := range available {
+			if connector.Source() == source {
+				services = append(services, NewService(connector, dependencies.Publisher, dependencies.Cursors, dependencies.Clock, dependencies.CursorInterval))
+			}
+		}
 	}
 	return services
 }

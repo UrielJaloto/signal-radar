@@ -77,6 +77,7 @@ type IngestSettings struct {
 	Kafka          KafkaSettings
 	Redis          RedisSettings
 	Sources        SourceSettings
+	Targets        TargetSettings
 	CursorInterval int
 }
 
@@ -142,6 +143,7 @@ func LoadIngestSettings(reader *Reader) (IngestSettings, error) {
 			Fallback: defaultCursorWriteInterval, Minimum: 1, Maximum: maximumCursorWriteInterval,
 		}),
 	}
+	settings.Targets = readTargetSettings(reader, settings.Sources.FeedURLs)
 	return settings, reader.ValidateValues()
 }
 
