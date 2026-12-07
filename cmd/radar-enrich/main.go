@@ -64,8 +64,9 @@ func main() {
 	})
 	exitOnError(err, exitFailure)
 	topics, producer := kafka.NewTopicNames(settings.Kafka.TopicPrefix), kafka.NewProducer(connection, tracing.NewPropagator())
+	classifierRecorder, consumerRecorder := metrics.NewClassifierRecorder(registry), metrics.NewConsumerRecorder(registry)
 	service := enrichment.NewService(enrichment.Dependencies{
-		Cache: redis.NewClassificationCache(cache, crand.Reader), Classifier: buildClassifier(settings.Classifier, metrics.NewClassifierRecorder(registry)),
+		Cache: redis.NewClassificationCache(cache, crand.Reader), Classifier: buildClassifier(settings.Classifier, classifierRecorder),
 		Publisher: kafka.NewEnrichedPublisher(producer, topics), DeadLetters: kafka.NewDeadLetterPublisher(producer, topics), Clock: systemClock,
 	}, enrichment.EnrichmentSettings{Lease: settings.Classifier.Lease})
 	replayer := deadletter.NewService(kafka.NewDeadLetterReader(kafkaSettings, topics), kafka.NewReplayPublisher(producer, topics))
@@ -73,7 +74,7 @@ func main() {
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
 		Resources: append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
 		Components: []lifecycle.Component{
-			buildConsumer(settings, clientTLS, service, metrics.NewConsumerRecorder(registry), logger),
+			buildConsumer(settings, clientTLS, metrics.NewCountingEnricher(service, classifierRecorder, consumerRecorder), consumerRecorder, logger),
 			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
 		},
 		ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
@@ -98,12 +99,12 @@ func buildClassifier(settings config.ClassifierSettings, recorder metrics.Classi
 	return metrics.NewTimingClassifier(resilient, recorder)
 }
 
-func buildConsumer(settings config.EnrichSettings, clientTLS *tls.Config, service *enrichment.Service, recorder metrics.ConsumerRecorder, logger *slog.Logger) lifecycle.Component {
+func buildConsumer(settings config.EnrichSettings, clientTLS *tls.Config, service consumer.SignalEnricher, recorder metrics.ConsumerRecorder, logger *slog.Logger) lifecycle.Component {
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	reader := consumer.NewGroupReader(consumer.GroupSettings{
 		Client: consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS},
 		Group:  topics.PrefixName(executable), Topic: topics.Matched, Backoff: backoff.CalculateDelay,
-	}, consumer.NewEnrichHandler(service, settings.Classifier.Concurrency, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+	}, consumer.NewEnrichHandler(service, settings.Classifier.Concurrency, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	return schedule.NewTask("consumer", reader.Run)
 }
 

@@ -197,7 +197,7 @@ func buildConsumers(settings config.APISettings, clientTLS *tls.Config, wired se
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
 	tail := consumer.NewTailReader(consumer.TailSettings{Client: client, Topic: topics.Enriched}, wired.live, recorder)
 	failures := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.RuleFailures, Backoff: backoff.CalculateDelay},
-		consumer.NewRuleFailureHandler(wired.rules, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+		consumer.NewRuleFailureHandler(wired.rules, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	targets := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Targets}, consumer.FollowTargets(wired.targetCatalog, recorder))
 	return []lifecycle.Component{schedule.NewTask("live", tail.Run), schedule.NewTask("rule-failures", failures.Run), schedule.NewTask("targets", targets.Run)}
 }

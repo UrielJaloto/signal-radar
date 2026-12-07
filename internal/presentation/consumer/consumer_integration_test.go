@@ -36,6 +36,8 @@ var secretsFolder = filepath.Join("..", "..", "..", "env")
 
 type contextClock struct{}
 
+func (contextClock) Now() time.Time { return time.Time{} }
+
 func (contextClock) After(duration time.Duration) <-chan time.Time {
 	fired := make(chan time.Time, 1)
 	go func() {
@@ -230,7 +232,7 @@ func newTestReader(t *testing.T, topic, group string, handler BatchHandler, gate
 	t.Helper()
 	skips := &fakeSkips{}
 	settings := GroupSettings{Client: clientSettings(t), Group: group, Topic: topic, Gate: gate, Backoff: func(int) time.Duration { return 50 * time.Millisecond }}
-	observers := ReaderObservers{Tracer: passTracer{}, Lag: &syncLag{}, Skips: skips, Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
+	observers := ReaderObservers{Tracer: passTracer{}, Lag: &syncLag{}, Skips: skips, Batches: &fakeBatches{}, Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
 	return NewGroupReader(settings, handler, observers, contextClock{}), skips
 }
 

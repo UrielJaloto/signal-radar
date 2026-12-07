@@ -5,6 +5,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
 	"github.com/UrielJaloto/signal-radar/internal/services/archiving"
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
@@ -20,6 +21,17 @@ const (
 
 type CountingMatchedPublisher struct {
 	next     matching.MatchedPublisher
+	recorder ConsumerRecorder
+}
+
+type CountingEnricher struct {
+	next       signalEnricher
+	classifier ClassifierRecorder
+	consumer   ConsumerRecorder
+}
+
+type CountingWatchStore struct {
+	matching.WatchStore
 	recorder ConsumerRecorder
 }
 
@@ -58,6 +70,36 @@ func (p CountingMatchedPublisher) PublishMatched(ctx context.Context, matched []
 	}
 	p.recorder.CountMatched(len(matched))
 	return nil
+}
+
+type signalEnricher interface {
+	Enrich(ctx context.Context, record enrichment.MatchedSignal) (enrichment.Outcome, error)
+}
+
+func NewCountingEnricher(next signalEnricher, classifier ClassifierRecorder, consumer ConsumerRecorder) CountingEnricher {
+	return CountingEnricher{next: next, classifier: classifier, consumer: consumer}
+}
+
+func (e CountingEnricher) Enrich(ctx context.Context, record enrichment.MatchedSignal) (enrichment.Outcome, error) {
+	outcome, err := e.next.Enrich(ctx, record)
+	if err != nil {
+		return outcome, err
+	}
+	e.classifier.CountEnriched(string(outcome))
+	if outcome == enrichment.OutcomeDeadLettered {
+		e.consumer.CountDeadLettered()
+	}
+	return outcome, nil
+}
+
+func NewCountingWatchStore(next matching.WatchStore, recorder ConsumerRecorder) CountingWatchStore {
+	return CountingWatchStore{WatchStore: next, recorder: recorder}
+}
+
+func (s CountingWatchStore) ApplyWatches(upserts []watch.Watch, removals []matching.WatchKey) []watch.Watch {
+	current := s.WatchStore.ApplyWatches(upserts, removals)
+	s.recorder.SetWatchesLoaded(len(current))
+	return current
 }
 
 func NewTimingClassifier(next enrichment.Classifier, recorder ClassifierRecorder) TimingClassifier {

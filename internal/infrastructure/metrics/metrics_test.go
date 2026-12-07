@@ -13,6 +13,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/match"
+	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
 	"github.com/UrielJaloto/signal-radar/internal/services/archiving"
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
@@ -256,6 +258,66 @@ func TestCountingMatchedPublisher_Cases(t *testing.T) {
 	}
 	if count := testutil.ToFloat64(recorder.matched); count != 2 {
 		t.Fatalf("count = %v, want 2", count)
+	}
+}
+
+type scriptedEnricher struct {
+	outcome enrichment.Outcome
+	err     error
+}
+
+func (e scriptedEnricher) Enrich(context.Context, enrichment.MatchedSignal) (enrichment.Outcome, error) {
+	return e.outcome, e.err
+}
+
+func TestCountingEnricher_Enrich_CountsEachOutcome(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	classifier, consumer := NewClassifierRecorder(registry), NewConsumerRecorder(registry)
+	for _, outcome := range []enrichment.Outcome{enrichment.OutcomeEnriched, enrichment.OutcomeEnriched, enrichment.OutcomeCached, enrichment.OutcomeDeadLettered} {
+		got, err := NewCountingEnricher(scriptedEnricher{outcome: outcome}, classifier, consumer).Enrich(context.Background(), enrichment.MatchedSignal{})
+		if err != nil || got != outcome {
+			t.Fatalf("outcome = %q, error = %v, want %q", got, err, outcome)
+		}
+	}
+	counts := []float64{
+		testutil.ToFloat64(classifier.enriched.WithLabelValues("enriched")), testutil.ToFloat64(classifier.enriched.WithLabelValues("cached")),
+		testutil.ToFloat64(classifier.enriched.WithLabelValues("dead_lettered")), testutil.ToFloat64(consumer.deadLettered),
+	}
+	if counts[0] != 2 || counts[1] != 1 || counts[2] != 1 || counts[3] != 1 {
+		t.Fatalf("enriched, cached, dead lettered, dead letter counter = %v, want [2 1 1 1]", counts)
+	}
+}
+
+func TestCountingEnricher_Enrich_WithError_CountsNothing(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	classifier, consumer := NewClassifierRecorder(registry), NewConsumerRecorder(registry)
+	enricher := NewCountingEnricher(scriptedEnricher{outcome: enrichment.OutcomeDeadLettered, err: errStore}, classifier, consumer)
+	if _, err := enricher.Enrich(context.Background(), enrichment.MatchedSignal{}); !errors.Is(err, errStore) {
+		t.Fatalf("error = %v, want %v", err, errStore)
+	}
+	if enriched, deadLettered := testutil.CollectAndCount(classifier.enriched), testutil.CollectAndCount(consumer.deadLettered); enriched != 0 || deadLettered != 0 {
+		t.Fatalf("enriched series = %d, dead lettered series = %d, want none", enriched, deadLettered)
+	}
+}
+
+type fixedWatchStore struct{ current []watch.Watch }
+
+func (s fixedWatchStore) ApplyWatches([]watch.Watch, []matching.WatchKey) []watch.Watch {
+	return s.current
+}
+func (s fixedWatchStore) ReplaceMatcher(match.Matcher) {}
+func (s fixedWatchStore) Matcher() match.Matcher       { return match.Matcher{} }
+
+func TestCountingWatchStore_ApplyWatches_SetsLoadedCount(t *testing.T) {
+	recorder := NewConsumerRecorder(prometheus.NewRegistry())
+	current := make([]watch.Watch, 4)
+	got := NewCountingWatchStore(fixedWatchStore{current: current}, recorder).ApplyWatches(nil, nil)
+	if len(got) != 4 || testutil.ToFloat64(recorder.watchesLoaded) != 4 {
+		t.Fatalf("returned %d watches, gauge = %v, want 4", len(got), testutil.ToFloat64(recorder.watchesLoaded))
+	}
+	NewCountingWatchStore(fixedWatchStore{}, recorder).ApplyWatches(nil, nil)
+	if loaded := testutil.ToFloat64(recorder.watchesLoaded); loaded != 0 {
+		t.Fatalf("gauge after every watch removed = %v, want 0", loaded)
 	}
 }
 

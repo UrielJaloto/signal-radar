@@ -20,6 +20,7 @@ const (
 	plainRetries       = 5
 	commitTimeout      = 10 * time.Second
 	poisonReason       = "poison"
+	unavailableReason  = "dependency_unavailable"
 	unknownEpoch       = -1
 	stalledLagTicks    = 20
 )
@@ -33,10 +34,11 @@ type GroupSettings struct {
 }
 
 type ReaderObservers struct {
-	Tracer TraceExtractor
-	Lag    LagRecorder
-	Skips  SkipRecorder
-	Logger *slog.Logger
+	Tracer  TraceExtractor
+	Lag     LagRecorder
+	Skips   SkipRecorder
+	Batches BatchRecorder
+	Logger  *slog.Logger
 }
 
 type GroupReader struct {
@@ -157,6 +159,7 @@ func (g *groupRun) recordLag(ctx context.Context) error {
 }
 
 func (g *groupRun) processBatch(ctx context.Context, records []Record) {
+	defer g.observeDuration(records, g.reader.clock.Now())
 	batchContext := ctx
 	if len(records) > 0 {
 		g.received = true
@@ -172,6 +175,12 @@ func (g *groupRun) processBatch(ctx context.Context, records []Record) {
 	commitContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
 	defer cancel()
 	g.applyResult(commitContext, records, result)
+}
+
+func (g *groupRun) observeDuration(records []Record, started time.Time) {
+	if len(records) > 0 {
+		g.reader.observers.Batches.ObserveBatchDuration(g.reader.settings.Topic, g.reader.clock.Now().Sub(started))
+	}
 }
 
 func (g *groupRun) retryBatch(ctx context.Context, records []Record) (BatchResult, error) {
@@ -233,6 +242,7 @@ func (g *groupRun) applyResult(ctx context.Context, records []Record, result Bat
 
 func (g *groupRun) pause(ctx context.Context, records []Record, result BatchResult) {
 	g.reader.observers.Logger.WarnContext(ctx, "consumer paused", "topic", g.reader.settings.Topic, "partitions", result.PausedPartitions, "error", result.PauseCause)
+	g.reader.observers.Batches.CountPause(g.reader.settings.Topic, unavailableReason)
 	rewind := make(map[int32]int64, len(result.PausedPartitions))
 	for _, partition := range result.PausedPartitions {
 		rewind[partition] = findFirstUncommitted(records, result.CommitOffsets, partition)

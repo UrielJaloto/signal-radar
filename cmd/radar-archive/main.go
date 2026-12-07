@@ -80,7 +80,7 @@ func buildConsumer(settings config.ArchiveSettings, clientTLS *tls.Config, servi
 	reader := consumer.NewGroupReader(consumer.GroupSettings{
 		Client: consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS},
 		Group:  topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay,
-	}, consumer.NewArchiveHandler(service), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+	}, consumer.NewArchiveHandler(service), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	return schedule.NewTask("consumer", reader.Run)
 }
 

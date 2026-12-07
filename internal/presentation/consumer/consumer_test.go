@@ -63,6 +63,12 @@ func (f *fakeSkips) count() int {
 type fakeClock struct {
 	waits []time.Duration
 	ticks chan time.Time
+	now   time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.now = c.now.Add(time.Second)
+	return c.now
 }
 
 func (c *fakeClock) After(duration time.Duration) <-chan time.Time {
@@ -81,6 +87,17 @@ type passTracer struct{}
 func (passTracer) ExtractHeaders(ctx context.Context, _ map[string]string) context.Context {
 	return ctx
 }
+
+type fakeBatches struct {
+	durations []time.Duration
+	pauses    []string
+}
+
+func (f *fakeBatches) ObserveBatchDuration(topic string, duration time.Duration) {
+	f.durations = append(f.durations, duration)
+}
+
+func (f *fakeBatches) CountPause(topic, reason string) { f.pauses = append(f.pauses, topic+"/"+reason) }
 
 type fakeLag struct{ recorded map[int32]int64 }
 
@@ -150,6 +167,7 @@ type readerRig struct {
 	clock   *fakeClock
 	skips   *fakeSkips
 	lag     *fakeLag
+	batches *fakeBatches
 	logs    *bytes.Buffer
 	handler *scriptedHandler
 	ctx     context.Context
@@ -159,10 +177,10 @@ func newReaderRig(handler *scriptedHandler, batches ...[]Record) *readerRig {
 	ctx, cancel := context.WithCancel(context.Background())
 	rig := &readerRig{
 		client: &fakeGroupClient{batches: batches, cancel: cancel}, clock: &fakeClock{ticks: make(chan time.Time, 1)},
-		skips: &fakeSkips{}, lag: &fakeLag{recorded: map[int32]int64{}}, logs: &bytes.Buffer{}, handler: handler, ctx: ctx,
+		skips: &fakeSkips{}, lag: &fakeLag{recorded: map[int32]int64{}}, batches: &fakeBatches{}, logs: &bytes.Buffer{}, handler: handler, ctx: ctx,
 	}
 	settings := GroupSettings{Topic: "signals.raw", Group: "radar-match", Backoff: func(failures int) time.Duration { return time.Duration(failures) * time.Second }}
-	observers := ReaderObservers{Tracer: passTracer{}, Lag: rig.lag, Skips: rig.skips, Logger: slog.New(slog.NewTextHandler(rig.logs, nil))}
+	observers := ReaderObservers{Tracer: passTracer{}, Lag: rig.lag, Skips: rig.skips, Batches: rig.batches, Logger: slog.New(slog.NewTextHandler(rig.logs, nil))}
 	rig.reader = NewGroupReader(settings, handler, observers, rig.clock)
 	return rig
 }
@@ -195,6 +213,18 @@ func TestGroupReader_Run_BackoffOnFakeClock(t *testing.T) {
 	}
 	if last := rig.client.commits[len(rig.client.commits)-1]; last[0] != 6 || rig.client.rebalance != 4 {
 		t.Fatalf("commits %v rebalance %d", rig.client.commits, rig.client.rebalance)
+	}
+	if want := []string{"signals.raw/" + unavailableReason, "signals.raw/" + unavailableReason}; !reflect.DeepEqual(rig.batches.pauses, want) {
+		t.Fatalf("pauses = %v, want %v", rig.batches.pauses, want)
+	}
+}
+
+func TestGroupReader_Run_ObservesDurationOfEveryNonEmptyBatch(t *testing.T) {
+	handler := &scriptedHandler{respond: func(_ int, records []Record) (BatchResult, error) { return commitEveryOffset(records), nil }}
+	rig := newReaderRig(handler, records(0, 0, 1), nil, records(0, 2))
+	_ = rig.reader.consumeFrom(rig.ctx, rig.client)
+	if want := []time.Duration{time.Second, time.Second}; !reflect.DeepEqual(rig.batches.durations, want) {
+		t.Fatalf("durations = %v, want %v", rig.batches.durations, want)
 	}
 }
 

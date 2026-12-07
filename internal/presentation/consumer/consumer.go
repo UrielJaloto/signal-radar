@@ -80,11 +80,17 @@ type SkipRecorder interface {
 	RecordSkipped(topic, reason string)
 }
 
+type BatchRecorder interface {
+	ObserveBatchDuration(topic string, duration time.Duration)
+	CountPause(topic, reason string)
+}
+
 type SecretDecrypter interface {
 	Decrypt(sealed []byte) ([]byte, error)
 }
 
 type readerClock interface {
+	Now() time.Time
 	After(duration time.Duration) <-chan time.Time
 	NewTicker(duration time.Duration) (<-chan time.Time, func())
 }

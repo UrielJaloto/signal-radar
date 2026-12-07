@@ -67,7 +67,7 @@ func main() {
 	exitOnError(err, exitFailure)
 	topics, producer, recorder := kafka.NewTopicNames(settings.Kafka.TopicPrefix), kafka.NewProducer(connection, tracing.NewPropagator()), metrics.NewConsumerRecorder(registry)
 	trends := redis.NewTrendStore(cache, systemClock)
-	matcher := matching.NewService(metrics.NewCountingMatchedPublisher(kafka.NewMatchedPublisher(producer, topics), recorder), trends, state.NewWatchStore(), systemClock)
+	matcher := matching.NewService(metrics.NewCountingMatchedPublisher(kafka.NewMatchedPublisher(producer, topics), recorder), trends, metrics.NewCountingWatchStore(state.NewWatchStore(), recorder), systemClock)
 	spikes := trending.NewService(trends, metrics.NewCountingSpikePublisher(kafka.NewSpikePublisher(producer, topics), recorder), systemClock)
 	resources := []lifecycle.Resource{connection, cache}
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
@@ -88,12 +88,12 @@ func buildConsumers(settings config.MatchSettings, clientTLS *tls.Config, produc
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
 	watches := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Watches}, consumer.FollowWatches(matcher, recorder))
 	reader := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: watches},
-		consumer.NewMatchHandler(matcher, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+		consumer.NewMatchHandler(matcher, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	catalog := discovery.NewTargetCatalog()
 	targets := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Targets}, consumer.FollowTargets(catalog, recorder))
 	candidates := discovery.NewService(discovery.Settings{}, discovery.Dependencies{Catalog: catalog, Publisher: kafka.NewTargetPublisher(producer, topics)})
 	discoverer := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(discoveryGroup), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: targets},
-		consumer.NewDiscoveryHandler(candidates, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+		consumer.NewDiscoveryHandler(candidates, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	return []lifecycle.Component{
 		schedule.NewTask("watches", watches.Run), schedule.NewTask("consumer", reader.Run),
 		schedule.NewTask("targets", targets.Run), schedule.NewTask("discovery", discoverer.Run),

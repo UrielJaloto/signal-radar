@@ -95,7 +95,7 @@ func main() {
 func buildConsumers(settings config.AlertSettings, clientTLS *tls.Config, service *alerting.Service, decoder consumer.RuleChangeDecoder, logger *slog.Logger, recorder metrics.ConsumerRecorder) []lifecycle.Component {
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
-	observers := consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}
+	observers := consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}
 	rules := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.AlertRules}, decoder.FollowRules(service, recorder))
 	signals := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.Enriched, Backoff: backoff.CalculateDelay, Gate: rules},
 		consumer.NewAlertHandler(service, recorder), observers, clock.NewClock())
