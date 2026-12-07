@@ -3,11 +3,13 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/services/live"
 )
 
@@ -79,6 +81,9 @@ func (r *TailReader) deliver(records []Record) {
 			continue
 		}
 		event, err := buildLiveEvent(record)
+		if errors.Is(err, errNotBroadcast) {
+			continue
+		}
 		if err != nil {
 			r.skips.RecordSkipped(record.Topic, undecodableReason)
 			continue
@@ -92,6 +97,9 @@ func buildLiveEvent(record Record) (live.Event, error) {
 	if err != nil {
 		return live.Event{}, err
 	}
+	if enriched.Signal.Kind == signal.KindWithdrawn {
+		return live.Event{}, errNotBroadcast
+	}
 	classification := enriched.Classification
 	payload, err := json.Marshal(publicSignal{
 		ID: enriched.Signal.Fingerprint, WatchIDs: enriched.WatchIDs, Source: enriched.Signal.Source, URL: enriched.Signal.URL,
@@ -100,6 +108,8 @@ func buildLiveEvent(record Record) (live.Event, error) {
 	})
 	return live.Event{TenantID: enriched.TenantID, WatchIDs: enriched.WatchIDs, Payload: payload}, err
 }
+
+var errNotBroadcast = errors.New("record is not broadcast")
 
 func newRecentKeys(capacity int) *recentKeys {
 	return &recentKeys{order: make([]string, 0, capacity), present: make(map[string]struct{}, capacity), capacity: capacity}

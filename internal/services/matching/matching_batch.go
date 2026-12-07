@@ -3,8 +3,10 @@ package matching
 import (
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/match"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 )
 
@@ -39,6 +41,10 @@ func splitIntoChunks(batch []RawSignal, workers int) [][]RawSignal {
 func (s *Service) matchChunk(matcher match.Matcher, chunk []RawSignal) batchOutcome {
 	var outcome batchOutcome
 	for _, raw := range chunk {
+		if raw.Kind == signal.KindWithdrawn {
+			outcome.appendWithdrawal(raw, s.clock.Now())
+			continue
+		}
 		decoded, err := toSignal(raw)
 		if err != nil {
 			outcome.invalid = append(outcome.invalid, raw)
@@ -52,6 +58,14 @@ func (s *Service) matchChunk(matcher match.Matcher, chunk []RawSignal) batchOutc
 		outcome.increments = append(outcome.increments, buildIncrements(decoded, matches)...)
 	}
 	return outcome
+}
+
+func (o *batchOutcome) appendWithdrawal(raw RawSignal, matchedAt time.Time) {
+	if raw.Fingerprint == "" {
+		o.invalid = append(o.invalid, raw)
+		return
+	}
+	o.matched = append(o.matched, MatchedSignal{Signal: raw, MatchedAt: matchedAt})
 }
 
 func mergeOutcomes(outcomes []batchOutcome) batchOutcome {

@@ -248,3 +248,19 @@ func TestService_MatchBatch_WithABatchSpreadOverManyChunks_KeepsTheBatchOrder(t 
 		t.Fatalf("published %d, increments %d", len(fakes.published), len(fakes.increments))
 	}
 }
+
+func TestService_MatchBatch_ForwardsWithdrawals(t *testing.T) {
+	fakes := newMatchingFakes()
+	service := newService(fakes)
+	service.ApplyWatchChanges([]WatchChange{goChange("t1", "w1")})
+	withdrawal := RawSignal{Source: signal.SourceDocument, Fingerprint: "fp-gone", Kind: signal.KindWithdrawn}
+	broken := RawSignal{Source: signal.SourceDocument, Kind: signal.KindWithdrawn}
+	report, err := service.MatchBatch(context.Background(), []RawSignal{withdrawal, broken})
+	if err != nil || report.MatchedCount != 1 || len(report.InvalidRecords) != 1 || len(fakes.increments) != 0 {
+		t.Fatalf("report = %+v, error = %v", report, err)
+	}
+	forwarded := fakes.published[0]
+	if forwarded.Signal.Fingerprint != "fp-gone" || len(forwarded.Matches) != 0 || !forwarded.MatchedAt.Equal(now) {
+		t.Fatalf("forwarded = %+v", forwarded)
+	}
+}

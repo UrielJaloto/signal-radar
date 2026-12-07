@@ -23,6 +23,7 @@ const (
 	OutcomeEnriched     Outcome = "enriched"
 	OutcomeCached       Outcome = "cached"
 	OutcomeDeadLettered Outcome = "dead_lettered"
+	OutcomeWithdrawn    Outcome = "withdrawn"
 )
 
 var (
@@ -99,6 +100,9 @@ func (s *Service) Enrich(ctx context.Context, record MatchedSignal) (Outcome, er
 	if record.Version != supportedVersion {
 		return s.publishDeadLetter(ctx, record, "unsupported version "+strconv.Itoa(record.Version), singleAttempt)
 	}
+	if record.Signal.Kind == signal.KindWithdrawn {
+		return OutcomeWithdrawn, s.publishWithdrawal(ctx, record)
+	}
 	key := buildContentKey(record.Signal.Language, record.Signal.Text)
 	claim, err := s.dependencies.Cache.ClaimClassification(ctx, key, s.settings.Lease)
 	if err != nil {
@@ -163,6 +167,14 @@ func (s *Service) publishDeadLetter(ctx context.Context, record MatchedSignal, r
 func (s *Service) publishEnriched(ctx context.Context, record MatchedSignal, result ClassificationResponse) error {
 	if err := s.dependencies.Publisher.PublishEnriched(ctx, toEnrichedSignals(record, result)); err != nil {
 		return fmt.Errorf("publishing enriched signals: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) publishWithdrawal(ctx context.Context, record MatchedSignal) error {
+	withdrawal := EnrichedSignal{Signal: record.Signal, MatchedAt: record.MatchedAt}
+	if err := s.dependencies.Publisher.PublishEnriched(ctx, []EnrichedSignal{withdrawal}); err != nil {
+		return fmt.Errorf("publishing withdrawal: %w", err)
 	}
 	return nil
 }

@@ -286,3 +286,19 @@ func TestService_Enrich_Canceled(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestService_Enrich_PassesWithdrawalsThrough(t *testing.T) {
+	fakes := newEnrichmentFakes()
+	record := MatchedSignal{Version: 1, Signal: RawSignal{Source: signal.SourceDocument, Fingerprint: "fp-gone", Kind: signal.KindWithdrawn}, MatchedAt: now}
+	outcome, err := newService(fakes).Enrich(context.Background(), record)
+	if err != nil || outcome != OutcomeWithdrawn || fakes.classifierCalls != 0 || len(fakes.published) != 1 {
+		t.Fatalf("outcome = %s, error = %v, published = %+v", outcome, err, fakes.published)
+	}
+	if forwarded := fakes.published[0]; forwarded.TenantID != "" || forwarded.Signal.Fingerprint != "fp-gone" || !forwarded.MatchedAt.Equal(now) {
+		t.Fatalf("forwarded = %+v", forwarded)
+	}
+	fakes.publishError = errors.New("broker down")
+	if _, err := newService(fakes).Enrich(context.Background(), record); !errors.Is(err, fakes.publishError) {
+		t.Fatalf("error = %v", err)
+	}
+}

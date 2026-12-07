@@ -728,6 +728,15 @@ func TestTailReader_RemovesTenantID(t *testing.T) {
 	}
 }
 
+func TestTailReader_SkipsWithdrawals(t *testing.T) {
+	broadcaster, skips := &fakeBroadcaster{}, &fakeSkips{}
+	withdrawal := Record{Topic: "signals.enriched", Key: []byte(":fp-gone"), Value: []byte(`{"version":1,"signal":{"source":"document","fingerprint":"fp-gone","kind":"withdrawn"}}`)}
+	NewTailReader(TailSettings{}, broadcaster, skips).deliver([]Record{withdrawal})
+	if len(broadcaster.events) != 0 || skips.count() != 0 {
+		t.Fatalf("events %d skips %d", len(broadcaster.events), skips.count())
+	}
+}
+
 func TestRecentKeys_EvictsOldest(t *testing.T) {
 	recent := newRecentKeys(2)
 	for _, key := range []string{"a", "b", "c"} {
