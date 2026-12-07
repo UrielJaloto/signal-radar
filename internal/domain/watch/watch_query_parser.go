@@ -3,6 +3,8 @@ package watch
 import (
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 )
 
 const (
@@ -238,7 +240,7 @@ func (p *queryParser) validateGroupStart(open token) error {
 
 func (p *queryParser) parseTerm() (parsedNode, error) {
 	current := p.readNextToken()
-	words := ExtractWords(current.text)
+	words := signal.ExtractWords(current.text)
 	if reason, isInvalid := validateTermWords(words); isInvalid {
 		return parsedNode{}, &QueryError{Position: current.position, Reason: reason}
 	}

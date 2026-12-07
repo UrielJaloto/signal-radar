@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
 	"github.com/UrielJaloto/signal-radar/internal/services/indexing"
 )
@@ -90,7 +91,7 @@ func buildTermQuery(term watch.Term) string {
 	words := term.Words()
 	quoted := make([]string, 0, len(words))
 	for _, word := range words {
-		spelled := watch.ReplaceSymbols(watch.FoldText(word))
+		spelled := signal.ReplaceSymbols(signal.FoldText(word))
 		quoted = append(quoted, "'"+strings.ReplaceAll(spelled, "'", "''")+"'")
 	}
 	return strings.Join(quoted, " <-> ")

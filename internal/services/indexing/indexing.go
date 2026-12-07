@@ -81,9 +81,9 @@ func toStoredSignal(record EnrichedSignal) (StoredSignal, error) {
 }
 
 func foldText(text string) string {
-	words := watch.ExtractWords(text)
+	words := signal.ExtractWords(text)
 	for index, word := range words {
-		words[index] = watch.ReplaceSymbols(word)
+		words[index] = signal.ReplaceSymbols(word)
 	}
 	return strings.Join(words, " ")
 }

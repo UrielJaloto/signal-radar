@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
 	"github.com/UrielJaloto/signal-radar/internal/services/indexing"
 )
@@ -27,7 +28,7 @@ func buildFixtureSignal(tenantID string, number int) indexing.StoredSignal {
 	return indexing.StoredSignal{
 		TenantID: tenantID, WatchIDs: []string{buildFixtureID(number % 2)}, Fingerprint: fmt.Sprintf("f%03d", number),
 		Source: fixtureSources[number%3], ExternalID: fmt.Sprint(number), URL: "https://example.com/" + fmt.Sprint(number),
-		AuthorHandle: "author", Language: "en", Text: text, FoldedText: watch.FoldText(text),
+		AuthorHandle: "author", Language: "en", Text: text, FoldedText: signal.FoldText(text),
 		Topics: []string{"topic-" + fmt.Sprint(number%4), "all"}, Sentiment: fixtureSentiments[number%3],
 		IsJobPosting: number%5 == 0, Summary: "summary", PublishedAt: fixtureTime.Add(time.Duration(number) * time.Minute),
 		ReceivedAt: fixtureTime, ClassifiedAt: fixtureTime,

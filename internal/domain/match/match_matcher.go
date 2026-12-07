@@ -60,7 +60,7 @@ func (m Matcher) WatchCount() int {
 }
 
 func (m Matcher) Match(item signal.Signal) []Match {
-	sequence := wordSequence{words: watch.ExtractWords(item.Text())}
+	sequence := wordSequence{words: signal.ExtractWords(item.Text())}
 	candidates := m.findCandidates(sequence)
 	if len(candidates) == 0 {
 		return nil
