@@ -5,7 +5,10 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -75,6 +78,15 @@ type Target struct {
 	state     string
 	changedAt time.Time
 	health    Health
+}
+
+type Snapshot struct {
+	Format    string
+	Reference string
+	Origin    string
+	State     string
+	ChangedAt time.Time
+	Health    Health
 }
 
 type Health struct {
@@ -217,4 +229,42 @@ func (t Target) ChangedAt() time.Time {
 
 func (t Target) Health() Health {
 	return t.health
+}
+
+func DeriveSlug(organization string) string {
+	var builder strings.Builder
+	isSeparatorPending := false
+	for _, character := range strings.ToLower(organization) {
+		isWordCharacter := character < utf8.RuneSelf && (unicode.IsLetter(character) || unicode.IsDigit(character))
+		if !isWordCharacter {
+			isSeparatorPending = builder.Len() > 0
+			continue
+		}
+		if isSeparatorPending {
+			builder.WriteByte('-')
+			isSeparatorPending = false
+		}
+		builder.WriteRune(character)
+	}
+	slug := builder.String()
+	if validateSlug(slug) != nil {
+		return ""
+	}
+	return slug
+}
+
+func RestoreTarget(snapshot Snapshot) (Target, error) {
+	restored, err := NewTarget(snapshot.Format, snapshot.Reference, snapshot.Origin)
+	if err != nil {
+		return Target{}, err
+	}
+	if _, isKnown := probeDelays[snapshot.State]; !isKnown && snapshot.State != StateActive {
+		return Target{}, ErrInvalidTargetTransition
+	}
+	restored.state, restored.changedAt, restored.health = snapshot.State, snapshot.ChangedAt, snapshot.Health
+	return restored, nil
+}
+
+func (t Target) Snapshot() Snapshot {
+	return Snapshot{Format: t.format, Reference: t.reference, Origin: t.origin, State: t.state, ChangedAt: t.changedAt, Health: t.health}
 }

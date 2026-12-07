@@ -203,3 +203,33 @@ func TestFormats_Lists(t *testing.T) {
 		t.Fatal("slug format membership is wrong")
 	}
 }
+
+func TestDeriveSlug_Cases(t *testing.T) {
+	cases := map[string]string{
+		"Acme Labs":                   "acme-labs",
+		"  ACME, Inc. ":               "acme-inc",
+		"Café Tech":                   "caf-tech",
+		"!!!":                         "",
+		"":                            "",
+		"x" + strings.Repeat("y", 70): "",
+	}
+	for organization, want := range cases {
+		if got := DeriveSlug(organization); got != want {
+			t.Fatalf("DeriveSlug(%q) = %q, want %q", organization, got, want)
+		}
+	}
+}
+
+func TestRestoreTarget_Cases(t *testing.T) {
+	snapshot := Snapshot{Format: FormatLever, Reference: "acme", Origin: OriginDiscovered, State: StateActive, ChangedAt: changedAt, Health: Health{Items: 3}}
+	restored, err := RestoreTarget(snapshot)
+	if err != nil || restored.Snapshot() != snapshot {
+		t.Fatalf("restored = %+v, error = %v", restored.Snapshot(), err)
+	}
+	if _, err := RestoreTarget(Snapshot{Format: FormatLever, Reference: "acme", Origin: OriginDiscovered, State: "archived"}); !errors.Is(err, ErrInvalidTargetTransition) {
+		t.Fatalf("state error = %v", err)
+	}
+	if _, err := RestoreTarget(Snapshot{Format: "unknown", Reference: "acme", Origin: OriginDiscovered, State: StateActive}); !errors.Is(err, ErrUnknownFormat) {
+		t.Fatalf("format error = %v", err)
+	}
+}

@@ -70,8 +70,8 @@ var infrastructureRows = map[string]int{
 
 var executableServices = map[string][]string{
 	"radar-api":       {"membership", "access", "catalog", "rulebook", "insight", "idempotency", "live", "signin", "outbox", "authentication"},
-	"radar-ingest":    {"ingestion"},
-	"radar-match":     {"matching", "trending"},
+	"radar-ingest":    {"ingestion", "discovery"},
+	"radar-match":     {"matching", "trending", "discovery"},
 	"radar-enrich":    {"enrichment", "deadletter"},
 	"radar-index":     {"indexing"},
 	"radar-alert":     {"alerting", "deliverylog"},
