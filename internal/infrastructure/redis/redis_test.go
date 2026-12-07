@@ -125,6 +125,7 @@ func TestStores_Unavailable(t *testing.T) {
 		"read buckets":   func() error { _, err := trends.ReadBuckets(ctx, bucketQueryOf(time.Minute)); return err },
 		"active watches": func() error { _, err := trends.ListActiveWatches(ctx, time.Time{}); return err },
 		"seen":           func() error { _, err := NewFeedItemStore(connection).ListSeen(ctx, []string{"f"}); return err },
+		"lease":          func() error { _, err := NewLease(connection, "probe", time.Second).TryAcquire(ctx); return err },
 	}
 	for name, call := range calls {
 		if err := call(); err == nil {

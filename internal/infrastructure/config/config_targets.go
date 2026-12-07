@@ -34,6 +34,9 @@ type TargetSettings struct {
 	ThreadSelectors      []ThreadSelectorSetting
 	MastodonTags         []MastodonTagSetting
 	MastodonPollInterval time.Duration
+	ProbeInterval        time.Duration
+	ProbeRate            int
+	MaximumActiveTargets int
 }
 
 type IssueRepositorySetting struct {
@@ -61,6 +64,9 @@ func readTargetSettings(reader *Reader, legacyFeedURLs []string) TargetSettings 
 		ThreadSelectors:      readThreadSelectors(reader),
 		MastodonTags:         readMastodonTags(reader),
 		MastodonPollInterval: reader.ReadDuration("RADAR_MASTODON_POLL_INTERVAL", DurationRule{Fallback: 2 * time.Minute, Minimum: 30 * time.Second, Maximum: time.Hour}),
+		ProbeInterval:        reader.ReadDuration("RADAR_TARGET_PROBE_INTERVAL", DurationRule{Fallback: 10 * time.Minute, Minimum: time.Minute, Maximum: 24 * time.Hour}),
+		ProbeRate:            reader.ReadInteger("RADAR_TARGET_PROBE_RATE", IntegerRule{Fallback: 20, Minimum: 1, Maximum: 500}),
+		MaximumActiveTargets: reader.ReadInteger("RADAR_MAXIMUM_ACTIVE_TARGETS", IntegerRule{Fallback: 500, Minimum: 1, Maximum: maximumDocumentTargets}),
 	}
 }
 

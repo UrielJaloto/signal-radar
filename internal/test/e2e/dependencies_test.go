@@ -25,7 +25,7 @@ import (
 )
 
 var (
-	runKeyPatterns = []string{"radar:cursor:*", "radar:feed-seen:*", "radar:document-history:*", "radar:trend*"}
+	runKeyPatterns = []string{"radar:cursor:*", "radar:feed-seen:*", "radar:document-history:*", "radar:lease:*", "radar:trend*"}
 	loginForm      = regexp.MustCompile(`id="kc-form-login"[^>]*action="([^"]+)"`)
 )
 

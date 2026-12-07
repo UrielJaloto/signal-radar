@@ -10,13 +10,13 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 )
 
-func (s *Service) ProbeCandidates(ctx context.Context) error {
+func (s *Service) ProbeCandidates(ctx context.Context) (int, error) {
 	isLeader, err := s.dependencies.Lease.TryAcquire(ctx)
 	if err != nil {
-		return fmt.Errorf("acquiring the probe lease: %w", err)
+		return 0, fmt.Errorf("acquiring the probe lease: %w", err)
 	}
 	if !isLeader {
-		return nil
+		return 0, nil
 	}
 	now := s.dependencies.Clock.Now()
 	known := s.dependencies.Catalog.ListTargets()
@@ -36,12 +36,12 @@ func (s *Service) ProbeCandidates(ctx context.Context) error {
 		}
 	}
 	if len(probed) == 0 {
-		return nil
+		return 0, nil
 	}
 	if err := s.dependencies.Publisher.PublishTargets(ctx, probed); err != nil {
-		return fmt.Errorf("publishing probe results: %w", err)
+		return 0, fmt.Errorf("publishing probe results: %w", err)
 	}
-	return nil
+	return len(probed), nil
 }
 
 func listProbeable(known []target.Target, now time.Time, limit int) []target.Target {

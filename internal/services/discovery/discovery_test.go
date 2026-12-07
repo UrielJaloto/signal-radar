@@ -164,7 +164,7 @@ func TestDiscoveryService_ProbeCandidates_Cases(t *testing.T) {
 	}
 	publisher := &recordingPublisher{}
 	service := newTestService(catalog, publisher, prober, fixedLease{isHeld: true}, Settings{ProbeRate: 10, MaximumActive: 2})
-	if err := service.ProbeCandidates(context.Background()); err != nil {
+	if _, err := service.ProbeCandidates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(prober.probed, []string{"lever:stale", "greenhouse:valid", "greenhouse:missing", "greenhouse:wrong-shape", "greenhouse:over-cap", "greenhouse:unreachable"}) {
@@ -196,11 +196,11 @@ func TestDiscoveryService_ProbeCandidates_RateLimit(t *testing.T) {
 	prober := &scriptedProber{outcomes: map[string]ProbeOutcome{"ashby:first": ProbeInvalid}}
 	publisher := &recordingPublisher{}
 	service := newTestService(catalog, publisher, prober, fixedLease{isHeld: true}, Settings{ProbeRate: 1, MaximumActive: 10})
-	if err := service.ProbeCandidates(context.Background()); err != nil || !slices.Equal(prober.probed, []string{"ashby:first"}) {
+	if probed, err := service.ProbeCandidates(context.Background()); err != nil || probed != 1 || !slices.Equal(prober.probed, []string{"ashby:first"}) {
 		t.Fatalf("probed = %v, error = %v", prober.probed, err)
 	}
 	publisher.err = errPublish
-	if err := service.ProbeCandidates(context.Background()); !errors.Is(err, errPublish) {
+	if _, err := service.ProbeCandidates(context.Background()); !errors.Is(err, errPublish) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -210,12 +210,12 @@ func TestDiscoveryService_ProbeCandidates_LeaseHeld(t *testing.T) {
 	prober := &scriptedProber{}
 	publisher := &recordingPublisher{}
 	service := newTestService(catalog, publisher, prober, fixedLease{isHeld: false}, Settings{ProbeRate: 5, MaximumActive: 5})
-	if err := service.ProbeCandidates(context.Background()); err != nil || len(prober.probed) != 0 || len(publisher.published) != 0 {
+	if _, err := service.ProbeCandidates(context.Background()); err != nil || len(prober.probed) != 0 || len(publisher.published) != 0 {
 		t.Fatalf("probed = %v, error = %v", prober.probed, err)
 	}
 	errLease := errors.New("lease store down")
 	service = newTestService(catalog, publisher, prober, fixedLease{err: errLease}, Settings{ProbeRate: 5, MaximumActive: 5})
-	if err := service.ProbeCandidates(context.Background()); !errors.Is(err, errLease) || len(prober.probed) != 0 {
+	if _, err := service.ProbeCandidates(context.Background()); !errors.Is(err, errLease) || len(prober.probed) != 0 {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -224,7 +224,7 @@ func TestDiscoveryService_ProbeCandidates_NothingProbeable(t *testing.T) {
 	catalog := &memoryCatalog{targets: []target.Target{newTestTarget(t, target.FormatAshby, "acme", target.StateActive, probeNow)}}
 	publisher := &recordingPublisher{err: errPublish}
 	service := newTestService(catalog, publisher, &scriptedProber{}, fixedLease{isHeld: true}, Settings{ProbeRate: 5, MaximumActive: 5})
-	if err := service.ProbeCandidates(context.Background()); err != nil {
+	if _, err := service.ProbeCandidates(context.Background()); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 }

@@ -632,7 +632,8 @@ func TestLoadIngestSettings_NewSources(t *testing.T) {
 	if targets.ThreadSelectors[0].Author != "whoishiring" || !targets.ThreadSelectors[0].TitlePattern.MatchString("Ask HN: Who is hiring? (May 2026)") {
 		t.Fatalf("selectors = %+v", targets.ThreadSelectors)
 	}
-	if targets.MastodonTags[1] != (MastodonTagSetting{Instance: "fosstodon.org", Tag: "golang"}) || targets.DocumentPollInterval != 15*time.Minute || targets.MastodonPollInterval != 2*time.Minute {
+	if targets.MastodonTags[1] != (MastodonTagSetting{Instance: "fosstodon.org", Tag: "golang"}) || targets.DocumentPollInterval != 15*time.Minute || targets.MastodonPollInterval != 2*time.Minute ||
+		targets.ProbeInterval != 10*time.Minute || targets.ProbeRate != 20 || targets.MaximumActiveTargets != 500 {
 		t.Fatalf("tags = %+v", targets)
 	}
 	cases := map[string]string{

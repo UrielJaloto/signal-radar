@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
@@ -27,7 +28,9 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/state"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/tracing"
 	"github.com/UrielJaloto/signal-radar/internal/presentation/cli"
+	"github.com/UrielJaloto/signal-radar/internal/presentation/consumer"
 	"github.com/UrielJaloto/signal-radar/internal/presentation/probe"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
 	"github.com/UrielJaloto/signal-radar/internal/services/lifecycle"
 )
@@ -38,7 +41,18 @@ const (
 	exitInvalidUsage = 2
 	readinessTimeout = 2 * time.Second
 	sourceTimeout    = 30 * time.Second
+	routeInterval    = time.Minute
+	probeLease       = "target-probe"
 )
+
+type discoveryWiring struct {
+	documents []*source.DocumentConnector
+	producer  *kafka.Producer
+	topics    kafka.TopicNames
+	cache     *redis.Connection
+	clientTLS *tls.Config
+	skips     metrics.ConsumerRecorder
+}
 
 var backoff = resilience.BackoffSettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
 
@@ -64,9 +78,10 @@ func main() {
 	exitOnError(err, exitFailure)
 	recorder := metrics.NewIngestRecorder(registry)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
-	publisher := kafka.NewRawPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics, systemClock, recorder)
-	connectors := buildConnectors(settings, cache, recorder, logger)
+	producer := kafka.NewProducer(connection, tracing.NewPropagator())
+	connectors, documents := buildConnectors(settings, cache, recorder, logger)
 	resources := []lifecycle.Resource{connection, cache}
+	publisher := kafka.NewRawPublisher(producer, topics, systemClock, recorder)
 	services := ingestion.NewServices(connectors, settings.Sources.Sources, ingestion.ServiceDependencies{
 		Publisher: publisher, Cursors: redis.NewCursorStore(cache), Clock: systemClock, CursorInterval: settings.CursorInterval,
 	})
@@ -74,6 +89,9 @@ func main() {
 		schedule.NewRestartingJobs(services, schedule.RestartGroupSettings{Prefix: "source:", Backoff: backoff, Clock: systemClock, Logger: logger}),
 		buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
 	)
+	components = append(components, buildDiscovery(settings, discoveryWiring{
+		documents: documents, producer: producer, topics: topics, cache: cache, clientTLS: clientTLS, skips: metrics.NewConsumerRecorder(registry),
+	}, logger)...)
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
 		Resources:  append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
 		Components: components, ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
@@ -82,7 +100,7 @@ func main() {
 	os.Exit(cli.NewController(os.Stderr, cli.NewRunCommand(runner)).Run(ctx, os.Args[1:]))
 }
 
-func buildConnectors(settings config.IngestSettings, cache *redis.Connection, recorder metrics.IngestRecorder, logger *slog.Logger) []ingestion.Connector {
+func buildConnectors(settings config.IngestSettings, cache *redis.Connection, recorder metrics.IngestRecorder, logger *slog.Logger) ([]ingestion.Connector, []*source.DocumentConnector) {
 	systemClock := clock.NewClock()
 	sources, targets := settings.Sources, settings.Targets
 	polling := source.PollingDependencies{
@@ -105,16 +123,20 @@ func buildConnectors(settings config.IngestSettings, cache *redis.Connection, re
 		}, polling, seen),
 		source.NewMastodonConnector(source.MastodonSettings{PollInterval: targets.MastodonPollInterval, Tags: toMastodonTags(targets.MastodonTags)}, guarded),
 	}
-	return append(connectors, buildDocumentConnectors(settings, polling, cache)...)
+	documents := buildDocumentConnectors(settings, polling, cache)
+	for _, connector := range documents {
+		connectors = append(connectors, connector)
+	}
+	return connectors, documents
 }
 
-func buildDocumentConnectors(settings config.IngestSettings, polling source.PollingDependencies, cache *redis.Connection) []ingestion.Connector {
+func buildDocumentConnectors(settings config.IngestSettings, polling source.PollingDependencies, cache *redis.Connection) []*source.DocumentConnector {
 	targets := settings.Targets
 	documentSettings := source.DocumentSettings{PollInterval: targets.DocumentPollInterval, Concurrency: targets.DocumentConcurrency, Seeds: targets.Documents}
 	feedSettings := documentSettings
 	feedSettings.PollInterval = settings.Sources.FeedPollInterval
 	seen, history := redis.NewFeedItemStore(cache), redis.NewDocumentHistoryStore(cache)
-	connectors := []ingestion.Connector{}
+	connectors := []*source.DocumentConnector{}
 	for _, connector := range source.NewDocumentConnectors(documentSettings, polling, seen, history) {
 		if connector.Source() == domainsignal.SourceDocument {
 			connectors = append(connectors, connector)
@@ -126,6 +148,23 @@ func buildDocumentConnectors(settings config.IngestSettings, polling source.Poll
 		}
 	}
 	return connectors
+}
+
+func buildDiscovery(settings config.IngestSettings, wiring discoveryWiring, logger *slog.Logger) []lifecycle.Component {
+	targets, systemClock := settings.Targets, clock.NewClock()
+	catalog := discovery.NewTargetCatalog()
+	router := source.NewDocumentRouter(wiring.documents, targets.Documents, catalog)
+	prober := discovery.NewService(discovery.Settings{ProbeRate: targets.ProbeRate, MaximumActive: targets.MaximumActiveTargets}, discovery.Dependencies{
+		Catalog: catalog, Publisher: kafka.NewTargetPublisher(wiring.producer, wiring.topics), Lease: redis.NewLease(wiring.cache, probeLease, targets.ProbeInterval),
+		Prober: router, Clock: systemClock,
+	})
+	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: wiring.clientTLS}
+	reader := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: wiring.topics.Targets}, consumer.FollowTargets(catalog, wiring.skips))
+	return []lifecycle.Component{
+		schedule.NewTask("targets", reader.Run),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "route-targets", Interval: routeInterval, Work: router.RouteTargets, Clock: systemClock, Logger: logger}),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "probe-targets", Interval: targets.ProbeInterval, Work: prober.ProbeCandidates, Clock: systemClock, Logger: logger}),
+	}
 }
 
 func toIssueRepositories(settings []config.IssueRepositorySetting) []source.IssueRepository {

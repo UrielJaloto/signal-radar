@@ -385,3 +385,20 @@ func TestDocumentHistoryStore_RoundTrip(t *testing.T) {
 		t.Fatal("corrupt history was accepted")
 	}
 }
+
+func TestLease_TryAcquire_OneHolderUntilExpiry(t *testing.T) {
+	connection, name := connectAdmin(t), buildTestKey(t)
+	first, second := NewLease(connection, name, 300*time.Millisecond), NewLease(connection, name, 300*time.Millisecond)
+	for _, step := range []struct {
+		lease    Lease
+		isLeader bool
+	}{{first, true}, {second, false}, {first, true}} {
+		if isLeader, err := step.lease.TryAcquire(context.Background()); err != nil || isLeader != step.isLeader {
+			t.Fatalf("holder %s: leader = %v, error = %v", step.lease.holder, isLeader, err)
+		}
+	}
+	time.Sleep(400 * time.Millisecond)
+	if isLeader, err := second.TryAcquire(context.Background()); err != nil || !isLeader {
+		t.Fatalf("after expiry: leader = %v, error = %v", isLeader, err)
+	}
+}
