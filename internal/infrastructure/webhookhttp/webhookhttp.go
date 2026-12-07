@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -27,7 +26,6 @@ const (
 	hostConcurrency      = 5
 	hostSendsPerWindow   = 60
 	hostWindow           = time.Minute
-	dialTimeout          = 5 * time.Second
 )
 
 var ErrInvalidCertificateAuthority = errors.New("no certificate found in the webhook ca file")
@@ -41,6 +39,7 @@ type SenderSettings struct {
 	Timeout         time.Duration
 	AllowedPrefixes []netip.Prefix
 	CAFile          string
+	Resolver        httpclient.HostResolver
 }
 
 type DeliveryError struct {
@@ -53,7 +52,6 @@ func (e *DeliveryError) Error() string {
 
 type Sender struct {
 	client  *http.Client
-	dialer  *guardedDialer
 	limiter *hostLimiter
 	clock   senderClock
 }
@@ -63,9 +61,9 @@ func NewSender(settings SenderSettings, clock senderClock) (*Sender, error) {
 	if err != nil {
 		return nil, err
 	}
-	dialer := &guardedDialer{guard: NewGuard(settings.AllowedPrefixes), lookupHost: net.DefaultResolver.LookupNetIP, dialer: &net.Dialer{Timeout: dialTimeout}}
+	dialer := httpclient.NewGuardedDialer(httpclient.NewGuard(settings.AllowedPrefixes), settings.Resolver)
 	client := httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: settings.Timeout, TLS: &tls.Config{RootCAs: roots}, DialContext: dialer.DialContext})
-	return &Sender{client: client, dialer: dialer, limiter: newHostLimiter(clock), clock: clock}, nil
+	return &Sender{client: client, limiter: newHostLimiter(clock), clock: clock}, nil
 }
 
 func loadRoots(caFile string) (*x509.CertPool, error) {

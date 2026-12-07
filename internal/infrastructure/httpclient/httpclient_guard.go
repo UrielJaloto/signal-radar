@@ -1,4 +1,4 @@
-package webhookhttp
+package httpclient
 
 import (
 	"context"
@@ -13,8 +13,18 @@ import (
 
 var ErrBlockedDestination = alert.ErrBlockedDestination
 
+type HostResolver interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
 type Guard struct {
 	allowedPrefixes []netip.Prefix
+}
+
+type GuardedDialer struct {
+	guard    Guard
+	resolver HostResolver
+	dialer   *net.Dialer
 }
 
 func NewGuard(allowedPrefixes []netip.Prefix) Guard {
@@ -32,20 +42,18 @@ func (g Guard) CheckAddress(address netip.Addr) error {
 	return nil
 }
 
-type guardedDialer struct {
-	guard      Guard
-	lookupHost func(ctx context.Context, network, host string) ([]netip.Addr, error)
-	dialer     *net.Dialer
+func NewGuardedDialer(guard Guard, resolver HostResolver) *GuardedDialer {
+	return &GuardedDialer{guard: guard, resolver: resolver, dialer: &net.Dialer{Timeout: dialTimeout}}
 }
 
-func (d *guardedDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+func (d *GuardedDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
-		return nil, fmt.Errorf("splitting webhook address: %w", err)
+		return nil, fmt.Errorf("splitting destination address: %w", err)
 	}
-	candidates, err := d.lookupHost(ctx, "ip", host)
+	candidates, err := d.resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
-		return nil, fmt.Errorf("resolving webhook host: %w", err)
+		return nil, fmt.Errorf("resolving destination host: %w", err)
 	}
 	var failures []error
 	for _, candidate := range candidates {

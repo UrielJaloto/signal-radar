@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -66,7 +67,7 @@ func main() {
 		StatementTimeout: settings.Database.StatementTimeout, ConnectionLifetime: settings.Database.ConnectionLifetime,
 	})
 	exitOnError(err, exitFailure)
-	sender, err := webhookhttp.NewSender(webhookhttp.SenderSettings{Timeout: settings.Webhook.Timeout, AllowedPrefixes: settings.Webhook.AllowedCIDRs, CAFile: settings.Webhook.CAFile}, systemClock)
+	sender, err := webhookhttp.NewSender(webhookhttp.SenderSettings{Timeout: settings.Webhook.Timeout, AllowedPrefixes: settings.Webhook.AllowedCIDRs, CAFile: settings.Webhook.CAFile, Resolver: net.DefaultResolver}, systemClock)
 	exitOnError(err, exitFailure)
 	transport, err := secret.NewCipher(settings.SecretTransportKey, secret.PurposeRuleSecretTransport, crand.Reader)
 	exitOnError(err, exitFailure)

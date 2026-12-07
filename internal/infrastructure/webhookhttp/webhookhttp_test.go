@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/UrielJaloto/signal-radar/internal/infrastructure/httpclient"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
 )
 
@@ -99,25 +100,27 @@ func writeAuthority(t *testing.T, server *httptest.Server) string {
 	return path
 }
 
-func resolveTo(addresses ...string) func(context.Context, string, string) ([]netip.Addr, error) {
-	return func(context.Context, string, string) ([]netip.Addr, error) {
-		parsed := make([]netip.Addr, 0, len(addresses))
-		for _, address := range addresses {
-			parsed = append(parsed, netip.MustParseAddr(address))
-		}
-		return parsed, nil
+type fixedResolver []string
+
+func (r fixedResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	parsed := make([]netip.Addr, 0, len(r))
+	for _, address := range r {
+		parsed = append(parsed, netip.MustParseAddr(address))
 	}
+	return parsed, nil
 }
 
 func newSenderForTest(t *testing.T, server *httptest.Server, timeout time.Duration) (*Sender, *fakeClock) {
 	t.Helper()
 	clock := newFakeClock()
-	settings := SenderSettings{Timeout: timeout, AllowedPrefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, CAFile: writeAuthority(t, server)}
+	settings := SenderSettings{
+		Timeout: timeout, AllowedPrefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, CAFile: writeAuthority(t, server),
+		Resolver: fixedResolver{"127.0.0.1"},
+	}
 	sender, err := NewSender(settings, clock)
 	if err != nil {
 		t.Fatalf("NewSender error = %v", err)
 	}
-	sender.dialer.lookupHost = resolveTo("127.0.0.1")
 	return sender, clock
 }
 
@@ -138,69 +141,6 @@ func startTLS(t *testing.T, handler http.HandlerFunc) (*httptest.Server, *atomic
 	}))
 	t.Cleanup(server.Close)
 	return server, &calls
-}
-
-func TestGuard_CheckAddress_AllowedPrefix(t *testing.T) {
-	guard := NewGuard([]netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")})
-	if err := guard.CheckAddress(netip.MustParseAddr("10.1.2.3")); err != nil {
-		t.Fatalf("allowed error = %v", err)
-	}
-	if err := guard.CheckAddress(netip.MustParseAddr("10.2.0.1")); !errors.Is(err, ErrBlockedDestination) {
-		t.Fatalf("blocked error = %v", err)
-	}
-}
-
-func TestGuard_CheckAddress_UsesDomainTable(t *testing.T) {
-	guard := NewGuard(nil)
-	for _, address := range []string{"::ffff:127.0.0.1", "64:ff9b::a9fe:a9fe", "10.0.0.1", "169.254.169.254", "::1"} {
-		if err := guard.CheckAddress(netip.MustParseAddr(address)); !errors.Is(err, ErrBlockedDestination) {
-			t.Fatalf("%s error = %v", address, err)
-		}
-	}
-	if err := guard.CheckAddress(netip.MustParseAddr("8.8.8.8")); err != nil {
-		t.Fatalf("public error = %v", err)
-	}
-}
-
-func TestGuardedDialer_Errors(t *testing.T) {
-	failure := errors.New("no such host")
-	dialer := &guardedDialer{guard: NewGuard(nil), lookupHost: func(context.Context, string, string) ([]netip.Addr, error) { return nil, failure }, dialer: &net.Dialer{}}
-	if _, err := dialer.DialContext(t.Context(), "tcp", "no-port"); err == nil {
-		t.Fatal("address without port dialed")
-	}
-	if _, err := dialer.DialContext(t.Context(), "tcp", "hooks.example.com:443"); !errors.Is(err, failure) {
-		t.Fatalf("lookup error = %v", err)
-	}
-	dialer.lookupHost = resolveTo()
-	if _, err := dialer.DialContext(t.Context(), "tcp", "hooks.example.com:443"); !errors.Is(err, ErrBlockedDestination) {
-		t.Fatalf("empty lookup error = %v", err)
-	}
-}
-
-func TestGuardedDialer_TriesTheNextAddressWhenOneRefuses(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer listener.Close()
-	refusing, err := net.Listen("tcp", "127.0.0.2:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	_ = refusing.Close()
-	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	allowed := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	dialer := &guardedDialer{guard: NewGuard(allowed), lookupHost: resolveTo("10.0.0.1", "127.0.0.2", "127.0.0.1"), dialer: &net.Dialer{}}
-	connection, err := dialer.DialContext(t.Context(), "tcp", "hooks.example.com:"+port)
-	if err != nil {
-		t.Fatalf("dial = %v, want the third address", err)
-	}
-	_ = connection.Close()
-	dialer.lookupHost = resolveTo("10.0.0.1", "127.0.0.2")
-	_, err = dialer.DialContext(t.Context(), "tcp", "hooks.example.com:"+port)
-	if !errors.Is(err, ErrBlockedDestination) || !strings.Contains(err.Error(), "127.0.0.2") {
-		t.Fatalf("all failing error = %v, want the refusal and the dial failure", err)
-	}
 }
 
 func TestNewSender_AuthorityErrors(t *testing.T) {
@@ -242,14 +182,14 @@ func TestSender_IgnoresProxyEnvironment(t *testing.T) {
 
 func TestSender_SendWebhook_RebindingBlocked(t *testing.T) {
 	server, calls := startTLS(t, func(http.ResponseWriter, *http.Request) {})
-	sender, err := NewSender(SenderSettings{Timeout: time.Second, CAFile: writeAuthority(t, server)}, newFakeClock())
+	settings := SenderSettings{Timeout: time.Second, CAFile: writeAuthority(t, server), Resolver: fixedResolver{"127.0.0.1"}}
+	sender, err := NewSender(settings, newFakeClock())
 	if err != nil {
 		t.Fatalf("NewSender error = %v", err)
 	}
-	sender.dialer.lookupHost = resolveTo("127.0.0.1")
 	request := webhookRequest(server)
 	request.Destination = strings.Replace(request.Destination, "example.com", "hooks.example.com", 1)
-	if err := sender.SendWebhook(t.Context(), request); !errors.Is(err, ErrBlockedDestination) || calls.Load() != 0 {
+	if err := sender.SendWebhook(t.Context(), request); !errors.Is(err, httpclient.ErrBlockedDestination) || calls.Load() != 0 {
 		t.Fatalf("error = %v, calls = %d", err, calls.Load())
 	}
 }
