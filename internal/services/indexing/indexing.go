@@ -138,6 +138,7 @@ func buildSearchQuery(ctx context.Context, input SearchInput) (SearchQuery, erro
 	}
 	return SearchQuery{
 		TenantID: input.TenantID, Query: expression, Filters: input.Filters, From: input.From, To: input.To, Cursor: cursor, Limit: limit,
+		IsAscending: input.IsAscending,
 	}, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 
@@ -38,6 +39,8 @@ type insightReaders struct {
 	lastSearch   SearchRequest
 	lastDelivery DeliveryRequest
 	lastStatus   StatusRequest
+	pages        [][]SignalView
+	searches     []SearchRequest
 }
 
 func (r *insightReaders) ChangeSignalStatus(_ context.Context, request StatusRequest) error {
@@ -52,6 +55,12 @@ func newInsightReaders() *insightReaders {
 func (i *insightReaders) SearchSignals(_ context.Context, request SearchRequest) (SearchResult, error) {
 	i.tenantIDs = append(i.tenantIDs, request.TenantID)
 	i.lastSearch = request
+	i.searches = append(i.searches, request)
+	if len(i.pages) > 0 {
+		next := i.pages[0]
+		i.pages = i.pages[1:]
+		return SearchResult{Signals: next}, i.readerError
+	}
 	return SearchResult{Signals: []SignalView{{ID: "s1"}}}, i.readerError
 }
 
@@ -321,5 +330,90 @@ func TestService_ChangeStatus_Cases(t *testing.T) {
 				t.Fatalf("request = %+v", readers.lastStatus)
 			}
 		})
+	}
+}
+
+var errReader = errors.New("query service failed")
+
+func buildExportPage(count int, start time.Time) []SignalView {
+	views := make([]SignalView, count)
+	for index := range views {
+		views[index] = SignalView{ID: "s" + strconv.Itoa(index), PublishedAt: start.Add(time.Duration(index) * time.Second)}
+	}
+	return views
+}
+
+func TestService_Export_PagesOldestFirst(t *testing.T) {
+	readers := newInsightReaders()
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	readers.pages = [][]SignalView{buildExportPage(page.MaximumLimit, start), buildExportPage(2, start.Add(time.Hour))}
+	result, err := newService(readers).Export(context.Background(), userActor(t, "t1", tenant.RoleViewer), ExportInput{WatchID: "w1"})
+	if err != nil || len(result.Signals) != page.MaximumLimit+2 || len(readers.searches) != 2 {
+		t.Fatalf("signals = %d, searches = %d, error = %v", len(result.Signals), len(readers.searches), err)
+	}
+	first, second := readers.searches[0], readers.searches[1]
+	if !first.IsAscending || first.Filters.Status != signal.StatusNew || first.Filters.WatchID != "w1" || !first.Cursor.IsZero() {
+		t.Fatalf("first = %+v", first)
+	}
+	if second.Cursor.ID() != "s99" {
+		t.Fatalf("second cursor = %v", second.Cursor.ID())
+	}
+	next, err := page.ParseCursor(result.NextCursor)
+	if err != nil || next.ID() != "s1" || !next.PublishedAt().Equal(start.Add(time.Hour+time.Second)) {
+		t.Fatalf("next = %+v, error = %v", next, err)
+	}
+}
+
+func TestService_Export_StopsAtTheCap(t *testing.T) {
+	readers := newInsightReaders()
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	for range MaximumExportSignals/page.MaximumLimit + 1 {
+		readers.pages = append(readers.pages, buildExportPage(page.MaximumLimit, start))
+	}
+	result, err := newService(readers).Export(context.Background(), userActor(t, "t1", tenant.RoleViewer), ExportInput{WatchID: "w1"})
+	if err != nil || len(result.Signals) != MaximumExportSignals {
+		t.Fatalf("signals = %d, error = %v", len(result.Signals), err)
+	}
+}
+
+func TestService_Export_Cases(t *testing.T) {
+	since, _ := page.NewCursor(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), "s0")
+	readers := newInsightReaders()
+	readers.pages = [][]SignalView{{}}
+	result, err := newService(readers).Export(context.Background(), userActor(t, "t1", tenant.RoleViewer), ExportInput{WatchID: "w1", Since: since.Encode()})
+	if err != nil || result.NextCursor != since.Encode() || len(result.Signals) != 0 {
+		t.Fatalf("result = %+v, error = %v", result, err)
+	}
+	readers.pages = [][]SignalView{{{ID: "s1"}}}
+	if result, err := newService(readers).Export(context.Background(), userActor(t, "t1", tenant.RoleViewer), ExportInput{WatchID: "w1", Since: since.Encode()}); err != nil || result.NextCursor != since.Encode() {
+		t.Fatalf("timeless last = %+v, error = %v", result, err)
+	}
+	cases := []struct {
+		name  string
+		input ExportInput
+		setup func(*insightReaders)
+		want  error
+	}{
+		{name: "missing watch id", input: ExportInput{}, want: ErrMissingWatch},
+		{name: "bad cursor", input: ExportInput{WatchID: "w1", Since: "%%%"}, want: page.ErrInvalidCursor},
+		{name: "unknown watch", input: ExportInput{WatchID: "w9"}, want: ErrWatchNotFound},
+		{name: "search failure", input: ExportInput{WatchID: "w1"}, setup: func(r *insightReaders) { r.readerError = errReader }, want: errReader},
+		{name: "unusable cursor", input: ExportInput{WatchID: "w1"}, setup: func(r *insightReaders) {
+			r.pages = [][]SignalView{append(buildExportPage(page.MaximumLimit-1, since.PublishedAt()), SignalView{})}
+		}, want: page.ErrInvalidCursor},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			readers := newInsightReaders()
+			if testCase.setup != nil {
+				testCase.setup(readers)
+			}
+			if _, err := newService(readers).Export(context.Background(), userActor(t, "t1", tenant.RoleViewer), testCase.input); !errors.Is(err, testCase.want) {
+				t.Fatalf("error = %v, want %v", err, testCase.want)
+			}
+		})
+	}
+	if _, err := newService(newInsightReaders()).Export(context.Background(), keyActor(t, "alerts:read"), ExportInput{WatchID: "w1"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("forbidden = %v", err)
 	}
 }

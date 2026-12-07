@@ -13,7 +13,8 @@ import (
 const (
 	signalColumns         = "tenant_id, watch_ids, fingerprint, source, external_id, url, author_handle, language, text, folded_text, topics, sentiment, is_job_posting, summary, published_at, received_at, classified_at, content_key, attributes, urls, sources, status"
 	searchStatementPrefix = "SELECT " + signalColumns + " FROM signals.signal WHERE "
-	searchStatementSuffix = " ORDER BY published_at DESC, fingerprint DESC LIMIT "
+	descendingSuffix      = " ORDER BY published_at DESC, fingerprint DESC LIMIT "
+	ascendingSuffix       = " ORDER BY published_at, fingerprint LIMIT "
 )
 
 type searchFilter struct {
@@ -34,9 +35,11 @@ var searchFilters = []searchFilter{
 	{fragment: "? = ANY (topics)", readValues: func(query indexing.SearchQuery) []any { return readText(query.Filters.Topic) }},
 	{fragment: "sentiment = ?", readValues: func(query indexing.SearchQuery) []any { return readText(query.Filters.Sentiment) }},
 	{fragment: "is_job_posting", readValues: readJobPostingFilter},
+	{fragment: "status = ?", readValues: func(query indexing.SearchQuery) []any { return readText(query.Filters.Status) }},
 	{fragment: "published_at >= ?", readValues: func(query indexing.SearchQuery) []any { return readMoment(query.From) }},
 	{fragment: "published_at < ?", readValues: func(query indexing.SearchQuery) []any { return readMoment(query.To) }},
-	{fragment: "(published_at, fingerprint) < (?, ?)", readValues: readCursorFilter},
+	{fragment: "(published_at, fingerprint) < (?, ?)", readValues: readCursorBefore},
+	{fragment: "(published_at, fingerprint) > (?, ?)", readValues: readCursorAfter},
 }
 
 func buildSearchStatement(query indexing.SearchQuery) (string, []any) {
@@ -48,7 +51,11 @@ func buildSearchStatement(query indexing.SearchQuery) (string, []any) {
 	}
 	builder.arguments = append(builder.arguments, int(query.Limit))
 	limit := "$" + strconv.Itoa(len(builder.arguments))
-	return searchStatementPrefix + strings.Join(builder.conditions, " AND ") + searchStatementSuffix + limit, builder.arguments
+	suffix := descendingSuffix
+	if query.IsAscending {
+		suffix = ascendingSuffix
+	}
+	return searchStatementPrefix + strings.Join(builder.conditions, " AND ") + suffix + limit, builder.arguments
 }
 
 func (b *conditionBuilder) appendFilter(fragment string, values ...any) {
@@ -111,8 +118,15 @@ func readJobPostingFilter(query indexing.SearchQuery) []any {
 	return []any{}
 }
 
-func readCursorFilter(query indexing.SearchQuery) []any {
-	if query.Cursor.IsZero() {
+func readCursorBefore(query indexing.SearchQuery) []any {
+	if query.Cursor.IsZero() || query.IsAscending {
+		return nil
+	}
+	return []any{query.Cursor.PublishedAt(), query.Cursor.ID()}
+}
+
+func readCursorAfter(query indexing.SearchQuery) []any {
+	if query.Cursor.IsZero() || !query.IsAscending {
 		return nil
 	}
 	return []any{query.Cursor.PublishedAt(), query.Cursor.ID()}

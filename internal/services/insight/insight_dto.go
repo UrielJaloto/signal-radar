@@ -14,6 +14,17 @@ type SignalFilters struct {
 	Topic            string
 	Sentiment        string
 	IsJobPostingOnly bool
+	Status           string
+}
+
+type ExportInput struct {
+	WatchID string
+	Since   string
+}
+
+type ExportResult struct {
+	Signals    []SignalView
+	NextCursor string
 }
 
 type SearchInput struct {
@@ -43,13 +54,14 @@ type DeliveryListInput struct {
 }
 
 type SearchRequest struct {
-	TenantID string
-	Query    watch.Query
-	Filters  SignalFilters
-	From     time.Time
-	To       time.Time
-	Cursor   page.Cursor
-	Limit    page.Limit
+	TenantID    string
+	Query       watch.Query
+	Filters     SignalFilters
+	From        time.Time
+	To          time.Time
+	Cursor      page.Cursor
+	Limit       page.Limit
+	IsAscending bool
 }
 
 type SummaryRequest struct {

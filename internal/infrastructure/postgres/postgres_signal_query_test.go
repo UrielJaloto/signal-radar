@@ -47,4 +47,9 @@ func TestBuildSearchStatement_Cases(t *testing.T) {
 	if len(arguments) != 2 || strings.Contains(statement, "?") || !strings.Contains(statement, "WHERE tenant_id = $1 ORDER BY") {
 		t.Fatalf("statement = %s, arguments = %v", statement, arguments)
 	}
+	export := indexing.SearchQuery{TenantID: "t1", Limit: 25, Cursor: cursor, IsAscending: true, Filters: indexing.SignalFilters{Status: "new"}}
+	statement, arguments = buildSearchStatement(export)
+	if len(arguments) != 5 || !strings.Contains(statement, "status = $2 AND (published_at, fingerprint) > ($3, $4)") || !strings.HasSuffix(statement, "ORDER BY published_at, fingerprint LIMIT $5") {
+		t.Fatalf("statement = %s, arguments = %v", statement, arguments)
+	}
 }

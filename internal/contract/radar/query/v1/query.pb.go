@@ -81,6 +81,7 @@ type SignalFilters struct {
 	Topic            string                 `protobuf:"bytes,3,opt,name=topic,proto3" json:"topic,omitempty"`
 	Sentiment        Sentiment              `protobuf:"varint,4,opt,name=sentiment,proto3,enum=radar.query.v1.Sentiment" json:"sentiment,omitempty"`
 	IsJobPostingOnly bool                   `protobuf:"varint,5,opt,name=is_job_posting_only,json=isJobPostingOnly,proto3" json:"is_job_posting_only,omitempty"`
+	Status           string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -150,6 +151,13 @@ func (x *SignalFilters) GetIsJobPostingOnly() bool {
 	return false
 }
 
+func (x *SignalFilters) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
 type SearchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -159,6 +167,7 @@ type SearchRequest struct {
 	To            *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
 	Cursor        string                 `protobuf:"bytes,6,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	Limit         int32                  `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`
+	IsAscending   bool                   `protobuf:"varint,8,opt,name=is_ascending,json=isAscending,proto3" json:"is_ascending,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -240,6 +249,13 @@ func (x *SearchRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *SearchRequest) GetIsAscending() bool {
+	if x != nil {
+		return x.IsAscending
+	}
+	return false
 }
 
 type Signal struct {
@@ -714,13 +730,14 @@ var File_radar_query_v1_query_proto protoreflect.FileDescriptor
 
 const file_radar_query_v1_query_proto_rawDesc = "" +
 	"\n" +
-	"\x1aradar/query/v1/query.proto\x12\x0eradar.query.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc0\x01\n" +
+	"\x1aradar/query/v1/query.proto\x12\x0eradar.query.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd8\x01\n" +
 	"\rSignalFilters\x12\x19\n" +
 	"\bwatch_id\x18\x01 \x01(\tR\awatchId\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
 	"\x05topic\x18\x03 \x01(\tR\x05topic\x127\n" +
 	"\tsentiment\x18\x04 \x01(\x0e2\x19.radar.query.v1.SentimentR\tsentiment\x12-\n" +
-	"\x13is_job_posting_only\x18\x05 \x01(\bR\x10isJobPostingOnly\"\x85\x02\n" +
+	"\x13is_job_posting_only\x18\x05 \x01(\bR\x10isJobPostingOnly\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\"\xa8\x02\n" +
 	"\rSearchRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x127\n" +
@@ -728,7 +745,8 @@ const file_radar_query_v1_query_proto_rawDesc = "" +
 	"\x04from\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x16\n" +
 	"\x06cursor\x18\x06 \x01(\tR\x06cursor\x12\x14\n" +
-	"\x05limit\x18\a \x01(\x05R\x05limit\"\xf5\x03\n" +
+	"\x05limit\x18\a \x01(\x05R\x05limit\x12!\n" +
+	"\fis_ascending\x18\b \x01(\bR\visAscending\"\xf5\x03\n" +
 	"\x06Signal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x10\n" +

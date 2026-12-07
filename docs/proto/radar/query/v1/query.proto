@@ -23,6 +23,7 @@ message SignalFilters {
   string topic = 3;
   Sentiment sentiment = 4;
   bool is_job_posting_only = 5;
+  string status = 6;
 }
 
 message SearchRequest {
@@ -33,6 +34,7 @@ message SearchRequest {
   google.protobuf.Timestamp to = 5;
   string cursor = 6;
   int32 limit = 7;
+  bool is_ascending = 8;
 }
 
 message Signal {

@@ -56,11 +56,12 @@ func registeredOperations(t *testing.T) map[string]string {
 	rig.router.dependencies.Handlers = HandlerSet{
 		Watches: NewWatchHandler(&fakeCatalog{}), Signals: NewSignalHandler(&fakeInsight{}), Rules: NewRuleHandler(&fakeRuleBook{}),
 		Keys: NewKeyHandler(&fakeKeys{}), Members: NewMemberHandler(&fakeMembers{}), Audit: NewAuditHandler(&fakeKeys{}),
+		Exports: NewExportHandler(&fakeInsight{}),
 	}
 	operations := map[string]string{livePattern: "subscribe"}
 	handlers := rig.router.dependencies.Handlers
 	for _, routes := range [][]resourceRoute{
-		listWatchRoutes(handlers.Watches), listSignalRoutes(handlers.Signals), listRuleRoutes(handlers.Rules),
+		listWatchRoutes(handlers.Watches), listSignalRoutes(handlers.Signals), listExportRoutes(handlers.Exports), listRuleRoutes(handlers.Rules),
 		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members),
 	} {
 		for _, route := range routes {
@@ -75,7 +76,7 @@ func registeredOperations(t *testing.T) map[string]string {
 		"GET /v1/alert-rules/{id}/deliveries": "ListDeliveries", "POST /v1/api-keys": "IssueKey", "GET /v1/api-keys": "ListKeys",
 		"DELETE /v1/api-keys/{id}": "RevokeKey", "POST /v1/members": "InviteMember", "GET /v1/members": "ListMembers",
 		"PATCH /v1/members/{email}": "ChangeMemberRole", "DELETE /v1/members/{email}": "RemoveMember", "GET /v1/audit": "ListAudit",
-		"PATCH /v1/signals/{fingerprint}": "ChangeStatus",
+		"PATCH /v1/signals/{fingerprint}": "ChangeStatus", "GET /v1/watches/{id}/export": "ExportSignals",
 	}
 	for pattern := range operations {
 		if pattern == livePattern {
@@ -133,6 +134,7 @@ func TestNewRouter_RegistersResources(t *testing.T) {
 	rig.router.dependencies.Handlers = HandlerSet{
 		Watches: NewWatchHandler(&fakeCatalog{}), Signals: NewSignalHandler(&fakeInsight{}), Rules: NewRuleHandler(&fakeRuleBook{}),
 		Keys: NewKeyHandler(&fakeKeys{}), Members: NewMemberHandler(&fakeMembers{}), Audit: NewAuditHandler(&fakeKeys{}),
+		Exports: NewExportHandler(&fakeInsight{}),
 	}
 	handler := rig.newHandler()
 	for _, target := range []string{"/v1/watches", "/v1/audit", "/v1/members"} {

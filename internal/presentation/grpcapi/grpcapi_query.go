@@ -68,9 +68,10 @@ func toSearchInput(request *queryv1.SearchRequest) indexing.SearchInput {
 		TenantID: request.GetTenantId(), Query: request.GetQuery(),
 		Filters: indexing.SignalFilters{
 			WatchID: filters.GetWatchId(), Source: filters.GetSource(), Topic: filters.GetTopic(),
-			Sentiment: sentimentsFromWire[filters.GetSentiment()], IsJobPostingOnly: filters.GetIsJobPostingOnly(),
+			Sentiment: sentimentsFromWire[filters.GetSentiment()], IsJobPostingOnly: filters.GetIsJobPostingOnly(), Status: filters.GetStatus(),
 		},
 		From: decodeTimestamp(request.GetFrom()), To: decodeTimestamp(request.GetTo()), Cursor: request.GetCursor(), Limit: int(request.GetLimit()),
+		IsAscending: request.GetIsAscending(),
 	}
 }
 

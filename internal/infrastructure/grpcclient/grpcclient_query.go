@@ -80,9 +80,10 @@ func toSearchRequest(request insight.SearchRequest) *queryv1.SearchRequest {
 		TenantId: request.TenantID, Query: request.Query.Text(),
 		Filters: &queryv1.SignalFilters{
 			WatchId: filters.WatchID, Source: filters.Source, Topic: filters.Topic,
-			Sentiment: sentimentsToWire[filters.Sentiment], IsJobPostingOnly: filters.IsJobPostingOnly,
+			Sentiment: sentimentsToWire[filters.Sentiment], IsJobPostingOnly: filters.IsJobPostingOnly, Status: filters.Status,
 		},
 		From: encodeTimestamp(request.From), To: encodeTimestamp(request.To), Cursor: request.Cursor.EncodeNext(), Limit: int32(request.Limit),
+		IsAscending: request.IsAscending,
 	}
 }
 

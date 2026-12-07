@@ -88,26 +88,29 @@ type SignalFilters struct {
 	Topic            string
 	Sentiment        string
 	IsJobPostingOnly bool
+	Status           string
 }
 
 type SearchInput struct {
-	TenantID string
-	Query    string
-	Filters  SignalFilters
-	From     time.Time
-	To       time.Time
-	Cursor   string
-	Limit    int
+	TenantID    string
+	Query       string
+	Filters     SignalFilters
+	From        time.Time
+	To          time.Time
+	Cursor      string
+	Limit       int
+	IsAscending bool
 }
 
 type SearchQuery struct {
-	TenantID string
-	Query    watch.Query
-	Filters  SignalFilters
-	From     time.Time
-	To       time.Time
-	Cursor   page.Cursor
-	Limit    page.Limit
+	TenantID    string
+	Query       watch.Query
+	Filters     SignalFilters
+	From        time.Time
+	To          time.Time
+	Cursor      page.Cursor
+	Limit       page.Limit
+	IsAscending bool
 }
 
 type SearchOutput struct {

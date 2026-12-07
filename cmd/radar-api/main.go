@@ -211,6 +211,7 @@ func buildHTTPServer(settings config.APISettings, wired services, cache *redis.C
 		Handlers: rest.HandlerSet{
 			Watches: rest.NewWatchHandler(wired.watches), Signals: rest.NewSignalHandler(wired.insight), Rules: rest.NewRuleHandler(wired.rules),
 			Keys: rest.NewKeyHandler(wired.keys), Members: rest.NewMemberHandler(wired.members), Audit: rest.NewAuditHandler(wired.keys),
+			Exports: rest.NewExportHandler(wired.insight),
 		},
 		Live: liveHandler, Site: web.NewSite(pages, web.NewLoginHandler(wired.signIn, wired.authentication, stamper, settings.HTTP.SessionLifetime), assets),
 		Logger: logger, Clock: systemClock, WrapRoute: recorder.WrapRoute,
