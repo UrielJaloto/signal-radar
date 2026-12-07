@@ -108,3 +108,11 @@ func TestStructuredDataFormat_ParseItems_UnreadableFieldsFallBack(t *testing.T) 
 		t.Fatalf("second = %+v", items[1])
 	}
 }
+
+func TestStructuredDataFormat_ParseItems_DropsArrayWithUnreadableElement(t *testing.T) {
+	parser, drops := newStructuredDataParser()
+	items, err := parser.parse(wrapScripts(`[{"@type":"JobPosting","title":"Kept out"},"not a node"]`), careerPage)
+	if err != nil || len(items) != 0 || !slices.Equal(drops.reasons, []string{"structureddata:invalid_document"}) {
+		t.Fatalf("items = %+v, drops = %v, error = %v", items, drops.reasons, err)
+	}
+}

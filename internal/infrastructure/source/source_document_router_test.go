@@ -97,6 +97,9 @@ func TestDocumentRouter_Probe_UnreachableAndUnbuildable(t *testing.T) {
 	if outcome, err := unbuildable.Probe(context.Background(), candidate); outcome != discovery.ProbeInvalid || err != nil {
 		t.Fatalf("unbuildable: outcome = %v, error = %v", outcome, err)
 	}
+	if _, _, err := connectorOf(unbuildable).fetchDocument(context.Background(), "valid"); err == nil {
+		t.Fatal("unbuildable: fetch built a request")
+	}
 }
 
 func TestDocumentRouter_RouteTargets_SeedsPlusActive(t *testing.T) {

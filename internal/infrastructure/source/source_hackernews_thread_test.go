@@ -248,3 +248,9 @@ func TestExtractThreadOrganization_Cases(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectNewerSubmissions_StopsAtFollowedThread(t *testing.T) {
+	if got := collectNewerSubmissions([]int64{30, 20, 10}, 20); !slices.Equal(got, []int64{30, 20}) {
+		t.Fatalf("candidates = %v, want [30 20]", got)
+	}
+}

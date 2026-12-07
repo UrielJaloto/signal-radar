@@ -95,8 +95,8 @@ func validateAgainstSchema(schema map[string]any, value any) error {
 	if allowed, hasEnum := schema["enum"].([]any); hasEnum && !slices.Contains(allowed, value) {
 		return fmt.Errorf("%v is not one of %v", value, allowed)
 	}
-	if schema["format"] == "date-time" {
-		if _, err := time.Parse(time.RFC3339, value.(string)); err != nil {
+	if text, isText := value.(string); isText && schema["format"] == "date-time" {
+		if _, err := time.Parse(time.RFC3339, text); err != nil {
 			return fmt.Errorf("%q is not a date-time", value)
 		}
 	}
@@ -110,19 +110,25 @@ func validateAgainstSchema(schema map[string]any, value any) error {
 }
 
 func checkType(schema map[string]any, value any) error {
-	expected, _ := schema["type"].(string)
-	isValid := map[string]bool{
-		"":        true,
+	expected := asStrings(schema["type"])
+	if text, isText := schema["type"].(string); isText {
+		expected = []string{text}
+	}
+	if len(expected) == 0 || slices.ContainsFunc(expected, func(kind string) bool { return isOfType(kind, value) }) {
+		return nil
+	}
+	return fmt.Errorf("%v is not of type %s", value, strings.Join(expected, " or "))
+}
+
+func isOfType(kind string, value any) bool {
+	return map[string]bool{
+		"null":    value == nil,
 		"object":  isKind[map[string]any](value),
 		"array":   isKind[[]any](value),
 		"string":  isKind[string](value),
 		"boolean": isKind[bool](value),
 		"integer": isKind[float64](value) && value.(float64) == math.Trunc(value.(float64)),
-	}[expected]
-	if !isValid {
-		return fmt.Errorf("%v is not of type %s", value, expected)
-	}
-	return nil
+	}[kind]
 }
 
 func isKind[T any](value any) bool {
@@ -187,21 +193,25 @@ func TestValidateAgainstSchema_RejectsEveryKeyword(t *testing.T) {
 			"at":    map[string]any{"type": "string", "format": "date-time"},
 			"count": map[string]any{"type": "integer"},
 			"tags":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"seen":  map[string]any{"type": []any{"string", "null"}, "format": "date-time"},
 		},
 	}
 	cases := map[string]any{
 		"wrong type": "text", "missing required": map[string]any{}, "unknown property": map[string]any{"id": "a", "extra": true},
 		"outside enum": map[string]any{"id": "a", "kind": "other"}, "bad date-time": map[string]any{"id": "a", "at": "yesterday"},
 		"fraction": map[string]any{"id": "a", "count": 1.5}, "bad item": map[string]any{"id": "a", "tags": []any{1.0}},
+		"not nullable": map[string]any{"id": nil}, "outside type list": map[string]any{"id": "a", "seen": 3.0},
 	}
 	for name, value := range cases {
 		if validateAgainstSchema(schema, value) == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	valid := map[string]any{"id": "a", "kind": "match", "at": "2026-01-02T03:04:05Z", "count": 2.0, "tags": []any{"x"}}
-	if err := validateAgainstSchema(schema, valid); err != nil {
-		t.Errorf("valid object rejected: %v", err)
+	for _, seen := range []any{nil, "2026-01-02T03:04:05Z"} {
+		valid := map[string]any{"id": "a", "kind": "match", "at": "2026-01-02T03:04:05Z", "count": 2.0, "tags": []any{"x"}, "seen": seen}
+		if err := validateAgainstSchema(schema, valid); err != nil {
+			t.Errorf("valid object with seen %v rejected: %v", seen, err)
+		}
 	}
 }
 
@@ -262,6 +272,8 @@ func TestE2E_Contract(t *testing.T) {
 	run := &contractRun{t: t, document: loadOpenAPI(t), tenant: stack.NewTenant(t), called: map[string]bool{}}
 	run.callWatchesAndSignals(stack)
 	run.callAccess()
+	run.callTriage(stack)
+	run.callTargets(stack)
 	dialLive(t, run.tenant, &net.Dialer{})
 	run.called["GET /v1/live"] = true
 	for path, operations := range run.document.paths {
@@ -297,6 +309,32 @@ func (r *contractRun) callWatchesAndSignals(stack *Stack) {
 		{path: "/v1/watches/{id}", method: http.MethodDelete, target: "/v1/watches/" + watchID},
 	} {
 		operation.key = true
+		r.call(operation)
+	}
+}
+
+func (r *contractRun) callTriage(stack *Stack) {
+	term := uniqueTerm(stack, "triage")
+	watchID := readID(r.t, r.call(contractCall{path: "/v1/watches", method: http.MethodPost, target: "/v1/watches", body: map[string]any{"name": "triage", "query": term}, key: true}))
+	pause(testContext(r.t), matchPropagation)
+	stack.Jetstream.PushPost("triageauthor", "triage "+term)
+	signal := r.tenant.AwaitSignals(r.t, url.Values{"q": {term}}, 1, pipelineBound)[0]
+	for _, operation := range []contractCall{
+		{path: "/v1/watches/{id}/export", method: http.MethodGet, target: "/v1/watches/" + watchID + "/export?format=jsonl"},
+		{path: "/v1/signals/{fingerprint}", method: http.MethodPatch, target: "/v1/signals/" + url.PathEscape(signal.ID), body: map[string]any{"status": "done"}},
+	} {
+		operation.key = true
+		r.call(operation)
+	}
+}
+
+func (r *contractRun) callTargets(stack *Stack) {
+	reference := uniqueTerm(stack, "board")
+	for _, operation := range []contractCall{
+		{path: "/v1/targets", method: http.MethodPost, target: "/v1/targets", body: map[string]any{"format": "greenhouse", "reference": reference}},
+		{path: "/v1/targets", method: http.MethodGet, target: "/v1/targets?format=greenhouse"},
+		{path: "/v1/targets/{format}/{reference}", method: http.MethodPatch, target: "/v1/targets/greenhouse/" + reference, body: map[string]any{"state": "active"}},
+	} {
 		r.call(operation)
 	}
 }
