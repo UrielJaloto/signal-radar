@@ -10,7 +10,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
 )
 
-const gupyPageFixture = `<!DOCTYPE html><html><head><script src="/app.js"></script></head><body><div id="__next"></div>
+const gupyPageFixture = `<!DOCTYPE html><html><head><script src="/app.js"></script><script id="config">{"props":{"pageProps":{"jobs":[]}}}</script></head><body><div id="__next"></div>
 <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"careerPage":{"name":"Delta Tech"},
 "jobs":[{"id":77,"title":" Desenvolvedor Go ","department":"Engenharia","workplace":{"address":{"city":"São Paulo",
 "state":"SP","country":"Brasil"},"workplaceType":"remote"}}]}}}</script></body></html>`
