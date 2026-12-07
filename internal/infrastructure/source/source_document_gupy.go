@@ -1,55 +1,105 @@
 package source
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+
+	"golang.org/x/net/html"
 
 	"github.com/UrielJaloto/signal-radar/internal/services/ingestion"
 )
 
-const locationSeparator = ", "
+const (
+	locationSeparator  = ", "
+	gupyPageDataID     = "__NEXT_DATA__"
+	gupyJobURLTemplate = "https://{slug}.gupy.io/jobs/"
+)
 
-type gupyBoard struct {
-	Data *[]gupyJob `json:"data"`
+type gupyPage struct {
+	Properties struct {
+		PageProperties struct {
+			CareerPage struct {
+				Name string `json:"name"`
+			} `json:"careerPage"`
+			Jobs *[]gupyJob `json:"jobs"`
+		} `json:"pageProps"`
+	} `json:"props"`
 }
 
 type gupyJob struct {
-	ID             int64  `json:"id"`
-	Name           string `json:"name"`
-	CareerPageName string `json:"careerPageName"`
-	JobURL         string `json:"jobUrl"`
-	City           string `json:"city"`
-	State          string `json:"state"`
-	Country        string `json:"country"`
-	WorkplaceType  string `json:"workplaceType"`
-	Description    string `json:"description"`
-	PublishedDate  string `json:"publishedDate"`
+	ID         int64  `json:"id"`
+	Title      string `json:"title"`
+	Department string `json:"department"`
+	Workplace  struct {
+		WorkplaceType string `json:"workplaceType"`
+		Address       struct {
+			City    string `json:"city"`
+			State   string `json:"state"`
+			Country string `json:"country"`
+		} `json:"address"`
+	} `json:"workplace"`
 }
 
 func parseGupyItems(body []byte, reference string) ([]ingestion.SourceItem, error) {
-	var board gupyBoard
-	if err := json.Unmarshal(body, &board); err != nil {
-		return nil, err
-	}
-	if board.Data == nil {
+	data := extractGupyPageData(body)
+	if data == nil {
 		return nil, errUnexpectedDocumentShape
 	}
-	items := make([]ingestion.SourceItem, 0, len(*board.Data))
-	for _, job := range *board.Data {
-		items = append(items, job.toPosting(reference).toSourceItem())
+	var page gupyPage
+	if err := json.Unmarshal(data, &page); err != nil {
+		return nil, err
+	}
+	properties := page.Properties.PageProperties
+	if properties.Jobs == nil {
+		return nil, errUnexpectedDocumentShape
+	}
+	organization := cmp.Or(properties.CareerPage.Name, reference)
+	items := make([]ingestion.SourceItem, 0, len(*properties.Jobs))
+	for _, job := range *properties.Jobs {
+		items = append(items, job.toPosting(reference, organization).toSourceItem())
 	}
 	return items, nil
 }
 
-func (job gupyJob) toPosting(reference string) posting {
+func extractGupyPageData(body []byte) []byte {
+	tokenizer := html.NewTokenizer(bytes.NewReader(body))
+	isInsidePageData := false
+	for kind := tokenizer.Next(); kind != html.ErrorToken; kind = tokenizer.Next() {
+		switch kind {
+		case html.StartTagToken:
+			isInsidePageData = isGupyPageDataScript(tokenizer.Token())
+		case html.TextToken:
+			if isInsidePageData {
+				return bytes.Clone(tokenizer.Text())
+			}
+		case html.EndTagToken:
+			isInsidePageData = false
+		}
+	}
+	return nil
+}
+
+func isGupyPageDataScript(token html.Token) bool {
+	if token.Data != "script" {
+		return false
+	}
+	return slices.ContainsFunc(token.Attr, func(attribute html.Attribute) bool {
+		return attribute.Key == "id" && attribute.Val == gupyPageDataID
+	})
+}
+
+func (job gupyJob) toPosting(reference, organization string) posting {
+	address := job.Workplace.Address
 	return posting{
-		identifier: strconv.FormatInt(job.ID, 10), link: job.JobURL, organization: cmp.Or(job.CareerPageName, reference),
-		title: job.Name, location: joinLocationParts(job.WorkplaceType, job.City, job.State, job.Country),
-		description: stripHTML(job.Description), publishedAt: parseDocumentTime(job.PublishedDate, time.RFC3339),
+		identifier:   strconv.FormatInt(job.ID, 10),
+		link:         strings.ReplaceAll(gupyJobURLTemplate, slugPlaceholder, reference) + strconv.FormatInt(job.ID, 10),
+		organization: organization, title: strings.TrimSpace(job.Title),
+		location:    joinLocationParts(job.Workplace.WorkplaceType, address.City, address.State, address.Country),
+		description: strings.TrimSpace(job.Department),
 	}
 }
 

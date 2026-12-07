@@ -11,7 +11,8 @@ import (
 )
 
 const remotiveBoardFixture = `{"jobs":[{"id":555,"url":"https://remotive.com/remote-jobs/software-dev/go-555","title":"Go Backend Developer",
-"company_name":"Epsilon","candidate_required_location":"Americas","description":"<p>APIs in Go</p>","publication_date":"2026-03-13T10:00:00"}]}`
+"company_name":"Epsilon","candidate_required_location":"Americas","description":"<p>APIs in Go</p>","publication_date":"2026-03-13T10:00:00"},
+{"id":556,"url":"https://remotive.com/remote-jobs/customer-service/support-556","title":"Support Agent","company_name":"Zeta"}]}`
 
 func TestRemotiveFormat_ParseItems(t *testing.T) {
 	items, err := parseWithFormat(t, target.FormatRemotive, "software-dev", remotiveBoardFixture)

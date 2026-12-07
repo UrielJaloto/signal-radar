@@ -34,8 +34,8 @@ var defaultDocumentURLTemplates = map[string]string{
 	target.FormatRecruitee:       "https://{slug}.recruitee.com/api/offers/",
 	target.FormatTeamtailor:      "https://{slug}.teamtailor.com/jobs.rss",
 	target.FormatPersonio:        "https://{slug}.jobs.personio.de/xml",
-	target.FormatGupy:            "https://portal.api.gupy.io/api/v1/jobs?careerPageName={slug}",
-	target.FormatRemotive:        "https://remotive.com/api/remote-jobs?company_name={slug}",
+	target.FormatGupy:            "https://{slug}.gupy.io/",
+	target.FormatRemotive:        "https://remotive.com/api/remote-jobs?category={slug}",
 }
 
 var (
