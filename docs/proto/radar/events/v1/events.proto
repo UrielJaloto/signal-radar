@@ -97,3 +97,16 @@ message Spike {
   double baseline_average = 6;
   google.protobuf.Timestamp detected_at = 7;
 }
+
+message TargetChange {
+  int32 version = 1;
+  string format = 2;
+  string reference = 3;
+  string origin = 4;
+  string state = 5;
+  google.protobuf.Timestamp changed_at = 6;
+  google.protobuf.Timestamp last_success_at = 7;
+  google.protobuf.Timestamp last_failure_at = 8;
+  int32 consecutive_failures = 9;
+  int32 items = 10;
+}

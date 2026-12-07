@@ -197,3 +197,21 @@ Build Kafka pipelines",
   "detected_at": "2026-11-19T14:59:00Z"
 }
 ```
+
+## catalog.targets
+
+3 partitions, compacted. Key `<format>:<reference>`. Message `TargetChange`; a deletion is a tombstone (null value). radar-match publishes the candidates it finds in raw signals, radar-ingest publishes probe results and health, and radar-api publishes the edits of an administrator. Read from the start by radar-match and radar-ingest, without a consumer group. Timestamps that never happened are left out.
+
+```json
+{
+  "version": 1,
+  "format": "greenhouse",
+  "reference": "acme",
+  "origin": "discovered",
+  "state": "active",
+  "changed_at": "2026-11-19T13:00:00Z",
+  "last_success_at": "2026-11-19T14:00:00Z",
+  "consecutive_failures": 0,
+  "items": 12
+}
+```

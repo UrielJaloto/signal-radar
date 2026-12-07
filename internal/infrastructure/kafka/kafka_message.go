@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	eventsv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
 	"github.com/UrielJaloto/signal-radar/internal/services/deadletter"
 	"github.com/UrielJaloto/signal-radar/internal/services/enrichment"
@@ -74,6 +75,15 @@ func buildSpikeMessage(spike trending.Spike) *eventsv1.Spike {
 	return &eventsv1.Spike{
 		Version: eventVersion, TenantId: spike.TenantID, WatchId: spike.WatchID, Hour: toTimestamp(spike.Hour),
 		RecentCount: int32(spike.RecentCount), BaselineAverage: spike.BaselineAverage, DetectedAt: toTimestamp(spike.DetectedAt),
+	}
+}
+
+func buildTargetChangeMessage(snapshot target.Snapshot) *eventsv1.TargetChange {
+	return &eventsv1.TargetChange{
+		Version: eventVersion, Format: snapshot.Format, Reference: snapshot.Reference, Origin: snapshot.Origin, State: snapshot.State,
+		ChangedAt: toTimestamp(snapshot.ChangedAt), LastSuccessAt: toTimestamp(snapshot.Health.LastSuccessAt),
+		LastFailureAt: toTimestamp(snapshot.Health.LastFailureAt), ConsecutiveFailures: int32(snapshot.Health.ConsecutiveFailures),
+		Items: int32(snapshot.Health.Items),
 	}
 }
 

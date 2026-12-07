@@ -10,6 +10,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/tracing"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
 	"github.com/UrielJaloto/signal-radar/internal/services/archiving"
@@ -91,6 +92,11 @@ type RuleFailurePublisher struct {
 	clock    nowReader
 }
 
+type TargetPublisher struct {
+	producer *Producer
+	topic    string
+}
+
 type SpikePublisher struct {
 	producer *Producer
 	topic    string
@@ -126,6 +132,18 @@ func NewReplayPublisher(producer *Producer, topics TopicNames) ReplayPublisher {
 
 func NewRuleFailurePublisher(producer *Producer, topics TopicNames, clock nowReader) RuleFailurePublisher {
 	return RuleFailurePublisher{producer: producer, topic: topics.RuleFailures, clock: clock}
+}
+
+func NewTargetPublisher(producer *Producer, topics TopicNames) TargetPublisher {
+	return TargetPublisher{producer: producer, topic: topics.Targets}
+}
+
+func (p TargetPublisher) PublishTargets(ctx context.Context, targets []target.Target) error {
+	outgoing := make([]outgoingRecord, 0, len(targets))
+	for _, published := range targets {
+		outgoing = append(outgoing, outgoingRecord{topic: p.topic, key: published.Key(), message: buildTargetChangeMessage(published.Snapshot())})
+	}
+	return p.producer.produce(ctx, outgoing...)
 }
 
 func NewSpikePublisher(producer *Producer, topics TopicNames) SpikePublisher {

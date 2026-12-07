@@ -894,6 +894,122 @@ func (x *Spike) GetDetectedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type TargetChange struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Version             int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Format              string                 `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
+	Reference           string                 `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`
+	Origin              string                 `protobuf:"bytes,4,opt,name=origin,proto3" json:"origin,omitempty"`
+	State               string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	ChangedAt           *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=changed_at,json=changedAt,proto3" json:"changed_at,omitempty"`
+	LastSuccessAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_success_at,json=lastSuccessAt,proto3" json:"last_success_at,omitempty"`
+	LastFailureAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_failure_at,json=lastFailureAt,proto3" json:"last_failure_at,omitempty"`
+	ConsecutiveFailures int32                  `protobuf:"varint,9,opt,name=consecutive_failures,json=consecutiveFailures,proto3" json:"consecutive_failures,omitempty"`
+	Items               int32                  `protobuf:"varint,10,opt,name=items,proto3" json:"items,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *TargetChange) Reset() {
+	*x = TargetChange{}
+	mi := &file_radar_events_v1_events_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TargetChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TargetChange) ProtoMessage() {}
+
+func (x *TargetChange) ProtoReflect() protoreflect.Message {
+	mi := &file_radar_events_v1_events_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TargetChange.ProtoReflect.Descriptor instead.
+func (*TargetChange) Descriptor() ([]byte, []int) {
+	return file_radar_events_v1_events_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *TargetChange) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *TargetChange) GetFormat() string {
+	if x != nil {
+		return x.Format
+	}
+	return ""
+}
+
+func (x *TargetChange) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *TargetChange) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+func (x *TargetChange) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *TargetChange) GetChangedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ChangedAt
+	}
+	return nil
+}
+
+func (x *TargetChange) GetLastSuccessAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSuccessAt
+	}
+	return nil
+}
+
+func (x *TargetChange) GetLastFailureAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastFailureAt
+	}
+	return nil
+}
+
+func (x *TargetChange) GetConsecutiveFailures() int32 {
+	if x != nil {
+		return x.ConsecutiveFailures
+	}
+	return 0
+}
+
+func (x *TargetChange) GetItems() int32 {
+	if x != nil {
+		return x.Items
+	}
+	return 0
+}
+
 var File_radar_events_v1_events_proto protoreflect.FileDescriptor
 
 const file_radar_events_v1_events_proto_rawDesc = "" +
@@ -992,7 +1108,20 @@ const file_radar_events_v1_events_proto_rawDesc = "" +
 	"\frecent_count\x18\x05 \x01(\x05R\vrecentCount\x12)\n" +
 	"\x10baseline_average\x18\x06 \x01(\x01R\x0fbaselineAverage\x12;\n" +
 	"\vdetected_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"detectedAtB\xd0\x01\n" +
+	"detectedAt\"\x98\x03\n" +
+	"\fTargetChange\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x16\n" +
+	"\x06format\x18\x02 \x01(\tR\x06format\x12\x1c\n" +
+	"\treference\x18\x03 \x01(\tR\treference\x12\x16\n" +
+	"\x06origin\x18\x04 \x01(\tR\x06origin\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x129\n" +
+	"\n" +
+	"changed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tchangedAt\x12B\n" +
+	"\x0flast_success_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\rlastSuccessAt\x12B\n" +
+	"\x0flast_failure_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\rlastFailureAt\x121\n" +
+	"\x14consecutive_failures\x18\t \x01(\x05R\x13consecutiveFailures\x12\x14\n" +
+	"\x05items\x18\n" +
+	" \x01(\x05R\x05itemsB\xd0\x01\n" +
 	"\x13com.radar.events.v1B\vEventsProtoP\x01ZNgithub.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1;eventsv1\xa2\x02\x03REX\xaa\x02\x0fRadar.Events.V1\xca\x02\x0fRadar\\Events\\V1\xe2\x02\x1bRadar\\Events\\V1\\GPBMetadata\xea\x02\x11Radar::Events::V1b\x06proto3"
 
 var (
@@ -1007,7 +1136,7 @@ func file_radar_events_v1_events_proto_rawDescGZIP() []byte {
 	return file_radar_events_v1_events_proto_rawDescData
 }
 
-var file_radar_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_radar_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_radar_events_v1_events_proto_goTypes = []any{
 	(*RawSignal)(nil),             // 0: radar.events.v1.RawSignal
 	(*TenantMatch)(nil),           // 1: radar.events.v1.TenantMatch
@@ -1019,31 +1148,35 @@ var file_radar_events_v1_events_proto_goTypes = []any{
 	(*RuleChange)(nil),            // 7: radar.events.v1.RuleChange
 	(*RuleFailure)(nil),           // 8: radar.events.v1.RuleFailure
 	(*Spike)(nil),                 // 9: radar.events.v1.Spike
-	nil,                           // 10: radar.events.v1.RawSignal.AttributesEntry
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*TargetChange)(nil),          // 10: radar.events.v1.TargetChange
+	nil,                           // 11: radar.events.v1.RawSignal.AttributesEntry
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_radar_events_v1_events_proto_depIdxs = []int32{
-	11, // 0: radar.events.v1.RawSignal.published_at:type_name -> google.protobuf.Timestamp
-	11, // 1: radar.events.v1.RawSignal.received_at:type_name -> google.protobuf.Timestamp
-	10, // 2: radar.events.v1.RawSignal.attributes:type_name -> radar.events.v1.RawSignal.AttributesEntry
+	12, // 0: radar.events.v1.RawSignal.published_at:type_name -> google.protobuf.Timestamp
+	12, // 1: radar.events.v1.RawSignal.received_at:type_name -> google.protobuf.Timestamp
+	11, // 2: radar.events.v1.RawSignal.attributes:type_name -> radar.events.v1.RawSignal.AttributesEntry
 	0,  // 3: radar.events.v1.MatchedSignal.signal:type_name -> radar.events.v1.RawSignal
 	1,  // 4: radar.events.v1.MatchedSignal.matches:type_name -> radar.events.v1.TenantMatch
-	11, // 5: radar.events.v1.MatchedSignal.matched_at:type_name -> google.protobuf.Timestamp
+	12, // 5: radar.events.v1.MatchedSignal.matched_at:type_name -> google.protobuf.Timestamp
 	0,  // 6: radar.events.v1.EnrichedSignal.signal:type_name -> radar.events.v1.RawSignal
-	11, // 7: radar.events.v1.EnrichedSignal.matched_at:type_name -> google.protobuf.Timestamp
+	12, // 7: radar.events.v1.EnrichedSignal.matched_at:type_name -> google.protobuf.Timestamp
 	3,  // 8: radar.events.v1.EnrichedSignal.classification:type_name -> radar.events.v1.Classification
-	11, // 9: radar.events.v1.EnrichedSignal.classified_at:type_name -> google.protobuf.Timestamp
-	11, // 10: radar.events.v1.WatchChange.changed_at:type_name -> google.protobuf.Timestamp
+	12, // 9: radar.events.v1.EnrichedSignal.classified_at:type_name -> google.protobuf.Timestamp
+	12, // 10: radar.events.v1.WatchChange.changed_at:type_name -> google.protobuf.Timestamp
 	6,  // 11: radar.events.v1.RuleChange.filters:type_name -> radar.events.v1.RuleFilters
-	11, // 12: radar.events.v1.RuleChange.changed_at:type_name -> google.protobuf.Timestamp
-	11, // 13: radar.events.v1.RuleFailure.reported_at:type_name -> google.protobuf.Timestamp
-	11, // 14: radar.events.v1.Spike.hour:type_name -> google.protobuf.Timestamp
-	11, // 15: radar.events.v1.Spike.detected_at:type_name -> google.protobuf.Timestamp
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	12, // 12: radar.events.v1.RuleChange.changed_at:type_name -> google.protobuf.Timestamp
+	12, // 13: radar.events.v1.RuleFailure.reported_at:type_name -> google.protobuf.Timestamp
+	12, // 14: radar.events.v1.Spike.hour:type_name -> google.protobuf.Timestamp
+	12, // 15: radar.events.v1.Spike.detected_at:type_name -> google.protobuf.Timestamp
+	12, // 16: radar.events.v1.TargetChange.changed_at:type_name -> google.protobuf.Timestamp
+	12, // 17: radar.events.v1.TargetChange.last_success_at:type_name -> google.protobuf.Timestamp
+	12, // 18: radar.events.v1.TargetChange.last_failure_at:type_name -> google.protobuf.Timestamp
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_radar_events_v1_events_proto_init() }
@@ -1057,7 +1190,7 @@ func file_radar_events_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_radar_events_v1_events_proto_rawDesc), len(file_radar_events_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

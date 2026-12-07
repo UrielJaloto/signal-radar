@@ -230,6 +230,7 @@ func (topics TopicNames) BuildTopicSpecs(minimumInsyncReplicas int) []TopicSpec 
 		{Name: topics.Enriched, Partitions: 12, Retention: 7 * day},
 		{Name: topics.Watches, Partitions: 3, IsCompacted: true},
 		{Name: topics.AlertRules, Partitions: 3, IsCompacted: true},
+		{Name: topics.Targets, Partitions: 3, IsCompacted: true},
 		{Name: topics.RuleFailures, Partitions: 3, Retention: 7 * day},
 		{Name: topics.Spikes, Partitions: 3, Retention: 7 * day},
 	}
@@ -241,12 +242,12 @@ func (topics TopicNames) BuildTopicSpecs(minimumInsyncReplicas int) []TopicSpec 
 
 func (topics TopicNames) BuildACLGrants() []ACLGrant {
 	accesses := []serviceAccess{
-		{user: "radar_ingest", produces: []string{topics.Raw}},
-		{user: "radar_match", produces: []string{topics.Matched, topics.Spikes}, consumes: []string{topics.Raw, topics.Watches}, groupName: "radar-match"},
+		{user: "radar_ingest", produces: []string{topics.Raw, topics.Targets}, consumes: []string{topics.Targets}},
+		{user: "radar_match", produces: []string{topics.Matched, topics.Spikes, topics.Targets}, consumes: []string{topics.Raw, topics.Watches, topics.Targets}, groupName: "radar-match"},
 		{user: "radar_enrich", produces: []string{topics.Enriched, topics.DeadLetter, topics.Matched}, consumes: []string{topics.Matched, topics.DeadLetter}, groupName: "radar-enrich"},
 		{user: "radar_index", consumes: []string{topics.Enriched}, groupName: "radar-index"},
 		{user: "radar_alert", produces: []string{topics.RuleFailures}, consumes: []string{topics.Enriched, topics.AlertRules, topics.Spikes}, groupName: "radar-alert"},
-		{user: "radar_api", produces: []string{topics.Watches, topics.AlertRules}, consumes: []string{topics.Enriched, topics.RuleFailures}, groupName: "radar-api"},
+		{user: "radar_api", produces: []string{topics.Watches, topics.AlertRules, topics.Targets}, consumes: []string{topics.Enriched, topics.RuleFailures}, groupName: "radar-api"},
 		{user: "radar_archive", produces: []string{topics.Raw}, consumes: []string{topics.Raw}, groupName: "radar-archive"},
 	}
 	var grants []ACLGrant

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	eventsv1 "github.com/UrielJaloto/signal-radar/internal/contract/radar/events/v1"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/resilience"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/tracing"
 	"github.com/UrielJaloto/signal-radar/internal/services/alerting"
@@ -192,10 +193,10 @@ func TestNewConnection_Name(t *testing.T) {
 
 func TestNewTopicNames_Prefix(t *testing.T) {
 	topics := NewTopicNames("run1.")
-	got := []string{topics.Raw, topics.Matched, topics.DeadLetter, topics.Enriched, topics.Watches, topics.AlertRules, topics.RuleFailures, topics.Spikes}
+	got := []string{topics.Raw, topics.Matched, topics.DeadLetter, topics.Enriched, topics.Watches, topics.AlertRules, topics.RuleFailures, topics.Spikes, topics.Targets}
 	want := []string{
 		"run1.signals.raw", "run1.signals.matched", "run1.signals.matched.dlq", "run1.signals.enriched",
-		"run1.catalog.watches", "run1.catalog.alert-rules", "run1.alerting.rule-failures", "run1.trends.spikes",
+		"run1.catalog.watches", "run1.catalog.alert-rules", "run1.alerting.rule-failures", "run1.trends.spikes", "run1.catalog.targets",
 	}
 	for index := range want {
 		if got[index] != want[index] {
@@ -348,6 +349,23 @@ func TestSpikePublisher_DecodesExample(t *testing.T) {
 	})
 	if string(record.Key) != "tenant-1:watch-1" {
 		t.Fatalf("key = %q", record.Key)
+	}
+}
+
+func TestTargetPublisher_DecodesExample(t *testing.T) {
+	producer, client := newRecordingProducer()
+	published, err := target.NewTarget(target.FormatLever, "acme", target.OriginDiscovered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewTargetPublisher(producer, NewTopicNames("")).PublishTargets(context.Background(), []target.Target{published}); err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	decoded := &eventsv1.TargetChange{}
+	record := decodeSingle(t, client, decoded)
+	requireMessage(t, decoded, &eventsv1.TargetChange{Version: 1, Format: "lever", Reference: "acme", Origin: "discovered", State: "candidate"})
+	if string(record.Key) != published.Key() || record.Topic != "catalog.targets" {
+		t.Fatalf("record = %s %q", record.Topic, record.Key)
 	}
 }
 
@@ -620,7 +638,7 @@ func TestTopicSpec_BuildConfigs(t *testing.T) {
 
 func TestTopicNames_BuildTopicSpecs(t *testing.T) {
 	specs := NewTopicNames("run1.").BuildTopicSpecs(2)
-	if len(specs) != 8 || specs[0].Name != "run1.signals.raw" || specs[0].Partitions != 12 || !specs[4].IsCompacted || specs[7].MinimumInsyncReplicas != 2 {
+	if len(specs) != 9 || specs[0].Name != "run1.signals.raw" || specs[0].Partitions != 12 || !specs[4].IsCompacted || specs[7].MinimumInsyncReplicas != 2 {
 		t.Fatalf("specs = %+v", specs)
 	}
 }
@@ -643,13 +661,19 @@ func TestTopicNames_BuildACLGrants_LeastPrivilege(t *testing.T) {
 		has("User:radar_api", TransactionalResource, "run1.radar-api-outbox", kadm.OpWrite),
 		has("User:radar_keda", GroupResource, "run1.radar-enrich", kadm.OpDescribe),
 		has("User:radar_match", GroupResource, "run1.radar-match", kadm.OpRead),
+		has("User:radar_match", TopicResource, topics.Targets, kadm.OpWrite),
+		has("User:radar_match", TopicResource, topics.Targets, kadm.OpRead),
+		has("User:radar_ingest", TopicResource, topics.Targets, kadm.OpRead),
+		has("User:radar_ingest", TopicResource, topics.Targets, kadm.OpWrite),
+		has("User:radar_api", TopicResource, topics.Targets, kadm.OpWrite),
 	}
 	for index, isPresent := range expected {
 		if !isPresent {
 			t.Fatalf("grant %d missing", index)
 		}
 	}
-	if has("User:radar_ingest", TopicResource, topics.Enriched, kadm.OpWrite) || has("User:radar_index", ClusterResource, "kafka-cluster", kadm.OpIdempotentWrite) {
+	if has("User:radar_ingest", TopicResource, topics.Enriched, kadm.OpWrite) || has("User:radar_index", ClusterResource, "kafka-cluster", kadm.OpIdempotentWrite) ||
+		has("User:radar_alert", TopicResource, topics.Targets, kadm.OpRead) || has("User:radar_api", TopicResource, topics.Targets, kadm.OpRead) {
 		t.Fatal("grant beyond least privilege")
 	}
 }

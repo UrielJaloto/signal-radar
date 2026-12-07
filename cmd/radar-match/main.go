@@ -28,6 +28,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/presentation/consumer"
 	"github.com/UrielJaloto/signal-radar/internal/presentation/grpcapi"
 	"github.com/UrielJaloto/signal-radar/internal/presentation/probe"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/lifecycle"
 	"github.com/UrielJaloto/signal-radar/internal/services/matching"
 	"github.com/UrielJaloto/signal-radar/internal/services/trending"
@@ -35,6 +36,7 @@ import (
 
 const (
 	executable       = "radar-match"
+	discoveryGroup   = "radar-match-discovery"
 	exitFailure      = 1
 	exitInvalidUsage = 2
 	spikeInterval    = time.Minute
@@ -70,7 +72,7 @@ func main() {
 	resources := []lifecycle.Resource{connection, cache}
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
 		Resources: append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
-		Components: append(buildConsumers(settings, clientTLS, matcher, recorder, logger),
+		Components: append(buildConsumers(settings, clientTLS, producer, matcher, recorder, logger),
 			schedule.NewTickerJob(schedule.TickerSettings{Name: "publish-spikes", Interval: spikeInterval, Work: spikes.PublishSpikes, Clock: systemClock, Logger: logger}),
 			buildTrendServer(settings, spikes, logger),
 			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
@@ -81,13 +83,21 @@ func main() {
 	os.Exit(cli.NewController(os.Stderr, cli.NewRunCommand(runner)).Run(ctx, os.Args[1:]))
 }
 
-func buildConsumers(settings config.MatchSettings, clientTLS *tls.Config, matcher *matching.Service, recorder metrics.ConsumerRecorder, logger *slog.Logger) []lifecycle.Component {
+func buildConsumers(settings config.MatchSettings, clientTLS *tls.Config, producer *kafka.Producer, matcher *matching.Service, recorder metrics.ConsumerRecorder, logger *slog.Logger) []lifecycle.Component {
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS}
 	watches := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Watches}, consumer.FollowWatches(matcher, recorder))
 	reader := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: watches},
 		consumer.NewMatchHandler(matcher, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
-	return []lifecycle.Component{schedule.NewTask("watches", watches.Run), schedule.NewTask("consumer", reader.Run)}
+	catalog := discovery.NewTargetCatalog()
+	targets := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Targets}, consumer.FollowTargets(catalog, recorder))
+	candidates := discovery.NewService(discovery.Settings{}, discovery.Dependencies{Catalog: catalog, Publisher: kafka.NewTargetPublisher(producer, topics)})
+	discoverer := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(discoveryGroup), Topic: topics.Raw, Backoff: backoff.CalculateDelay, Gate: targets},
+		consumer.NewDiscoveryHandler(candidates, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
+	return []lifecycle.Component{
+		schedule.NewTask("watches", watches.Run), schedule.NewTask("consumer", reader.Run),
+		schedule.NewTask("targets", targets.Run), schedule.NewTask("discovery", discoverer.Run),
+	}
 }
 
 func buildTrendServer(settings config.MatchSettings, spikes *trending.Service, logger *slog.Logger) lifecycle.Component {

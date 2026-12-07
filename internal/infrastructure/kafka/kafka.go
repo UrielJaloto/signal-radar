@@ -56,6 +56,7 @@ type TopicNames struct {
 	Enriched     string
 	Watches      string
 	AlertRules   string
+	Targets      string
 	RuleFailures string
 	Spikes       string
 	prefix       string
@@ -137,6 +138,7 @@ func NewTopicNames(prefix string) TopicNames {
 	return TopicNames{
 		Raw: prefix + "signals.raw", Matched: prefix + "signals.matched", DeadLetter: prefix + "signals.matched.dlq",
 		Enriched: prefix + "signals.enriched", Watches: prefix + "catalog.watches", AlertRules: prefix + "catalog.alert-rules",
+		Targets:      prefix + "catalog.targets",
 		RuleFailures: prefix + "alerting.rule-failures", Spikes: prefix + "trends.spikes", prefix: prefix,
 	}
 }
