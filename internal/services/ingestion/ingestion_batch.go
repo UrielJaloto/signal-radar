@@ -64,8 +64,9 @@ func (s *Service) publishChunk(ctx context.Context, chunk []SourceItem, received
 
 func (s *Service) buildInput(item SourceItem, receivedAt time.Time) signal.SignalInput {
 	return signal.SignalInput{
-		Source: s.connector.Name(), ExternalID: item.ExternalID, URL: item.URL, AuthorHandle: item.AuthorHandle,
+		Source: s.connector.Source(), ExternalID: item.ExternalID, URL: item.URL, AuthorHandle: item.AuthorHandle,
 		Language: item.Language, Text: item.Text, PublishedAt: item.PublishedAt, ReceivedAt: receivedAt,
+		Attributes: item.Attributes,
 	}
 }
 

@@ -91,6 +91,10 @@ func (c *JetstreamConnector) Name() string {
 	return blueskySource
 }
 
+func (c *JetstreamConnector) Source() string {
+	return blueskySource
+}
+
 func (c *JetstreamConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	state := &streamState{cursor: startCursor}
 	for {

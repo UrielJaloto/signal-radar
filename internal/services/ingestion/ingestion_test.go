@@ -37,6 +37,10 @@ func (f *fakeConnector) Name() string {
 	return f.name
 }
 
+func (f *fakeConnector) Source() string {
+	return f.Name()
+}
+
 func (f *fakeConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []SourceItem) error) error {
 	f.streamCalled, f.startCursor = true, startCursor
 	size := max(1, f.batchSize)
@@ -338,7 +342,8 @@ type heldAckConnector struct {
 	publishedBeforeFirstWrite []int
 }
 
-func (h *heldAckConnector) Name() string { return signal.SourceBluesky }
+func (h *heldAckConnector) Name() string   { return signal.SourceBluesky }
+func (h *heldAckConnector) Source() string { return signal.SourceBluesky }
 
 func (h *heldAckConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
 	for start := 0; start < len(h.items); start += 2 {
@@ -370,7 +375,8 @@ type failedAckConnector struct {
 	items []SourceItem
 }
 
-func (f *failedAckConnector) Name() string { return signal.SourceBluesky }
+func (f *failedAckConnector) Name() string   { return signal.SourceBluesky }
+func (f *failedAckConnector) Source() string { return signal.SourceBluesky }
 
 func (f *failedAckConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
 	for start := 0; start < len(f.items); start += 2 {
@@ -418,7 +424,8 @@ type canceledWaitConnector struct {
 	items []SourceItem
 }
 
-func (c *canceledWaitConnector) Name() string { return signal.SourceBluesky }
+func (c *canceledWaitConnector) Name() string   { return signal.SourceBluesky }
+func (c *canceledWaitConnector) Source() string { return signal.SourceBluesky }
 
 func (c *canceledWaitConnector) Stream(ctx context.Context, _ string, emit func(context.Context, []SourceItem) error) error {
 	if err := emit(ctx, nil); err != nil {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -208,7 +209,7 @@ func TestJetstreamConnector_Stream_EmitsCreatePosts(t *testing.T) {
 		ExternalID: "did:plc:abc/3l3qo2v", URL: "https://bsky.app/profile/did:plc:abc/post/3l3qo2v", AuthorHandle: "did:plc:abc",
 		Language: "en", Text: "Go 1.27 is out", PublishedAt: time.Date(2024, 9, 9, 19, 46, 2, 102000000, time.UTC), Cursor: "1725911162329308",
 	}
-	if got := result.items[0]; got != want {
+	if got := result.items[0]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("item = %+v, want %+v", got, want)
 	}
 	if connector.Name() != "bluesky" || server.readQueries()[0] != "wantedCollections=app.bsky.feed.post" {

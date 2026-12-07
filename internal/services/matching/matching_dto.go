@@ -33,6 +33,7 @@ type RawSignal struct {
 	Text         string
 	PublishedAt  time.Time
 	ReceivedAt   time.Time
+	Attributes   map[string]string
 }
 
 type TenantMatch struct {

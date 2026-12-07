@@ -36,6 +36,7 @@ const (
 	exitInvalidUsage = 2
 	readinessTimeout = 2 * time.Second
 	sourceTimeout    = 30 * time.Second
+	feedConcurrency  = 4
 )
 
 var backoff = resilience.BackoffSettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
@@ -90,7 +91,7 @@ func buildConnectors(settings config.SourceSettings, cache *redis.Connection, re
 		"bluesky":    source.NewJetstreamConnector(source.JetstreamSettings{URLs: settings.JetstreamURLs, IdleTimeout: settings.JetstreamIdleTimeout}, systemClock, backoff, recorder, logger),
 		"hackernews": source.NewHackerNewsConnector(source.HackerNewsSettings{BaseURL: settings.HackerNewsBaseURL, PollInterval: settings.HackerNewsPollInterval}, polling),
 		"github":     source.NewGitHubConnector(source.GitHubSettings{BaseURL: settings.GitHubBaseURL, PollInterval: settings.GitHubPollInterval, Token: settings.GitHubToken}, polling),
-		"feed":       source.NewFeedConnector(source.FeedSettings{URLs: settings.FeedURLs, PollInterval: settings.FeedPollInterval}, polling, redis.NewFeedItemStore(cache)),
+		"feed":       source.NewDocumentConnectors(source.DocumentSettings{PollInterval: settings.FeedPollInterval, Concurrency: feedConcurrency, Seeds: map[string][]string{"rss": settings.FeedURLs}}, polling, redis.NewFeedItemStore(cache))[0],
 	}
 }
 

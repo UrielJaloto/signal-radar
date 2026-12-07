@@ -34,6 +34,7 @@ type RawSignal struct {
 	Text          string                 `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
 	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
+	Attributes    map[string]string      `protobuf:"bytes,11,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +135,13 @@ func (x *RawSignal) GetPublishedAt() *timestamppb.Timestamp {
 func (x *RawSignal) GetReceivedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ReceivedAt
+	}
+	return nil
+}
+
+func (x *RawSignal) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
 	}
 	return nil
 }
@@ -882,7 +890,7 @@ var File_radar_events_v1_events_proto protoreflect.FileDescriptor
 
 const file_radar_events_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1cradar/events/v1/events.proto\x12\x0fradar.events.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe3\x02\n" +
+	"\x1cradar/events/v1/events.proto\x12\x0fradar.events.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xee\x03\n" +
 	"\tRawSignal\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1f\n" +
@@ -896,7 +904,13 @@ const file_radar_events_v1_events_proto_rawDesc = "" +
 	"\fpublished_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12;\n" +
 	"\vreceived_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt\"G\n" +
+	"receivedAt\x12J\n" +
+	"\n" +
+	"attributes\x18\v \x03(\v2*.radar.events.v1.RawSignal.AttributesEntryR\n" +
+	"attributes\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"G\n" +
 	"\vTenantMatch\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
 	"\twatch_ids\x18\x02 \x03(\tR\bwatchIds\"\xd0\x01\n" +
@@ -984,7 +998,7 @@ func file_radar_events_v1_events_proto_rawDescGZIP() []byte {
 	return file_radar_events_v1_events_proto_rawDescData
 }
 
-var file_radar_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_radar_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_radar_events_v1_events_proto_goTypes = []any{
 	(*RawSignal)(nil),             // 0: radar.events.v1.RawSignal
 	(*TenantMatch)(nil),           // 1: radar.events.v1.TenantMatch
@@ -996,29 +1010,31 @@ var file_radar_events_v1_events_proto_goTypes = []any{
 	(*RuleChange)(nil),            // 7: radar.events.v1.RuleChange
 	(*RuleFailure)(nil),           // 8: radar.events.v1.RuleFailure
 	(*Spike)(nil),                 // 9: radar.events.v1.Spike
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	nil,                           // 10: radar.events.v1.RawSignal.AttributesEntry
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_radar_events_v1_events_proto_depIdxs = []int32{
-	10, // 0: radar.events.v1.RawSignal.published_at:type_name -> google.protobuf.Timestamp
-	10, // 1: radar.events.v1.RawSignal.received_at:type_name -> google.protobuf.Timestamp
-	0,  // 2: radar.events.v1.MatchedSignal.signal:type_name -> radar.events.v1.RawSignal
-	1,  // 3: radar.events.v1.MatchedSignal.matches:type_name -> radar.events.v1.TenantMatch
-	10, // 4: radar.events.v1.MatchedSignal.matched_at:type_name -> google.protobuf.Timestamp
-	0,  // 5: radar.events.v1.EnrichedSignal.signal:type_name -> radar.events.v1.RawSignal
-	10, // 6: radar.events.v1.EnrichedSignal.matched_at:type_name -> google.protobuf.Timestamp
-	3,  // 7: radar.events.v1.EnrichedSignal.classification:type_name -> radar.events.v1.Classification
-	10, // 8: radar.events.v1.EnrichedSignal.classified_at:type_name -> google.protobuf.Timestamp
-	10, // 9: radar.events.v1.WatchChange.changed_at:type_name -> google.protobuf.Timestamp
-	6,  // 10: radar.events.v1.RuleChange.filters:type_name -> radar.events.v1.RuleFilters
-	10, // 11: radar.events.v1.RuleChange.changed_at:type_name -> google.protobuf.Timestamp
-	10, // 12: radar.events.v1.RuleFailure.reported_at:type_name -> google.protobuf.Timestamp
-	10, // 13: radar.events.v1.Spike.hour:type_name -> google.protobuf.Timestamp
-	10, // 14: radar.events.v1.Spike.detected_at:type_name -> google.protobuf.Timestamp
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	11, // 0: radar.events.v1.RawSignal.published_at:type_name -> google.protobuf.Timestamp
+	11, // 1: radar.events.v1.RawSignal.received_at:type_name -> google.protobuf.Timestamp
+	10, // 2: radar.events.v1.RawSignal.attributes:type_name -> radar.events.v1.RawSignal.AttributesEntry
+	0,  // 3: radar.events.v1.MatchedSignal.signal:type_name -> radar.events.v1.RawSignal
+	1,  // 4: radar.events.v1.MatchedSignal.matches:type_name -> radar.events.v1.TenantMatch
+	11, // 5: radar.events.v1.MatchedSignal.matched_at:type_name -> google.protobuf.Timestamp
+	0,  // 6: radar.events.v1.EnrichedSignal.signal:type_name -> radar.events.v1.RawSignal
+	11, // 7: radar.events.v1.EnrichedSignal.matched_at:type_name -> google.protobuf.Timestamp
+	3,  // 8: radar.events.v1.EnrichedSignal.classification:type_name -> radar.events.v1.Classification
+	11, // 9: radar.events.v1.EnrichedSignal.classified_at:type_name -> google.protobuf.Timestamp
+	11, // 10: radar.events.v1.WatchChange.changed_at:type_name -> google.protobuf.Timestamp
+	6,  // 11: radar.events.v1.RuleChange.filters:type_name -> radar.events.v1.RuleFilters
+	11, // 12: radar.events.v1.RuleChange.changed_at:type_name -> google.protobuf.Timestamp
+	11, // 13: radar.events.v1.RuleFailure.reported_at:type_name -> google.protobuf.Timestamp
+	11, // 14: radar.events.v1.Spike.hour:type_name -> google.protobuf.Timestamp
+	11, // 15: radar.events.v1.Spike.detected_at:type_name -> google.protobuf.Timestamp
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_radar_events_v1_events_proto_init() }
@@ -1032,7 +1048,7 @@ func file_radar_events_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_radar_events_v1_events_proto_rawDesc), len(file_radar_events_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

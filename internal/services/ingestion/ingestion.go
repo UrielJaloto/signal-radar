@@ -13,14 +13,18 @@ import (
 const finalCursorWriteTimeout = 5 * time.Second
 
 var dropReasons = map[error]string{
-	signal.ErrEmptyText:          "empty",
-	signal.ErrInvalidURL:         "invalid_url",
-	signal.ErrInvalidExternalID:  "invalid_external_id",
-	signal.ErrMissingPublishedAt: "missing_published_at",
+	signal.ErrEmptyText:             "empty",
+	signal.ErrInvalidURL:            "invalid_url",
+	signal.ErrInvalidExternalID:     "invalid_external_id",
+	signal.ErrMissingPublishedAt:    "missing_published_at",
+	signal.ErrTooManyAttributes:     "invalid_attributes",
+	signal.ErrInvalidAttributeKey:   "invalid_attributes",
+	signal.ErrAttributeValueTooLong: "invalid_attributes",
 }
 
 type Connector interface {
 	Name() string
+	Source() string
 	Stream(ctx context.Context, startCursor string, emit func(context.Context, []SourceItem) error) error
 }
 

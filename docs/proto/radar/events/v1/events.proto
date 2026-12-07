@@ -15,6 +15,7 @@ message RawSignal {
   string text = 8;
   google.protobuf.Timestamp published_at = 9;
   google.protobuf.Timestamp received_at = 10;
+  map<string, string> attributes = 11;
 }
 
 message TenantMatch {

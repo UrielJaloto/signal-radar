@@ -72,6 +72,10 @@ func (c *HackerNewsConnector) Name() string {
 	return hackerNewsSource
 }
 
+func (c *HackerNewsConnector) Source() string {
+	return hackerNewsSource
+}
+
 func (c *HackerNewsConnector) Stream(ctx context.Context, startCursor string, emit func(context.Context, []ingestion.SourceItem) error) error {
 	position, err := strconv.ParseInt(startCursor, 10, 64)
 	if err != nil {

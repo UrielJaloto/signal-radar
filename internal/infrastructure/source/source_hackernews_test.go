@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,7 +104,7 @@ func TestHackerNewsConnector_Poll_Cases(t *testing.T) {
 		ExternalID: "101", URL: "https://news.ycombinator.com/item?id=101", AuthorHandle: "pg", Text: "Show HN: radar\n\nGo & Kafka",
 		PublishedAt: time.Unix(1700000000, 0).UTC(), Cursor: "101",
 	}
-	if items[0] != want {
+	if !reflect.DeepEqual(items[0], want) {
 		t.Fatalf("item = %+v, want %+v", items[0], want)
 	}
 }

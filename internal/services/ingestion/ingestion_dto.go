@@ -14,6 +14,7 @@ type SourceItem struct {
 	Text         string
 	PublishedAt  time.Time
 	Cursor       string
+	Attributes   map[string]string
 }
 
 type RawSignal struct {
@@ -26,12 +27,13 @@ type RawSignal struct {
 	Text         string
 	PublishedAt  time.Time
 	ReceivedAt   time.Time
+	Attributes   map[string]string
 }
 
 func toRawSignal(item signal.Signal) RawSignal {
 	return RawSignal{
 		Source: item.Source(), ExternalID: item.ExternalID(), Fingerprint: item.Fingerprint(), URL: item.URL(),
 		AuthorHandle: item.AuthorHandle(), Language: item.Language(), Text: item.Text(),
-		PublishedAt: item.PublishedAt(), ReceivedAt: item.ReceivedAt(),
+		PublishedAt: item.PublishedAt(), ReceivedAt: item.ReceivedAt(), Attributes: item.Attributes().Values(),
 	}
 }
