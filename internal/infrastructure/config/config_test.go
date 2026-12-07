@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 )
 
 const (
@@ -402,7 +404,7 @@ func TestReadStringList_Cases(t *testing.T) {
 func TestLoadIngestSettings_Defaults(t *testing.T) {
 	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables)))
 	sources := settings.Sources
-	if err != nil || !slices.Equal(sources.Sources, []string{"bluesky", "hackernews", "github", "feed"}) || len(sources.JetstreamURLs) != 3 || sources.JetstreamIdleTimeout != 30*time.Second {
+	if err != nil || !slices.Equal(sources.Sources, signal.KnownSources()) || len(sources.JetstreamURLs) != 3 || sources.JetstreamIdleTimeout != 30*time.Second {
 		t.Fatalf("sources = %+v, error = %v", sources, err)
 	}
 	if sources.HackerNewsBaseURL != "https://hacker-news.firebaseio.com/v0" || sources.GitHubBaseURL != "https://api.github.com" || sources.GitHubToken != "" {
