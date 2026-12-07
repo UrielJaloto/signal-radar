@@ -152,11 +152,20 @@ func countRows(t *testing.T, database testDatabase, statement string) int {
 	return count
 }
 
+func countMigrationFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := migrationFiles.ReadDir("migrations")
+	if err != nil {
+		t.Fatalf("migrations: %v", err)
+	}
+	return len(entries)
+}
+
 func TestMigrator_Migrate_Idempotent(t *testing.T) {
 	created := createTestDatabase(t)
 	migrator := NewMigrator(created.connect(t, "radar_provision"))
 	first, err := migrator.Migrate(context.Background())
-	if err != nil || len(first) != 3 {
+	if err != nil || len(first) != countMigrationFiles(t) {
 		t.Fatalf("first = %v, error = %v", first, err)
 	}
 	if second, err := migrator.Migrate(context.Background()); err != nil || len(second) != 0 {
@@ -183,7 +192,7 @@ func TestMigrator_Migrate_Concurrent(t *testing.T) {
 		})
 	}
 	group.Wait()
-	if applied.Load() != 3 || appliers.Load() != 1 {
+	if int(applied.Load()) != countMigrationFiles(t) || appliers.Load() != 1 {
 		t.Fatalf("applied = %d by %d migrators", applied.Load(), appliers.Load())
 	}
 }
