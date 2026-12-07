@@ -1,7 +1,9 @@
 package config
 
 import (
+	"maps"
 	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +21,22 @@ const (
 	mastodonTagMark         = "#"
 	defaultThreadSelectors  = `whoishiring:^Ask HN: Who is hiring\?`
 	legacyFeedTargetsFormat = target.FormatRSS
+	templateSeparator       = "="
+	slugPlaceholder         = "{slug}"
 )
+
+var defaultDocumentURLTemplates = map[string]string{
+	target.FormatGreenhouse:      "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+	target.FormatLever:           "https://api.lever.co/v0/postings/{slug}?mode=json",
+	target.FormatAshby:           "https://api.ashbyhq.com/posting-api/job-board/{slug}",
+	target.FormatWorkable:        "https://apply.workable.com/api/v1/widget/accounts/{slug}",
+	target.FormatSmartRecruiters: "https://api.smartrecruiters.com/v1/companies/{slug}/postings",
+	target.FormatRecruitee:       "https://{slug}.recruitee.com/api/offers/",
+	target.FormatTeamtailor:      "https://{slug}.teamtailor.com/jobs.rss",
+	target.FormatPersonio:        "https://{slug}.jobs.personio.de/xml",
+	target.FormatGupy:            "https://portal.api.gupy.io/api/v1/jobs?careerPageName={slug}",
+	target.FormatRemotive:        "https://remotive.com/api/remote-jobs?company_name={slug}",
+}
 
 var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
@@ -28,6 +45,7 @@ var (
 
 type TargetSettings struct {
 	Documents            map[string][]string
+	DocumentURLTemplates map[string]string
 	DocumentPollInterval time.Duration
 	DocumentConcurrency  int
 	IssueRepositories    []IssueRepositorySetting
@@ -58,6 +76,7 @@ type MastodonTagSetting struct {
 func readTargetSettings(reader *Reader, legacyFeedURLs []string) TargetSettings {
 	return TargetSettings{
 		Documents:            readDocumentTargets(reader, legacyFeedURLs),
+		DocumentURLTemplates: readDocumentURLTemplates(reader),
 		DocumentPollInterval: reader.ReadDuration("RADAR_DOCUMENT_POLL_INTERVAL", DurationRule{Fallback: 15 * time.Minute, Minimum: time.Minute, Maximum: 24 * time.Hour}),
 		DocumentConcurrency:  reader.ReadInteger("RADAR_DOCUMENT_CONCURRENCY", IntegerRule{Fallback: 4, Minimum: 1, Maximum: 32}),
 		IssueRepositories:    readIssueRepositories(reader),
@@ -134,4 +153,23 @@ func isInstanceHost(instance string) bool {
 		return false
 	}
 	return strings.Contains(instance, ".")
+}
+
+func readDocumentURLTemplates(reader *Reader) map[string]string {
+	const name = "RADAR_DOCUMENT_URL_TEMPLATES"
+	templates := maps.Clone(defaultDocumentURLTemplates)
+	for _, entry := range reader.ReadStringList(name, "", len(defaultDocumentURLTemplates)) {
+		format, template, isSeparated := strings.Cut(entry, templateSeparator)
+		if !isSeparated || !target.IsSlugFormat(format) || !isDocumentURLTemplate(template) {
+			reader.addProblem(name, "invalid template "+entry)
+			continue
+		}
+		templates[format] = template
+	}
+	return templates
+}
+
+func isDocumentURLTemplate(template string) bool {
+	parsed, err := url.Parse(strings.ReplaceAll(template, slugPlaceholder, "slug"))
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && strings.Contains(template, slugPlaceholder)
 }

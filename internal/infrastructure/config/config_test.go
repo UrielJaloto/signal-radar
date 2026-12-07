@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 )
 
 const (
@@ -621,8 +622,15 @@ func TestLoadIngestSettings_NewSources(t *testing.T) {
 		"RADAR_MASTODON_TAGS":      "mastodon.social#gojobs,Fosstodon.org#golang",
 		"RADAR_FEED_URLS":          "https://golang.cafe/rss",
 	}
+	valid["RADAR_DOCUMENT_URL_TEMPLATES"] = "greenhouse=https://boards.test/{slug}/jobs"
 	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, valid)))
 	targets := settings.Targets
+	if targets.DocumentURLTemplates["greenhouse"] != "https://boards.test/{slug}/jobs" {
+		t.Fatalf("templates = %v", targets.DocumentURLTemplates)
+	}
+	delete(valid, "RADAR_DOCUMENT_URL_TEMPLATES")
+	settings, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, valid)))
+	targets = settings.Targets
 	if err != nil || !slices.Equal(targets.Documents["greenhouse"], []string{"acme"}) || !slices.Equal(targets.Documents["rss"], []string{"https://golang.cafe/rss"}) {
 		t.Fatalf("documents = %v, error = %v", targets.Documents, err)
 	}
@@ -633,20 +641,26 @@ func TestLoadIngestSettings_NewSources(t *testing.T) {
 		t.Fatalf("selectors = %+v", targets.ThreadSelectors)
 	}
 	if targets.MastodonTags[1] != (MastodonTagSetting{Instance: "fosstodon.org", Tag: "golang"}) || targets.DocumentPollInterval != 15*time.Minute || targets.MastodonPollInterval != 2*time.Minute ||
-		targets.ProbeInterval != 10*time.Minute || targets.ProbeRate != 20 || targets.MaximumActiveTargets != 500 {
+		targets.ProbeInterval != 10*time.Minute || targets.ProbeRate != 20 || targets.MaximumActiveTargets != 500 ||
+		targets.DocumentURLTemplates["lever"] != "https://api.lever.co/v0/postings/{slug}?mode=json" || len(targets.DocumentURLTemplates) != len(target.SlugFormats()) {
 		t.Fatalf("tags = %+v", targets)
 	}
 	cases := map[string]string{
-		"RADAR_DOCUMENT_TARGETS=workday:acme":         "RADAR_DOCUMENT_TARGETS: invalid target workday:acme",
-		"RADAR_DOCUMENT_TARGETS=greenhouse:a/b":       "RADAR_DOCUMENT_TARGETS: invalid target greenhouse:a/b",
-		"RADAR_DOCUMENT_TARGETS=greenhouse":           "RADAR_DOCUMENT_TARGETS: invalid target greenhouse",
-		"RADAR_MASTODON_TAGS=10.0.0.1#golang":         "RADAR_MASTODON_TAGS: invalid tag 10.0.0.1#golang",
-		"RADAR_MASTODON_TAGS=evil.example/x#golang":   "RADAR_MASTODON_TAGS: invalid tag evil.example/x#golang",
-		"RADAR_MASTODON_TAGS=mastodon.social#go-lang": "RADAR_MASTODON_TAGS: invalid tag mastodon.social#go-lang",
-		"RADAR_MASTODON_TAGS=localhost#golang":        "RADAR_MASTODON_TAGS: invalid tag localhost#golang",
-		"RADAR_ISSUE_REPOSITORIES=acme":               "RADAR_ISSUE_REPOSITORIES: invalid repository acme",
-		"RADAR_THREAD_SELECTORS=whoishiring:(":        "RADAR_THREAD_SELECTORS: invalid selector whoishiring:(",
-		"RADAR_THREAD_SELECTORS=:^Ask":                "RADAR_THREAD_SELECTORS: invalid selector :^Ask",
+		"RADAR_DOCUMENT_TARGETS=workday:acme":                   "RADAR_DOCUMENT_TARGETS: invalid target workday:acme",
+		"RADAR_DOCUMENT_TARGETS=greenhouse:a/b":                 "RADAR_DOCUMENT_TARGETS: invalid target greenhouse:a/b",
+		"RADAR_DOCUMENT_TARGETS=greenhouse":                     "RADAR_DOCUMENT_TARGETS: invalid target greenhouse",
+		"RADAR_MASTODON_TAGS=10.0.0.1#golang":                   "RADAR_MASTODON_TAGS: invalid tag 10.0.0.1#golang",
+		"RADAR_MASTODON_TAGS=evil.example/x#golang":             "RADAR_MASTODON_TAGS: invalid tag evil.example/x#golang",
+		"RADAR_MASTODON_TAGS=mastodon.social#go-lang":           "RADAR_MASTODON_TAGS: invalid tag mastodon.social#go-lang",
+		"RADAR_MASTODON_TAGS=localhost#golang":                  "RADAR_MASTODON_TAGS: invalid tag localhost#golang",
+		"RADAR_ISSUE_REPOSITORIES=acme":                         "RADAR_ISSUE_REPOSITORIES: invalid repository acme",
+		"RADAR_THREAD_SELECTORS=whoishiring:(":                  "RADAR_THREAD_SELECTORS: invalid selector whoishiring:(",
+		"RADAR_THREAD_SELECTORS=:^Ask":                          "RADAR_THREAD_SELECTORS: invalid selector :^Ask",
+		"RADAR_DOCUMENT_URL_TEMPLATES=rss=https://x/{slug}":     "RADAR_DOCUMENT_URL_TEMPLATES: invalid template rss=https://x/{slug}",
+		"RADAR_DOCUMENT_URL_TEMPLATES=lever=http://x/{slug}":    "RADAR_DOCUMENT_URL_TEMPLATES: invalid template lever=http://x/{slug}",
+		"RADAR_DOCUMENT_URL_TEMPLATES=lever=https://x/static":   "RADAR_DOCUMENT_URL_TEMPLATES: invalid template lever=https://x/static",
+		"RADAR_DOCUMENT_URL_TEMPLATES=lever":                    "RADAR_DOCUMENT_URL_TEMPLATES: invalid template lever",
+		"RADAR_DOCUMENT_URL_TEMPLATES=lever=https://%zz/{slug}": "RADAR_DOCUMENT_URL_TEMPLATES: invalid template lever=https://%zz/{slug}",
 	}
 	for assignment, problem := range cases {
 		name, value, _ := strings.Cut(assignment, "=")

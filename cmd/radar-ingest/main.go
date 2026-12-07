@@ -132,7 +132,9 @@ func buildConnectors(settings config.IngestSettings, cache *redis.Connection, re
 
 func buildDocumentConnectors(settings config.IngestSettings, polling source.PollingDependencies, cache *redis.Connection) []*source.DocumentConnector {
 	targets := settings.Targets
-	documentSettings := source.DocumentSettings{PollInterval: targets.DocumentPollInterval, Concurrency: targets.DocumentConcurrency, Seeds: targets.Documents}
+	documentSettings := source.DocumentSettings{
+		PollInterval: targets.DocumentPollInterval, Concurrency: targets.DocumentConcurrency, Seeds: targets.Documents, URLTemplates: targets.DocumentURLTemplates,
+	}
 	feedSettings := documentSettings
 	feedSettings.PollInterval = settings.Sources.FeedPollInterval
 	seen, history := redis.NewFeedItemStore(cache), redis.NewDocumentHistoryStore(cache)
