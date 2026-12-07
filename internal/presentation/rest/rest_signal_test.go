@@ -21,12 +21,19 @@ type fakeInsight struct {
 	summarized insight.SummaryInput
 	trended    insight.TrendInput
 	delivered  insight.DeliveryListInput
+	changed    insight.StatusInput
 	failure    error
+}
+
+func (f *fakeInsight) ChangeStatus(_ context.Context, _ actor.Actor, input insight.StatusInput) error {
+	f.changed = input
+	return f.failure
 }
 
 func (f *fakeInsight) Search(_ context.Context, _ actor.Actor, input insight.SearchInput) (insight.SearchPage, error) {
 	f.searched = input
-	return insight.SearchPage{Signals: []insight.SignalView{{ID: "s-1", PublishedAt: testInstant}}, NextCursor: "n"}, f.failure
+	views := []insight.SignalView{{ID: "s-1", PublishedAt: testInstant}, {ID: "s-2", Status: "new", Attributes: map[string]string{"title": "Go"}}}
+	return insight.SearchPage{Signals: views, NextCursor: "n"}, f.failure
 }
 
 func (f *fakeInsight) Summarize(_ context.Context, _ actor.Actor, input insight.SummaryInput) (insight.SummaryResult, error) {
@@ -96,6 +103,25 @@ func TestSignalHandler_SummaryTrendDeliveries(t *testing.T) {
 	for _, call := range []http.HandlerFunc{handler.SummarizeSignals, handler.ReadTrend, handler.ListDeliveries} {
 		if response := serve(call, resourceRequest(t, http.MethodGet, "/v1/x", "")); response.Code != http.StatusNotFound {
 			t.Fatalf("service failure = %d", response.Code)
+		}
+	}
+}
+
+func TestSignalHandler_ChangeStatus_Cases(t *testing.T) {
+	signals := &fakeInsight{}
+	handler := http.HandlerFunc(NewSignalHandler(signals).ChangeStatus)
+	request := withPathValue(resourceRequest(t, http.MethodPatch, "/v1/signals/fp-1", `{"status":"done"}`), "fingerprint", "fp-1")
+	if response := serve(handler, request); response.Code != http.StatusNoContent || signals.changed != (insight.StatusInput{Fingerprint: "fp-1", Status: "done"}) {
+		t.Fatalf("response = %d, input = %+v", response.Code, signals.changed)
+	}
+	if response := serve(handler, resourceRequest(t, http.MethodPatch, "/v1/signals/fp-1", `{"state":"done"}`)); response.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field = %d", response.Code)
+	}
+	cases := map[error]int{insight.ErrInvalidStatus: http.StatusUnprocessableEntity, insight.ErrSignalNotFound: http.StatusNotFound, insight.ErrForbidden: http.StatusForbidden}
+	for failure, want := range cases {
+		signals.failure = failure
+		if response := serve(handler, resourceRequest(t, http.MethodPatch, "/v1/signals/fp-1", `{"status":"done"}`)); response.Code != want {
+			t.Fatalf("%v = %d, want %d", failure, response.Code, want)
 		}
 	}
 }

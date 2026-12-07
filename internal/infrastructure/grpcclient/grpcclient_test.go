@@ -96,6 +96,15 @@ type queryServer struct {
 	searchError  error
 	searchAnswer *queryv1.SearchResponse
 	received     chan *queryv1.SearchRequest
+	statusError  error
+	lastStatus   *queryv1.ChangeStatusRequest
+}
+
+func (s *queryServer) ChangeStatus(_ context.Context, request *queryv1.ChangeStatusRequest) (*queryv1.ChangeStatusResponse, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	s.lastStatus = request
+	return &queryv1.ChangeStatusResponse{}, s.statusError
 }
 
 func (s *queryServer) Search(ctx context.Context, request *queryv1.SearchRequest) (*queryv1.SearchResponse, error) {
@@ -346,5 +355,20 @@ func TestDialMutual_BuildsAClientForTheTargetHost(t *testing.T) {
 	defer connection.Close()
 	if target := connection.Target(); target != settings.Target {
 		t.Fatalf("target = %q, want %q", target, settings.Target)
+	}
+}
+
+func TestQueryClient_ChangeSignalStatus(t *testing.T) {
+	servers, connection := startServers(t, 5*time.Second)
+	client := NewQueryClient(connection, settingsOf(5*time.Second))
+	if err := client.ChangeSignalStatus(t.Context(), insight.StatusRequest{TenantID: "t-1", Fingerprint: "fp-1", Status: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if received := servers.query.lastStatus; received.GetTenantId() != "t-1" || received.GetSignalId() != "fp-1" || received.GetStatus() != "done" {
+		t.Fatalf("received = %v", received)
+	}
+	servers.query.statusError = status.Error(codes.NotFound, "signal not found")
+	if err := client.ChangeSignalStatus(t.Context(), insight.StatusRequest{TenantID: "t-1", Fingerprint: "ghost", Status: "done"}); !errors.Is(err, insight.ErrSignalNotFound) {
+		t.Fatalf("error = %v", err)
 	}
 }

@@ -45,6 +45,7 @@ func listSignalRoutes(signals *SignalHandler) []resourceRoute {
 		{"GET /v1/watches/{id}/trend", signals.ReadTrend},
 		{"GET /v1/signals", signals.SearchSignals},
 		{"GET /v1/signals/summary", signals.SummarizeSignals},
+		{"PATCH /v1/signals/{fingerprint}", signals.ChangeStatus},
 		{"GET /v1/alert-rules/{id}/deliveries", signals.ListDeliveries},
 	}
 }

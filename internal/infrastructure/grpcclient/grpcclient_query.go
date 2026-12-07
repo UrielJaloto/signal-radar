@@ -64,6 +64,16 @@ func (c QueryClient) SummarizeSignals(ctx context.Context, request insight.Summa
 	return insight.SummaryResult{BySource: response.GetBySource(), BySentiment: response.GetBySentiment(), TopTopics: topics}, nil
 }
 
+func (c QueryClient) ChangeSignalStatus(ctx context.Context, request insight.StatusRequest) error {
+	ctx, cancel := c.caller.applyDeadline(ctx)
+	defer cancel()
+	_, err := c.client.ChangeStatus(ctx, &queryv1.ChangeStatusRequest{TenantId: request.TenantID, SignalId: request.Fingerprint, Status: request.Status})
+	if err != nil {
+		return c.caller.translateError(err, insight.ErrSignalNotFound)
+	}
+	return nil
+}
+
 func toSearchRequest(request insight.SearchRequest) *queryv1.SearchRequest {
 	filters := request.Filters
 	return &queryv1.SearchRequest{
@@ -80,6 +90,7 @@ func toSignalView(wire *queryv1.Signal) insight.SignalView {
 	return insight.SignalView{
 		ID: wire.GetId(), Source: wire.GetSource(), URL: wire.GetUrl(), Text: wire.GetText(), Language: wire.GetLanguage(),
 		Sentiment: sentimentsFromWire[wire.GetSentiment()], Topics: wire.GetTopics(), IsJobPosting: wire.GetIsJobPosting(),
-		PublishedAt: decodeTimestamp(wire.GetPublishedAt()),
+		PublishedAt: decodeTimestamp(wire.GetPublishedAt()), Status: wire.GetStatus(), URLs: wire.GetUrls(), Sources: wire.GetSources(),
+		Attributes: wire.GetAttributes(),
 	}
 }

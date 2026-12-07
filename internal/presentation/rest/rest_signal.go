@@ -17,6 +17,11 @@ type SignalInsight interface {
 	Summarize(ctx context.Context, requester actor.Actor, input insight.SummaryInput) (insight.SummaryResult, error)
 	ReadTrend(ctx context.Context, requester actor.Actor, input insight.TrendInput) ([]insight.PointOutput, error)
 	ListDeliveries(ctx context.Context, requester actor.Actor, input insight.DeliveryListInput) (insight.DeliveryListPage, error)
+	ChangeStatus(ctx context.Context, requester actor.Actor, input insight.StatusInput) error
+}
+
+type changeStatusRequest struct {
+	Status string `json:"status"`
 }
 
 type SignalHandler struct {
@@ -59,6 +64,20 @@ func parseSearchInput(request *http.Request) (insight.SearchInput, error) {
 		WatchID: query.Get("watch_id"), Source: query.Get("source"), Topic: query.Get("topic"), Sentiment: query.Get("sentiment"), IsJobPostingOnly: isJobPostingOnly,
 	}
 	return insight.SearchInput{Query: query.Get("q"), Filters: filters, From: from, To: to, Cursor: cursor, Limit: limit}, nil
+}
+
+func (h *SignalHandler) ChangeStatus(writer http.ResponseWriter, request *http.Request) {
+	var body changeStatusRequest
+	if err := decodeJSON(request, &body); err != nil {
+		writeError(writer, request, err)
+		return
+	}
+	input := insight.StatusInput{Fingerprint: request.PathValue("fingerprint"), Status: body.Status}
+	if err := h.insight.ChangeStatus(request.Context(), readActor(request.Context()), input); err != nil {
+		writeError(writer, request, err)
+		return
+	}
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func (h *SignalHandler) SummarizeSignals(writer http.ResponseWriter, request *http.Request) {

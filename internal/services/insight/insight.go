@@ -9,6 +9,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
 	"github.com/UrielJaloto/signal-radar/internal/domain/alert"
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/tenant"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
@@ -17,16 +18,19 @@ import (
 const maximumPeriod = 90 * 24 * time.Hour
 
 var (
-	ErrForbidden     = errors.New("forbidden")
-	ErrInvalidPeriod = errors.New("invalid period")
-	ErrMissingWatch  = errors.New("missing watch")
-	ErrWatchNotFound = errors.New("watch not found")
-	ErrRuleNotFound  = errors.New("alert rule not found")
+	ErrForbidden      = errors.New("forbidden")
+	ErrInvalidPeriod  = errors.New("invalid period")
+	ErrMissingWatch   = errors.New("missing watch")
+	ErrWatchNotFound  = errors.New("watch not found")
+	ErrRuleNotFound   = errors.New("alert rule not found")
+	ErrSignalNotFound = errors.New("signal not found")
+	ErrInvalidStatus  = signal.ErrInvalidStatus
 )
 
 type SignalSearcher interface {
 	SearchSignals(ctx context.Context, request SearchRequest) (SearchResult, error)
 	SummarizeSignals(ctx context.Context, request SummaryRequest) (SummaryResult, error)
+	ChangeSignalStatus(ctx context.Context, request StatusRequest) error
 }
 
 type TrendReader interface {
@@ -94,6 +98,20 @@ func parseOptionalQuery(text string) (watch.Query, error) {
 		return watch.Query{}, nil
 	}
 	return watch.ParseQuery(text)
+}
+
+func (s *Service) ChangeStatus(ctx context.Context, requester actor.Actor, input StatusInput) error {
+	if err := authorizeRequester(ctx, requester, tenant.PermissionWriteWatches); err != nil {
+		return err
+	}
+	if err := signal.ValidateTriageStatus(input.Status); err != nil {
+		return err
+	}
+	request := StatusRequest{TenantID: requester.TenantID(), Fingerprint: input.Fingerprint, Status: input.Status}
+	if err := s.signals.ChangeSignalStatus(ctx, request); err != nil {
+		return fmt.Errorf("changing signal status: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) Summarize(ctx context.Context, requester actor.Actor, input SummaryInput) (SummaryResult, error) {

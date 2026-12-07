@@ -72,7 +72,7 @@ var problemRules = []problemRule{
 	}},
 	{status: http.StatusNotFound, sentinels: []error{
 		catalog.ErrWatchNotFound, rulebook.ErrWatchNotFound, rulebook.ErrRuleNotFound, insight.ErrWatchNotFound, insight.ErrRuleNotFound,
-		access.ErrKeyNotFound, membership.ErrMemberNotFound, live.ErrWatchNotFound,
+		insight.ErrSignalNotFound, access.ErrKeyNotFound, membership.ErrMemberNotFound, live.ErrWatchNotFound,
 	}},
 	{status: http.StatusConflict, sentinels: []error{idempotency.ErrKeyReused, membership.ErrMemberExists, membership.ErrLastOwner, watch.ErrDuplicateName, apikey.ErrAlreadyRevoked}},
 	{status: http.StatusRequestEntityTooLarge, sentinels: []error{errBodyTooLarge}},
@@ -81,7 +81,7 @@ var problemRules = []problemRule{
 		watch.ErrInvalidQuery, watch.ErrInvalidWatchName, watch.ErrInvalidSource, watch.ErrInvalidLanguage, alert.ErrInvalidKind,
 		alert.ErrInvalidFilter, alert.ErrInvalidRule, alert.ErrBlockedDestination, apikey.ErrUnknownScope, apikey.ErrNoScope,
 		apikey.ErrInvalidKeyName, tenant.ErrInvalidEmail, tenant.ErrInvalidRole, trend.ErrInvalidWindow, insight.ErrInvalidPeriod, insight.ErrMissingWatch,
-		live.ErrTooManyWatches, catalog.ErrWatchLimitReached, rulebook.ErrRuleLimitReached,
+		insight.ErrInvalidStatus, live.ErrTooManyWatches, catalog.ErrWatchLimitReached, rulebook.ErrRuleLimitReached,
 	}},
 	{status: http.StatusServiceUnavailable, sentinels: []error{signin.ErrProviderUnavailable}, isMatching: isUnavailable},
 }

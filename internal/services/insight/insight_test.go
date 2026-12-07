@@ -11,6 +11,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/alert"
 	"github.com/UrielJaloto/signal-radar/internal/domain/apikey"
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/tenant"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
@@ -36,6 +37,12 @@ type insightReaders struct {
 	finderError  error
 	lastSearch   SearchRequest
 	lastDelivery DeliveryRequest
+	lastStatus   StatusRequest
+}
+
+func (r *insightReaders) ChangeSignalStatus(_ context.Context, request StatusRequest) error {
+	r.lastStatus = request
+	return r.readerError
 }
 
 func newInsightReaders() *insightReaders {
@@ -286,5 +293,33 @@ func TestService_Methods_PropagateCancellation(t *testing.T) {
 	}
 	if len(readers.tenantIDs) != 0 {
 		t.Fatalf("readers called %d times", len(readers.tenantIDs))
+	}
+}
+
+func TestService_ChangeStatus_Cases(t *testing.T) {
+	cases := []struct {
+		name      string
+		role      string
+		input     StatusInput
+		readerErr error
+		want      error
+	}{
+		{name: "editor marks done", role: tenant.RoleEditor, input: StatusInput{Fingerprint: "fp", Status: signal.StatusDone}},
+		{name: "viewer forbidden", role: tenant.RoleViewer, input: StatusInput{Fingerprint: "fp", Status: signal.StatusDone}, want: ErrForbidden},
+		{name: "withdrawn not settable", role: tenant.RoleOwner, input: StatusInput{Fingerprint: "fp", Status: signal.StatusWithdrawn}, want: ErrInvalidStatus},
+		{name: "unknown signal", role: tenant.RoleOwner, input: StatusInput{Fingerprint: "ghost", Status: signal.StatusNew}, readerErr: ErrSignalNotFound, want: ErrSignalNotFound},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			readers := newInsightReaders()
+			readers.readerError = testCase.readerErr
+			err := newService(readers).ChangeStatus(context.Background(), userActor(t, "t1", testCase.role), testCase.input)
+			if !errors.Is(err, testCase.want) || (testCase.want == nil && err != nil) {
+				t.Fatalf("error = %v, want %v", err, testCase.want)
+			}
+			if testCase.want == nil && readers.lastStatus != (StatusRequest{TenantID: "t1", Fingerprint: "fp", Status: signal.StatusDone}) {
+				t.Fatalf("request = %+v", readers.lastStatus)
+			}
+		})
 	}
 }

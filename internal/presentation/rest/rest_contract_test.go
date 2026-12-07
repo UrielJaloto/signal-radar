@@ -75,6 +75,7 @@ func registeredOperations(t *testing.T) map[string]string {
 		"GET /v1/alert-rules/{id}/deliveries": "ListDeliveries", "POST /v1/api-keys": "IssueKey", "GET /v1/api-keys": "ListKeys",
 		"DELETE /v1/api-keys/{id}": "RevokeKey", "POST /v1/members": "InviteMember", "GET /v1/members": "ListMembers",
 		"PATCH /v1/members/{email}": "ChangeMemberRole", "DELETE /v1/members/{email}": "RemoveMember", "GET /v1/audit": "ListAudit",
+		"PATCH /v1/signals/{fingerprint}": "ChangeStatus",
 	}
 	for pattern := range operations {
 		if pattern == livePattern {

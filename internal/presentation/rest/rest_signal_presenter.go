@@ -7,15 +7,19 @@ import (
 )
 
 type signalResponse struct {
-	ID           string    `json:"id"`
-	Source       string    `json:"source"`
-	URL          string    `json:"url"`
-	Text         string    `json:"text"`
-	Language     string    `json:"language"`
-	Sentiment    string    `json:"sentiment"`
-	Topics       []string  `json:"topics"`
-	IsJobPosting bool      `json:"is_job_posting"`
-	PublishedAt  time.Time `json:"published_at"`
+	ID           string            `json:"id"`
+	Source       string            `json:"source"`
+	URL          string            `json:"url"`
+	Text         string            `json:"text"`
+	Language     string            `json:"language"`
+	Sentiment    string            `json:"sentiment"`
+	Topics       []string          `json:"topics"`
+	IsJobPosting bool              `json:"is_job_posting"`
+	PublishedAt  time.Time         `json:"published_at"`
+	Status       string            `json:"status"`
+	URLs         []string          `json:"urls"`
+	Sources      []string          `json:"sources"`
+	Attributes   map[string]string `json:"attributes"`
 }
 
 type topicCountResponse struct {
@@ -52,7 +56,15 @@ func toSignalResponse(view insight.SignalView) signalResponse {
 	return signalResponse{
 		ID: view.ID, Source: view.Source, URL: view.URL, Text: view.Text, Language: view.Language, Sentiment: view.Sentiment,
 		Topics: ensureStrings(view.Topics), IsJobPosting: view.IsJobPosting, PublishedAt: view.PublishedAt,
+		Status: view.Status, URLs: ensureStrings(view.URLs), Sources: ensureStrings(view.Sources), Attributes: ensureAttributes(view.Attributes),
 	}
+}
+
+func ensureAttributes(attributes map[string]string) map[string]string {
+	if attributes == nil {
+		return map[string]string{}
+	}
+	return attributes
 }
 
 func toSummaryResponse(summary insight.SummaryResult) summaryResponse {

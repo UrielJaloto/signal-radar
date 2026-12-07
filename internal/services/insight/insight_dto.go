@@ -82,6 +82,21 @@ type SignalView struct {
 	Topics       []string
 	IsJobPosting bool
 	PublishedAt  time.Time
+	Status       string
+	URLs         []string
+	Sources      []string
+	Attributes   map[string]string
+}
+
+type StatusInput struct {
+	Fingerprint string
+	Status      string
+}
+
+type StatusRequest struct {
+	TenantID    string
+	Fingerprint string
+	Status      string
 }
 
 type SearchResult struct {
