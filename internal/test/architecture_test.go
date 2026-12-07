@@ -46,6 +46,7 @@ var domainOrder = map[string][]string{
 	"actor":  {"tenant", "apikey"},
 	"audit":  {"tenant"},
 	"signal": {},
+	"target": {},
 	"watch":  {"tenant", "signal"},
 	"match":  {"watch", "signal"},
 	"trend":  {"watch"},

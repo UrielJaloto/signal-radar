@@ -69,12 +69,28 @@ func TestNewSignal_NormalizesFields(t *testing.T) {
 
 func TestKnownSources_ListsEverySourceAndReturnsACopy(t *testing.T) {
 	sources := KnownSources()
-	want := []string{SourceBluesky, SourceHackerNews, SourceGitHub, SourceFeed}
+	want := []string{SourceBluesky, SourceHackerNews, SourceGitHub, SourceFeed, SourceDocument, SourceIssue, SourceThread, SourceMastodon}
 	if !slices.Equal(sources, want) {
 		t.Fatalf("KnownSources() = %v, want %v", sources, want)
 	}
 	sources[0] = "changed"
 	if KnownSources()[0] != SourceBluesky {
 		t.Fatal("KnownSources returned the shared slice")
+	}
+}
+
+func TestNewSignal_Attributes(t *testing.T) {
+	input := validSignalInput()
+	input.Attributes = map[string]string{AttributeOrganization: "Acme"}
+	created, err := NewSignal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Attributes().Value(AttributeOrganization) != "Acme" {
+		t.Fatalf("attributes = %v", created.Attributes().Values())
+	}
+	input.Attributes = map[string]string{"Bad": "x"}
+	if _, err := NewSignal(input); !errors.Is(err, ErrInvalidAttributeKey) {
+		t.Fatalf("error = %v, want %v", err, ErrInvalidAttributeKey)
 	}
 }

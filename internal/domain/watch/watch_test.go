@@ -65,7 +65,7 @@ func TestNewWatch_OmittedSourcesMeanEverySource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"bluesky", "feed", "github", "hackernews"}; !slices.Equal(watch.Sources(), want) {
+	if want := []string{"bluesky", "document", "feed", "github", "hackernews", "issue", "mastodon", "thread"}; !slices.Equal(watch.Sources(), want) {
 		t.Fatalf("sources = %v, want %v", watch.Sources(), want)
 	}
 }
