@@ -1,5 +1,9 @@
 package discovery
 
+import "errors"
+
+var ErrUnknownTarget = errors.New("unknown target")
+
 type Mention struct {
 	Text         string
 	URL          string
@@ -12,3 +16,10 @@ const (
 	ProbeValid ProbeOutcome = iota
 	ProbeInvalid
 )
+
+type HealthReport struct {
+	Format    string
+	Reference string
+	Items     int
+	IsFailure bool
+}

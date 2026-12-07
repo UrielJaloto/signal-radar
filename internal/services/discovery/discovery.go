@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/target"
@@ -10,6 +11,7 @@ import (
 
 type Catalog interface {
 	IsKnown(key string) bool
+	FindTarget(key string) (target.Target, bool)
 	ListTargets() []target.Target
 }
 
@@ -45,10 +47,12 @@ type Dependencies struct {
 type Service struct {
 	settings     Settings
 	dependencies Dependencies
+	healthMutex  sync.Mutex
+	tracked      map[string]target.Target
 }
 
 func NewService(settings Settings, dependencies Dependencies) *Service {
-	return &Service{settings: settings, dependencies: dependencies}
+	return &Service{settings: settings, dependencies: dependencies, tracked: map[string]target.Target{}}
 }
 
 func (s *Service) ExtractCandidates(ctx context.Context, batch []Mention) error {

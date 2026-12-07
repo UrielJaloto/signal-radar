@@ -24,6 +24,14 @@ func (c *memoryCatalog) IsKnown(key string) bool {
 	return slices.ContainsFunc(c.targets, func(known target.Target) bool { return known.Key() == key })
 }
 
+func (c *memoryCatalog) FindTarget(key string) (target.Target, bool) {
+	index := slices.IndexFunc(c.targets, func(known target.Target) bool { return known.Key() == key })
+	if index < 0 {
+		return target.Target{}, false
+	}
+	return c.targets[index], true
+}
+
 func (c *memoryCatalog) ListTargets() []target.Target {
 	return slices.Clone(c.targets)
 }
@@ -218,5 +226,55 @@ func TestDiscoveryService_ProbeCandidates_NothingProbeable(t *testing.T) {
 	service := newTestService(catalog, publisher, &scriptedProber{}, fixedLease{isHeld: true}, Settings{ProbeRate: 5, MaximumActive: 5})
 	if err := service.ProbeCandidates(context.Background()); err != nil {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestDiscoveryService_RecordHealth_PausesAfterTenFailures(t *testing.T) {
+	catalog := &memoryCatalog{targets: []target.Target{newTestTarget(t, target.FormatLever, "acme", target.StateActive, probeNow.Add(-time.Hour))}}
+	publisher := &recordingPublisher{}
+	service := newTestService(catalog, publisher, &scriptedProber{}, fixedLease{}, Settings{})
+	failure := HealthReport{Format: target.FormatLever, Reference: "acme", IsFailure: true}
+	for attempt := range target.MaximumConsecutiveFailures {
+		if err := service.RecordHealth(context.Background(), failure); err != nil {
+			t.Fatalf("failure %d: %v", attempt+1, err)
+		}
+		if attempt < target.MaximumConsecutiveFailures-1 && len(publisher.published) != 0 {
+			t.Fatalf("published after %d failures", attempt+1)
+		}
+	}
+	if len(publisher.published) != 1 || publisher.published[0].State() != target.StatePaused {
+		t.Fatalf("published = %v", collectKeys(publisher.published))
+	}
+	if counts := service.CountTargetsByState(); counts[target.StateActive] != 1 {
+		t.Fatalf("counts = %v", counts)
+	}
+}
+
+func TestDiscoveryService_RecordHealth_Errors(t *testing.T) {
+	catalog := &memoryCatalog{targets: []target.Target{newTestTarget(t, target.FormatLever, "acme", target.StateActive, probeNow.Add(-time.Hour))}}
+	publisher := &recordingPublisher{err: errPublish}
+	service := newTestService(catalog, publisher, &scriptedProber{}, fixedLease{}, Settings{})
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "ghost"}); !errors.Is(err, ErrUnknownTarget) {
+		t.Fatalf("unknown error = %v", err)
+	}
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme", Items: 3}); err != nil {
+		t.Fatalf("success error = %v", err)
+	}
+	for range target.MaximumConsecutiveFailures - 1 {
+		service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme", IsFailure: true})
+	}
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme", IsFailure: true}); !errors.Is(err, errPublish) {
+		t.Fatalf("publish error = %v", err)
+	}
+	publisher.err = nil
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme", IsFailure: true}); err != nil {
+		t.Fatalf("retried pause error = %v", err)
+	}
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme"}); !errors.Is(err, target.ErrInvalidTargetTransition) {
+		t.Fatalf("transition error = %v", err)
+	}
+	catalog.targets = []target.Target{newTestTarget(t, target.FormatLever, "acme", target.StateActive, probeNow.Add(time.Minute))}
+	if err := service.RecordHealth(context.Background(), HealthReport{Format: target.FormatLever, Reference: "acme"}); err != nil {
+		t.Fatalf("reactivated error = %v", err)
 	}
 }
