@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -361,5 +362,26 @@ func TestCursorStore_RoundTrip(t *testing.T) {
 	}
 	if cursor, err := store.ReadCursor(context.Background(), source); err != nil || cursor != "c-42" {
 		t.Fatalf("cursor = %q, error = %v", cursor, err)
+	}
+}
+
+func TestDocumentHistoryStore_RoundTrip(t *testing.T) {
+	connection, targetKey := connectAdmin(t), buildTestKey(t)
+	store := NewDocumentHistoryStore(connection)
+	if older, newer, err := store.ReadSnapshots(context.Background(), targetKey); err != nil || older != nil || newer != nil {
+		t.Fatalf("unset = %v, %v, error = %v", older, newer, err)
+	}
+	if err := store.WriteSnapshots(context.Background(), targetKey, []string{"a"}, []string{"a", "b"}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	older, newer, err := store.ReadSnapshots(context.Background(), targetKey)
+	if err != nil || !slices.Equal(older, []string{"a"}) || !slices.Equal(newer, []string{"a", "b"}) {
+		t.Fatalf("snapshots = %v, %v, error = %v", older, newer, err)
+	}
+	if err := connection.client.Set(context.Background(), documentHistoryPrefix+targetKey, "{", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.ReadSnapshots(context.Background(), targetKey); err == nil {
+		t.Fatal("corrupt history was accepted")
 	}
 }

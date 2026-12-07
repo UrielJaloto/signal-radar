@@ -91,7 +91,7 @@ func buildConnectors(settings config.SourceSettings, cache *redis.Connection, re
 		"bluesky":    source.NewJetstreamConnector(source.JetstreamSettings{URLs: settings.JetstreamURLs, IdleTimeout: settings.JetstreamIdleTimeout}, systemClock, backoff, recorder, logger),
 		"hackernews": source.NewHackerNewsConnector(source.HackerNewsSettings{BaseURL: settings.HackerNewsBaseURL, PollInterval: settings.HackerNewsPollInterval}, polling),
 		"github":     source.NewGitHubConnector(source.GitHubSettings{BaseURL: settings.GitHubBaseURL, PollInterval: settings.GitHubPollInterval, Token: settings.GitHubToken}, polling),
-		"feed":       source.NewDocumentConnectors(source.DocumentSettings{PollInterval: settings.FeedPollInterval, Concurrency: feedConcurrency, Seeds: map[string][]string{"rss": settings.FeedURLs}}, polling, redis.NewFeedItemStore(cache))[0],
+		"feed":       source.NewDocumentConnectors(source.DocumentSettings{PollInterval: settings.FeedPollInterval, Concurrency: feedConcurrency, Seeds: map[string][]string{"rss": settings.FeedURLs}}, polling, redis.NewFeedItemStore(cache), redis.NewDocumentHistoryStore(cache))[0],
 	}
 }
 

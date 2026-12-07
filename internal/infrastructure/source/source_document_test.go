@@ -107,7 +107,7 @@ func startFeeds(t *testing.T, servers ...*feedServer) (*DocumentConnector, *memo
 	dependencies.Client = httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: pool}, FollowsRedirects: true})
 	seen := &memorySeen{seen: map[string]bool{}}
 	settings := DocumentSettings{PollInterval: time.Minute, Concurrency: 4, Seeds: map[string][]string{target.FormatRSS: urls}}
-	return NewDocumentConnectors(settings, dependencies, seen)[0], seen, clock
+	return NewDocumentConnectors(settings, dependencies, seen, newMemoryHistory())[0], seen, clock
 }
 
 func TestRSSFormat_ParseItems_RSSAndAtom(t *testing.T) {
@@ -398,7 +398,7 @@ func TestDocumentConnector_ReplaceTargets_DuringPoll(t *testing.T) {
 		Seeds:        map[string][]string{target.FormatAshby: {"old-one", "old-two"}},
 	}
 	format := buildSlugFormat(target.FormatAshby, settings.URLTemplates, parseAshbyItems)
-	connector := NewDocumentConnector(format, settings, dependencies, &memorySeen{seen: map[string]bool{}})
+	connector := NewDocumentConnector(format, settings, dependencies, &memorySeen{seen: map[string]bool{}}, newMemoryHistory())
 	board.onRequest = func() { connector.ReplaceTargets([]string{"new-one"}) }
 	if err := connector.poll(context.Background(), collectEmit(new([]ingestion.SourceItem))); err != nil {
 		t.Fatal(err)
@@ -416,7 +416,7 @@ func TestDocumentConnector_ReplaceTargets_DuringPoll(t *testing.T) {
 
 func TestDocumentConnector_ReplaceTargets_CopiesTheList(t *testing.T) {
 	dependencies, _, _ := newDependencies(newFakeClock())
-	connector := NewDocumentConnectors(DocumentSettings{Concurrency: 1}, dependencies, &memorySeen{})[2]
+	connector := NewDocumentConnectors(DocumentSettings{Concurrency: 1}, dependencies, &memorySeen{}, newMemoryHistory())[2]
 	references := []string{"acme"}
 	connector.ReplaceTargets(references)
 	references[0] = "changed"
@@ -427,7 +427,7 @@ func TestDocumentConnector_ReplaceTargets_CopiesTheList(t *testing.T) {
 
 func TestNewDocumentConnectors_OnePerFormat(t *testing.T) {
 	dependencies, _, _ := newDependencies(newFakeClock())
-	connectors := NewDocumentConnectors(DocumentSettings{Concurrency: 1}, dependencies, &memorySeen{})
+	connectors := NewDocumentConnectors(DocumentSettings{Concurrency: 1}, dependencies, &memorySeen{}, newMemoryHistory())
 	names := []string{}
 	for _, connector := range connectors {
 		names = append(names, connector.Name())

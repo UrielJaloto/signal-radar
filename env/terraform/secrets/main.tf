@@ -26,7 +26,7 @@ locals {
       commands = ["evalsha", "eval", "hmget", "hset", "pexpire", "set", "exists"]
     }
     radar_ingest = {
-      keys     = ["radar:cursor:*", "radar:feed-seen:*"]
+      keys     = ["radar:cursor:*", "radar:feed-seen:*", "radar:document-history:*"]
       commands = ["get", "set", "exists"]
     }
     radar_enrich = {

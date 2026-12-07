@@ -35,6 +35,11 @@ type SeenStore interface {
 	RecordSeen(ctx context.Context, fingerprints []string) error
 }
 
+type DocumentHistory interface {
+	ReadSnapshots(ctx context.Context, targetKey string) (older, newer []string, err error)
+	WriteSnapshots(ctx context.Context, targetKey string, older, newer []string) error
+}
+
 type DocumentSettings struct {
 	PollInterval        time.Duration
 	Concurrency         int
@@ -60,6 +65,7 @@ type DocumentConnector struct {
 	poller      poller
 	emitter     itemEmitter
 	seen        SeenStore
+	history     DocumentHistory
 	targets     atomic.Pointer[[]string]
 	states      *targetStates
 }
@@ -79,21 +85,22 @@ type documentValidators struct {
 type documentResult struct {
 	reference string
 	items     []ingestion.SourceItem
+	isFresh   bool
 	err       error
 }
 
-func NewDocumentConnectors(settings DocumentSettings, dependencies PollingDependencies, seen SeenStore) []*DocumentConnector {
+func NewDocumentConnectors(settings DocumentSettings, dependencies PollingDependencies, seen SeenStore, history DocumentHistory) []*DocumentConnector {
 	formats := buildDocumentFormats(settings, dependencies)
 	connectors := make([]*DocumentConnector, 0, len(formats))
 	for _, format := range formats {
-		connectors = append(connectors, NewDocumentConnector(format, settings, dependencies, seen))
+		connectors = append(connectors, NewDocumentConnector(format, settings, dependencies, seen, history))
 	}
 	return connectors
 }
 
-func NewDocumentConnector(format documentFormat, settings DocumentSettings, dependencies PollingDependencies, seen SeenStore) *DocumentConnector {
+func NewDocumentConnector(format documentFormat, settings DocumentSettings, dependencies PollingDependencies, seen SeenStore, history DocumentHistory) *DocumentConnector {
 	connector := &DocumentConnector{
-		format: format, concurrency: settings.Concurrency, client: dependencies.Client, clock: dependencies.Clock, seen: seen,
+		format: format, concurrency: settings.Concurrency, client: dependencies.Client, clock: dependencies.Clock, seen: seen, history: history,
 		poller:  newPoller(format.name, settings.PollInterval, dependencies),
 		emitter: itemEmitter{source: format.name, drops: dependencies.Drops},
 		states: &targetStates{
@@ -193,6 +200,9 @@ func (c *DocumentConnector) poll(ctx context.Context, emit func(context.Context,
 		if err := c.emitUnseen(ctx, result.items, emit); err != nil {
 			return err
 		}
+		if err := c.emitWithdrawals(ctx, result, emit); err != nil {
+			return err
+		}
 	}
 	if len(failures) > 0 {
 		return &PollError{Source: c.format.name, Cause: errors.Join(failures...)}
@@ -219,7 +229,7 @@ func (c *DocumentConnector) fetchThroughBreaker(ctx context.Context, reference s
 	result := documentResult{reference: reference}
 	err := c.states.findBreaker(reference).Run(ctx, func(ctx context.Context) error {
 		var fetchError error
-		result.items, fetchError = c.fetchDocument(ctx, reference)
+		result.items, result.isFresh, fetchError = c.fetchDocument(ctx, reference)
 		return fetchError
 	})
 	if !errors.Is(err, resilience.ErrBreakerOpen) {
@@ -251,28 +261,28 @@ func (s *targetStates) writeValidators(reference string, response *http.Response
 	s.validators[reference] = documentValidators{etag: response.Header.Get("ETag"), lastModified: response.Header.Get("Last-Modified")}
 }
 
-func (c *DocumentConnector) fetchDocument(ctx context.Context, reference string) ([]ingestion.SourceItem, error) {
+func (c *DocumentConnector) fetchDocument(ctx context.Context, reference string) ([]ingestion.SourceItem, bool, error) {
 	address, err := c.format.buildTargetURL(reference)
 	if err != nil {
-		return nil, wrapDocumentError(reference, err)
+		return nil, false, wrapDocumentError(reference, err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, wrapDocumentError(reference, err)
+		return nil, false, wrapDocumentError(reference, err)
 	}
 	validators := c.states.readValidators(reference)
 	setHeaderIfPresent(request.Header, "If-None-Match", validators.etag)
 	setHeaderIfPresent(request.Header, "If-Modified-Since", validators.lastModified)
 	response, body, err := fetchBody(ctx, c.client, request, c.format.bodyLimit)
 	if err != nil || response.StatusCode == http.StatusNotModified {
-		return nil, wrapDocumentError(reference, err)
+		return nil, false, wrapDocumentError(reference, err)
 	}
 	items, err := c.format.parseItems(body, reference)
 	if err != nil {
-		return nil, wrapDocumentError(reference, err)
+		return nil, false, wrapDocumentError(reference, err)
 	}
 	c.states.writeValidators(reference, response)
-	return c.stampPublishedAt(items), nil
+	return c.stampPublishedAt(items), true, nil
 }
 
 func (c *DocumentConnector) stampPublishedAt(items []ingestion.SourceItem) []ingestion.SourceItem {
