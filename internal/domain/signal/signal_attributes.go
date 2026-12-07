@@ -2,7 +2,6 @@ package signal
 
 import (
 	"errors"
-	"maps"
 	"regexp"
 	"unicode/utf8"
 )
@@ -39,7 +38,15 @@ func NewAttributes(values map[string]string) (Attributes, error) {
 			return Attributes{}, err
 		}
 	}
-	return Attributes{values: maps.Clone(values)}, nil
+	return Attributes{values: copyValues(values)}, nil
+}
+
+func copyValues(values map[string]string) map[string]string {
+	copied := make(map[string]string, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
 }
 
 func validateAttribute(key, value string) error {
@@ -57,9 +64,5 @@ func (a Attributes) Value(key string) string {
 }
 
 func (a Attributes) Values() map[string]string {
-	values := maps.Clone(a.values)
-	if values == nil {
-		return map[string]string{}
-	}
-	return values
+	return copyValues(a.values)
 }
