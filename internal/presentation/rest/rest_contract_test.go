@@ -56,13 +56,13 @@ func registeredOperations(t *testing.T) map[string]string {
 	rig.router.dependencies.Handlers = HandlerSet{
 		Watches: NewWatchHandler(&fakeCatalog{}), Signals: NewSignalHandler(&fakeInsight{}), Rules: NewRuleHandler(&fakeRuleBook{}),
 		Keys: NewKeyHandler(&fakeKeys{}), Members: NewMemberHandler(&fakeMembers{}), Audit: NewAuditHandler(&fakeKeys{}),
-		Exports: NewExportHandler(&fakeInsight{}),
+		Exports: NewExportHandler(&fakeInsight{}), Targets: NewTargetHandler(&fakeTargets{}),
 	}
 	operations := map[string]string{livePattern: "subscribe"}
 	handlers := rig.router.dependencies.Handlers
 	for _, routes := range [][]resourceRoute{
 		listWatchRoutes(handlers.Watches), listSignalRoutes(handlers.Signals), listExportRoutes(handlers.Exports), listRuleRoutes(handlers.Rules),
-		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members),
+		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members), listTargetRoutes(handlers.Targets),
 	} {
 		for _, route := range routes {
 			operations[route.pattern] = ""
@@ -77,6 +77,7 @@ func registeredOperations(t *testing.T) map[string]string {
 		"DELETE /v1/api-keys/{id}": "RevokeKey", "POST /v1/members": "InviteMember", "GET /v1/members": "ListMembers",
 		"PATCH /v1/members/{email}": "ChangeMemberRole", "DELETE /v1/members/{email}": "RemoveMember", "GET /v1/audit": "ListAudit",
 		"PATCH /v1/signals/{fingerprint}": "ChangeStatus", "GET /v1/watches/{id}/export": "ExportSignals",
+		"GET /v1/targets": "ListTargets", "POST /v1/targets": "CreateTarget", "PATCH /v1/targets/{format}/{reference}": "ChangeTargetState",
 	}
 	for pattern := range operations {
 		if pattern == livePattern {
@@ -134,10 +135,10 @@ func TestNewRouter_RegistersResources(t *testing.T) {
 	rig.router.dependencies.Handlers = HandlerSet{
 		Watches: NewWatchHandler(&fakeCatalog{}), Signals: NewSignalHandler(&fakeInsight{}), Rules: NewRuleHandler(&fakeRuleBook{}),
 		Keys: NewKeyHandler(&fakeKeys{}), Members: NewMemberHandler(&fakeMembers{}), Audit: NewAuditHandler(&fakeKeys{}),
-		Exports: NewExportHandler(&fakeInsight{}),
+		Exports: NewExportHandler(&fakeInsight{}), Targets: NewTargetHandler(&fakeTargets{}),
 	}
 	handler := rig.newHandler()
-	for _, target := range []string{"/v1/watches", "/v1/audit", "/v1/members"} {
+	for _, target := range []string{"/v1/watches", "/v1/audit", "/v1/members", "/v1/targets"} {
 		if response := serve(handler, resourceRequest(t, http.MethodGet, target, "")); response.Code != http.StatusUnauthorized {
 			t.Fatalf("%s = %d", target, response.Code)
 		}

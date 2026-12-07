@@ -17,6 +17,10 @@ var ErrInvalidStatus = errors.New("invalid signal status")
 
 var triageStatuses = []string{StatusNew, StatusDone, StatusDismissed}
 
+func Statuses() []string {
+	return []string{StatusNew, StatusDone, StatusDismissed, StatusWithdrawn}
+}
+
 func ValidateTriageStatus(status string) error {
 	if !slices.Contains(triageStatuses, status) {
 		return ErrInvalidStatus

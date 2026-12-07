@@ -10,9 +10,11 @@ import (
 	"net/netip"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/authentication"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
 	"github.com/UrielJaloto/signal-radar/internal/services/membership"
 	"github.com/UrielJaloto/signal-radar/internal/services/rulebook"
@@ -55,6 +57,10 @@ type MemberLister interface {
 	ListMembers(ctx context.Context, requester actor.Actor, input membership.PageInput) (membership.MemberPage, error)
 }
 
+type TargetLister interface {
+	ListTargets(ctx context.Context, requester actor.Actor, filter discovery.TargetFilter) ([]target.Target, error)
+}
+
 type IDGenerator interface {
 	GenerateID() string
 }
@@ -66,6 +72,7 @@ type PageDependencies struct {
 	Rules    RuleReader
 	Keys     KeyLister
 	Members  MemberLister
+	Targets  TargetLister
 	IDs      IDGenerator
 	Assets   *StaticFiles
 }
@@ -113,6 +120,7 @@ func (p *Pages) listRoutes() []pageRoute {
 		{pattern: "GET /search", template: "search.html", title: "Search", load: p.loadSearch},
 		{pattern: "GET /alerts", template: "alerts.html", title: "Alerts", load: p.loadAlerts},
 		{pattern: "GET /settings", template: "settings.html", title: "Settings", load: p.loadSettings},
+		{pattern: "GET /targets", template: "targets.html", title: "Targets", load: p.loadTargets},
 	}
 }
 

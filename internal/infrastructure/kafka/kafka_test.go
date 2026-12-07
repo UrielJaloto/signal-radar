@@ -666,6 +666,7 @@ func TestTopicNames_BuildACLGrants_LeastPrivilege(t *testing.T) {
 		has("User:radar_ingest", TopicResource, topics.Targets, kadm.OpRead),
 		has("User:radar_ingest", TopicResource, topics.Targets, kadm.OpWrite),
 		has("User:radar_api", TopicResource, topics.Targets, kadm.OpWrite),
+		has("User:radar_api", TopicResource, topics.Targets, kadm.OpRead),
 	}
 	for index, isPresent := range expected {
 		if !isPresent {
@@ -673,7 +674,7 @@ func TestTopicNames_BuildACLGrants_LeastPrivilege(t *testing.T) {
 		}
 	}
 	if has("User:radar_ingest", TopicResource, topics.Enriched, kadm.OpWrite) || has("User:radar_index", ClusterResource, "kafka-cluster", kadm.OpIdempotentWrite) ||
-		has("User:radar_alert", TopicResource, topics.Targets, kadm.OpRead) || has("User:radar_api", TopicResource, topics.Targets, kadm.OpRead) {
+		has("User:radar_alert", TopicResource, topics.Targets, kadm.OpRead) {
 		t.Fatal("grant beyond least privilege")
 	}
 }

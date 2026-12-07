@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/authentication"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
 	"github.com/UrielJaloto/signal-radar/internal/services/membership"
 	"github.com/UrielJaloto/signal-radar/internal/services/rulebook"
@@ -145,6 +147,16 @@ func (f *fakeServices) ListMembers(context.Context, actor.Actor, membership.Page
 	return membership.MemberPage{Members: []membership.MemberOutput{{Email: "ada@example.com", Role: "owner", Status: "active"}}}, f.failures["members"]
 }
 
+func (f *fakeServices) ListTargets(context.Context, actor.Actor, discovery.TargetFilter) ([]target.Target, error) {
+	failing, _ := target.RestoreTarget(target.Snapshot{
+		Format: target.FormatLever, Reference: "acme", Origin: target.OriginDiscovered, State: target.StateActive,
+		Health: target.Health{ConsecutiveFailures: 3, LastSuccessAt: testInstant},
+	})
+	resting, _ := target.RestoreTarget(target.Snapshot{Format: target.FormatAshby, Reference: "beta", Origin: target.OriginConfigured, State: target.StatePaused})
+	waiting, _ := target.RestoreTarget(target.Snapshot{Format: target.FormatAshby, Reference: "gamma", Origin: target.OriginProbed, State: target.StateCandidate})
+	return []target.Target{failing, resting, waiting}, f.failures["targets"]
+}
+
 type webRig struct {
 	sessions *sessionStore
 	services *fakeServices
@@ -162,7 +174,7 @@ func newWebRig() *webRig {
 		failures: map[string]error{},
 	}
 	pages := NewPages(PageDependencies{
-		Sessions: sessions, Watches: services, Signals: services, Rules: services, Keys: services, Members: services,
+		Sessions: sessions, Watches: services, Signals: services, Rules: services, Keys: services, Members: services, Targets: services,
 		IDs: fixedIDs{}, Assets: NewStaticFiles(),
 	})
 	logins := &fakeCompleter{}
@@ -212,7 +224,7 @@ func TestPages_ServeHTTP_RequiresSession(t *testing.T) {
 
 func TestPages_ServeHTTP_EveryPage(t *testing.T) {
 	rig := newWebRig()
-	for _, target := range []string{"/", "/?watch_id=w-1", "/watches", "/watches/w-1", "/watches/w-1?window=6h", "/search?q=go", "/alerts", "/settings"} {
+	for _, target := range []string{"/", "/?watch_id=w-1", "/watches", "/watches/w-1", "/watches/w-1?window=6h", "/search?q=go", "/alerts", "/settings", "/targets"} {
 		response := serve(rig.pages, pageRequest(http.MethodGet, target, sessionCookie()))
 		body := response.Body.String()
 		if response.Code != http.StatusOK || !strings.Contains(body, `<meta name="csrf-token" content="csrf-1">`) || !strings.Contains(body, `name="csrf_token" value="csrf-1"`) {
@@ -265,12 +277,46 @@ func TestPages_ServeHTTP_ServiceFailures(t *testing.T) {
 		{"rules", signin.ErrProviderUnavailable, "/alerts", http.StatusServiceUnavailable},
 		{"keys", access.ErrForbidden, "/settings", http.StatusForbidden},
 		{"members", errBroken, "/settings", http.StatusInternalServerError},
+		{"targets", discovery.ErrForbidden, "/targets", http.StatusForbidden},
+		{"search", insight.ErrInvalidStatus, "/watches/w-1?status=archived", http.StatusBadRequest},
 	}
 	for _, testCase := range cases {
 		rig := newWebRig()
 		rig.services.failures[testCase.failure] = testCase.err
 		if response := serve(rig.pages, pageRequest(http.MethodGet, testCase.target, sessionCookie())); response.Code != testCase.status {
 			t.Fatalf("%s %s = %d, want %d", testCase.failure, testCase.target, response.Code, testCase.status)
+		}
+	}
+}
+
+func TestPages_ServeHTTP_WatchTriage(t *testing.T) {
+	rig := newWebRig()
+	rig.services.signals[0].Status = "new"
+	body := serve(rig.pages, pageRequest(http.MethodGet, "/watches/w-1", sessionCookie())).Body.String()
+	if rig.services.searched.Filters != (insight.SignalFilters{WatchID: "w-1", Status: "new"}) {
+		t.Fatalf("filters = %+v", rig.services.searched.Filters)
+	}
+	for _, expected := range []string{`data-api="/v1/signals/s-1" data-method="PATCH"`, `value="dismissed"`, `/v1/watches/w-1/export?format=csv`, `href="/watches/w-1?status=done"`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("watch page lacks %s", expected)
+		}
+	}
+	rig.services.signals[0].Status = "done"
+	body = serve(rig.pages, pageRequest(http.MethodGet, "/watches/w-1?status=done", sessionCookie())).Body.String()
+	if rig.services.searched.Filters.Status != "done" || strings.Contains(body, `value="dismissed"`) {
+		t.Fatalf("done filter = %+v", rig.services.searched.Filters)
+	}
+	rig.services.signals = nil
+	if body := serve(rig.pages, pageRequest(http.MethodGet, "/watches/w-1?status=withdrawn", sessionCookie())).Body.String(); !strings.Contains(body, "Nothing withdrawn.") {
+		t.Fatal("empty status list not rendered")
+	}
+}
+
+func TestPages_ServeHTTP_TargetsFailingAndCounted(t *testing.T) {
+	body := serve(newWebRig().pages, pageRequest(http.MethodGet, "/targets", sessionCookie())).Body.String()
+	for _, expected := range []string{"candidate 1 · active 1 · rejected 0 · paused 1", `<tr class="failing">`, `data-api="/v1/targets/lever/acme"`, `value="paused"`, `value="active"`, "never", `datetime="2026-03-14T12:00:00Z"`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("targets page lacks %s", expected)
 		}
 	}
 }

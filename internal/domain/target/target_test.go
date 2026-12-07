@@ -196,6 +196,9 @@ func TestTarget_CanProbe_Windows(t *testing.T) {
 }
 
 func TestFormats_Lists(t *testing.T) {
+	if len(States()) != 4 || !slices.Equal(Origins(), []string{OriginConfigured, OriginDiscovered, OriginProbed}) || BuildKey(FormatLever, "acme") != "lever:acme" {
+		t.Fatalf("states = %v, origins = %v", States(), Origins())
+	}
 	if len(Formats()) != 13 || len(SlugFormats()) != 10 {
 		t.Fatalf("formats = %v, slug formats = %v", Formats(), SlugFormats())
 	}

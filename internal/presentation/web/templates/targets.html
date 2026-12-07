@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1>Targets</h1>
+<p class="lead">{{range $index, $count := .Data.Counts}}{{if $index}} · {{end}}{{$count.State}} {{$count.Count}}{{end}}</p>
+<form class="stack" data-api="/v1/targets" data-method="POST">
+<label>Format <input name="format" placeholder="greenhouse" maxlength="40" required></label>
+<label>Reference <input name="reference" placeholder="company slug or feed address" maxlength="2048" required></label>
+<button type="submit">Add target</button>
+<p class="status" data-form-status></p>
+</form>
+<table class="targets">
+<thead><tr><th>Target</th><th>Origin</th><th>State</th><th>Failures</th><th>Items</th><th>Last success</th><th></th></tr></thead>
+<tbody>
+{{range .Data.Targets}}{{$health := .Health}}<tr{{if $health.ConsecutiveFailures}} class="failing"{{end}}>
+<td><code>{{.Format}}:{{.Reference}}</code></td>
+<td>{{.Origin}}</td>
+<td>{{.State}}</td>
+<td>{{$health.ConsecutiveFailures}}</td>
+<td>{{$health.Items}}</td>
+<td>{{if $health.LastSuccessAt.IsZero}}never{{else}}<time datetime="{{$health.LastSuccessAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{$health.LastSuccessAt.UTC.Format "2006-01-02 15:04"}}</time>{{end}}</td>
+<td>{{if eq .State "active"}}<form data-api="/v1/targets/{{.Format}}/{{.Reference}}" data-method="PATCH"><input type="hidden" name="state" value="paused"><button type="submit">Pause</button><span class="status" data-form-status></span></form>{{else if eq .State "paused"}}<form data-api="/v1/targets/{{.Format}}/{{.Reference}}" data-method="PATCH"><input type="hidden" name="state" value="active"><button type="submit">Resume</button><span class="status" data-form-status></span></form>{{end}}</td>
+</tr>{{else}}<tr><td colspan="7" class="empty">No target known yet.</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}

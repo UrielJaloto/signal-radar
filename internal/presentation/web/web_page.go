@@ -8,9 +8,12 @@ import (
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/actor"
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
 	"github.com/UrielJaloto/signal-radar/internal/services/live"
 	"github.com/UrielJaloto/signal-radar/internal/services/membership"
@@ -28,8 +31,8 @@ var failureRules = []struct {
 	status    int
 	sentinels []error
 }{
-	{status: http.StatusBadRequest, sentinels: []error{page.ErrInvalidLimit, page.ErrInvalidCursor, trend.ErrInvalidWindow, insight.ErrInvalidPeriod, live.ErrTooManyWatches}},
-	{status: http.StatusForbidden, sentinels: []error{catalog.ErrForbidden, insight.ErrForbidden, rulebook.ErrForbidden, access.ErrForbidden, membership.ErrForbidden, live.ErrForbidden}},
+	{status: http.StatusBadRequest, sentinels: []error{page.ErrInvalidLimit, page.ErrInvalidCursor, trend.ErrInvalidWindow, insight.ErrInvalidPeriod, live.ErrTooManyWatches, insight.ErrInvalidStatus}},
+	{status: http.StatusForbidden, sentinels: []error{catalog.ErrForbidden, insight.ErrForbidden, rulebook.ErrForbidden, access.ErrForbidden, membership.ErrForbidden, live.ErrForbidden, discovery.ErrForbidden}},
 	{status: http.StatusNotFound, sentinels: []error{catalog.ErrWatchNotFound, insight.ErrWatchNotFound, live.ErrWatchNotFound}},
 	{status: http.StatusServiceUnavailable, sentinels: []error{signin.ErrProviderUnavailable}},
 }
@@ -41,9 +44,22 @@ type feedData struct {
 }
 
 type watchData struct {
-	Watch  catalog.WatchOutput
-	Window string
-	Chart  template.HTML
+	Watch    catalog.WatchOutput
+	Window   string
+	Chart    template.HTML
+	Status   string
+	Statuses []string
+	Signals  []insight.SignalView
+}
+
+type targetsData struct {
+	Counts  []stateCount
+	Targets []target.Target
+}
+
+type stateCount struct {
+	State string
+	Count int
 }
 
 type searchData struct {
@@ -92,7 +108,36 @@ func (p *Pages) loadWatch(request *http.Request, requester actor.Actor) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return watchData{Watch: watch, Window: window, Chart: BuildTrendChart(points, chartWidth, chartHeight)}, nil
+	status := request.URL.Query().Get("status")
+	if status == "" {
+		status = signal.StatusNew
+	}
+	signals, err := p.dependencies.Signals.Search(request.Context(), requester, insight.SearchInput{Filters: insight.SignalFilters{WatchID: watch.ID, Status: status}, Limit: pageSize})
+	if err != nil {
+		return nil, err
+	}
+	return watchData{
+		Watch: watch, Window: window, Chart: BuildTrendChart(points, chartWidth, chartHeight),
+		Status: status, Statuses: signal.Statuses(), Signals: signals.Signals,
+	}, nil
+}
+
+func (p *Pages) loadTargets(request *http.Request, requester actor.Actor) (any, error) {
+	listed, err := p.dependencies.Targets.ListTargets(request.Context(), requester, discovery.TargetFilter{})
+	if err != nil {
+		return nil, err
+	}
+	counts := make([]stateCount, 0, len(target.States()))
+	for _, state := range target.States() {
+		counted := 0
+		for _, known := range listed {
+			if known.State() == state {
+				counted++
+			}
+		}
+		counts = append(counts, stateCount{State: state, Count: counted})
+	}
+	return targetsData{Counts: counts, Targets: listed}, nil
 }
 
 func (p *Pages) loadSearch(request *http.Request, requester actor.Actor) (any, error) {

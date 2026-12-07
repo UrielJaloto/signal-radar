@@ -196,3 +196,19 @@ td {
   background: #fff;
   border: 1px dashed var(--line);
 }
+
+table.targets {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.targets th,
+table.targets td {
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid #ddd;
+}
+
+table.targets tr.failing td {
+  background: #fff1f0;
+}

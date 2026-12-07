@@ -34,3 +34,9 @@ func TestIdentifySource_Cases(t *testing.T) {
 		}
 	}
 }
+
+func TestStatuses_ListsEveryStoredStatus(t *testing.T) {
+	if got := Statuses(); len(got) != 4 || got[0] != StatusNew || got[3] != StatusWithdrawn {
+		t.Fatalf("statuses = %v", got)
+	}
+}

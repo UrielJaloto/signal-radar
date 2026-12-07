@@ -23,6 +23,7 @@ const (
 	PermissionManageMembers = "members:manage"
 	PermissionManageAPIKeys = "api-keys:manage"
 	PermissionReadAudit     = "audit:read"
+	PermissionManageTargets = "targets:manage"
 )
 
 const maximumTenantNameLength = 80
@@ -36,7 +37,7 @@ var (
 var rolePermissions = map[string][]string{
 	RoleOwner: {
 		PermissionReadWatches, PermissionWriteWatches, PermissionReadSignals, PermissionReadAlerts,
-		PermissionWriteAlerts, PermissionManageMembers, PermissionManageAPIKeys, PermissionReadAudit,
+		PermissionWriteAlerts, PermissionManageMembers, PermissionManageAPIKeys, PermissionReadAudit, PermissionManageTargets,
 	},
 	RoleEditor: {
 		PermissionReadWatches, PermissionWriteWatches, PermissionReadSignals, PermissionReadAlerts, PermissionWriteAlerts,

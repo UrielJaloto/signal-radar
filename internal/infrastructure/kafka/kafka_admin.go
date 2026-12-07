@@ -247,7 +247,7 @@ func (topics TopicNames) BuildACLGrants() []ACLGrant {
 		{user: "radar_enrich", produces: []string{topics.Enriched, topics.DeadLetter, topics.Matched}, consumes: []string{topics.Matched, topics.DeadLetter}, groupName: "radar-enrich"},
 		{user: "radar_index", consumes: []string{topics.Enriched}, groupName: "radar-index"},
 		{user: "radar_alert", produces: []string{topics.RuleFailures}, consumes: []string{topics.Enriched, topics.AlertRules, topics.Spikes}, groupName: "radar-alert"},
-		{user: "radar_api", produces: []string{topics.Watches, topics.AlertRules, topics.Targets}, consumes: []string{topics.Enriched, topics.RuleFailures}, groupName: "radar-api"},
+		{user: "radar_api", produces: []string{topics.Watches, topics.AlertRules, topics.Targets}, consumes: []string{topics.Enriched, topics.RuleFailures, topics.Targets}, groupName: "radar-api"},
 		{user: "radar_archive", produces: []string{topics.Raw}, consumes: []string{topics.Raw}, groupName: "radar-archive"},
 	}
 	var grants []ACLGrant

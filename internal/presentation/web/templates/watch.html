@@ -10,6 +10,20 @@
 {{end}}
 <section class="chart" aria-label="Trend over {{.Data.Window}}">{{.Data.Chart}}</section>
 {{with .Data.Watch}}
+<h2>Triage</h2>
+<nav class="tabs" aria-label="Status">
+{{$watch := .}}{{range $.Data.Statuses}}<a href="/watches/{{$watch.ID}}?status={{.}}"{{if eq . $.Data.Status}} aria-current="page"{{end}}>{{.}}</a>
+{{end}}</nav>
+<p><a href="/v1/watches/{{.ID}}/export?format=csv" download>Export new as CSV</a> · <a href="/v1/watches/{{.ID}}/export?format=jsonl" download>Export new as JSON lines</a></p>
+<ol class="signals">
+{{range $.Data.Signals}}<li class="signal">
+<p class="signal-meta"><span class="source">{{.Source}}</span> <span class="tag">{{.Status}}</span>{{range .Sources}} <span class="tag">{{.}}</span>{{end}}</p>
+<p class="signal-text">{{.Text}}</p>
+{{if .URL}}<a class="signal-link" href="{{.URL}}" rel="noopener noreferrer">Open source</a>{{end}}
+{{if eq .Status "new"}}<form data-api="/v1/signals/{{.ID}}" data-method="PATCH"><input type="hidden" name="status" value="done"><button type="submit">Done</button><span class="status" data-form-status></span></form>
+<form data-api="/v1/signals/{{.ID}}" data-method="PATCH"><input type="hidden" name="status" value="dismissed"><button type="submit">Dismiss</button><span class="status" data-form-status></span></form>{{end}}
+</li>{{else}}<li class="empty">Nothing {{$.Data.Status}}.</li>{{end}}
+</ol>
 <h2>Arriving now</h2>
 <ol id="feed" class="signals" data-watch-id="{{.ID}}"><li class="empty">Waiting for new signals.</li></ol>
 <h2>Edit</h2>

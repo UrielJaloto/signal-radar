@@ -9,11 +9,13 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/domain/alert"
 	"github.com/UrielJaloto/signal-radar/internal/domain/apikey"
 	"github.com/UrielJaloto/signal-radar/internal/domain/page"
+	"github.com/UrielJaloto/signal-radar/internal/domain/target"
 	"github.com/UrielJaloto/signal-radar/internal/domain/tenant"
 	"github.com/UrielJaloto/signal-radar/internal/domain/trend"
 	"github.com/UrielJaloto/signal-radar/internal/domain/watch"
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/idempotency"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
 	"github.com/UrielJaloto/signal-radar/internal/services/live"
@@ -61,20 +63,23 @@ type problemRule struct {
 }
 
 var problemRules = []problemRule{
-	{status: http.StatusBadRequest, sentinels: []error{errMalformedJSON, errInvalidParameter, page.ErrInvalidLimit, page.ErrInvalidCursor, errInvalidIdempotencyKey}},
+	{status: http.StatusBadRequest, sentinels: []error{
+		errMalformedJSON, errInvalidParameter, page.ErrInvalidLimit, page.ErrInvalidCursor, errInvalidIdempotencyKey,
+		target.ErrInvalidTarget, target.ErrUnknownFormat, discovery.ErrInvalidFilter,
+	}},
 	{status: http.StatusUnauthorized, sentinels: []error{
 		errMissingCredentials, errUnknownMember, access.ErrInvalidCredentials, apikey.ErrMalformedToken, signin.ErrInvalidToken,
 		signin.ErrInvalidSession, signin.ErrSessionExpired, signin.ErrSessionRevoked,
 	}},
 	{status: http.StatusForbidden, sentinels: []error{
 		errCSRFMismatch, access.ErrForbidden, catalog.ErrForbidden, rulebook.ErrForbidden, insight.ErrForbidden, live.ErrForbidden,
-		membership.ErrForbidden, membership.ErrEmailNotVerified,
+		membership.ErrForbidden, membership.ErrEmailNotVerified, discovery.ErrForbidden,
 	}},
 	{status: http.StatusNotFound, sentinels: []error{
 		catalog.ErrWatchNotFound, rulebook.ErrWatchNotFound, rulebook.ErrRuleNotFound, insight.ErrWatchNotFound, insight.ErrRuleNotFound,
-		insight.ErrSignalNotFound, access.ErrKeyNotFound, membership.ErrMemberNotFound, live.ErrWatchNotFound,
+		insight.ErrSignalNotFound, access.ErrKeyNotFound, membership.ErrMemberNotFound, live.ErrWatchNotFound, discovery.ErrUnknownTarget,
 	}},
-	{status: http.StatusConflict, sentinels: []error{idempotency.ErrKeyReused, membership.ErrMemberExists, membership.ErrLastOwner, watch.ErrDuplicateName, apikey.ErrAlreadyRevoked}},
+	{status: http.StatusConflict, sentinels: []error{idempotency.ErrKeyReused, membership.ErrMemberExists, membership.ErrLastOwner, watch.ErrDuplicateName, apikey.ErrAlreadyRevoked, discovery.ErrTargetExists, target.ErrInvalidTargetTransition}},
 	{status: http.StatusRequestEntityTooLarge, sentinels: []error{errBodyTooLarge}},
 	{status: http.StatusUnsupportedMediaType, sentinels: []error{errUnsupportedMediaType}},
 	{status: http.StatusUnprocessableEntity, sentinels: []error{

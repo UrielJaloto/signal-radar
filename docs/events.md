@@ -200,7 +200,7 @@ Build Kafka pipelines",
 
 ## catalog.targets
 
-3 partitions, compacted. Key `<format>:<reference>`. Message `TargetChange`; a deletion is a tombstone (null value). radar-match publishes the candidates it finds in raw signals, radar-ingest publishes probe results and health, and radar-api publishes the edits of an administrator. Read from the start by radar-match and radar-ingest, without a consumer group. Timestamps that never happened are left out.
+3 partitions, compacted. Key `<format>:<reference>`. Message `TargetChange`; a deletion is a tombstone (null value). radar-match publishes the candidates it finds in raw signals, radar-ingest publishes probe results and health, and radar-api publishes the edits of an administrator. Read from the start by radar-match, radar-ingest and radar-api, without a consumer group. Timestamps that never happened are left out.
 
 ```json
 {

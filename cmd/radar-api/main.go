@@ -37,6 +37,7 @@ import (
 	"github.com/UrielJaloto/signal-radar/internal/services/access"
 	"github.com/UrielJaloto/signal-radar/internal/services/authentication"
 	"github.com/UrielJaloto/signal-radar/internal/services/catalog"
+	"github.com/UrielJaloto/signal-radar/internal/services/discovery"
 	"github.com/UrielJaloto/signal-radar/internal/services/idempotency"
 	"github.com/UrielJaloto/signal-radar/internal/services/insight"
 	"github.com/UrielJaloto/signal-radar/internal/services/lifecycle"
@@ -88,9 +89,15 @@ func main() {
 		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
 	}, kafka.NewTopicNames(settings.Kafka.TopicPrefix), tracing.NewPropagator())
 	exitOnError(err, exitFailure)
+	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
+		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
+	})
+	exitOnError(err, exitFailure)
 	wired := buildServices(settings, database, cache, provider, publisher)
+	wired.targetCatalog = discovery.NewTargetCatalog()
+	wired.targets = discovery.NewRegistry(wired.targetCatalog, kafka.NewTargetPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), kafka.NewTopicNames(settings.Kafka.TopicPrefix)), systemClock)
 	runner := lifecycle.NewService(lifecycle.RunDependencies{
-		Resources: []lifecycle.Resource{schedule.NewCloser("tracing", stopTracing), database, cache, provider, schedule.NewCloser("outbox-publisher", publisher.Close)},
+		Resources: []lifecycle.Resource{schedule.NewCloser("tracing", stopTracing), database, cache, provider, schedule.NewCloser("outbox-publisher", publisher.Close), connection},
 		Components: append(buildConsumers(settings, clientTLS, wired, metrics.NewConsumerRecorder(registry), logger),
 			buildHTTPServer(settings, wired, cache, metrics.NewHTTPRecorder(registry), logger),
 			schedule.NewRestartingJob(schedule.RestartSettings{Name: "outbox", Work: wired.outbox.RelayEvents, Backoff: backoff, Clock: systemClock, Logger: logger}),
@@ -138,6 +145,8 @@ type services struct {
 	signIn         *signin.Service
 	outbox         *outbox.Service
 	authentication *authentication.Service
+	targetCatalog  *discovery.TargetCatalog
+	targets        *discovery.Registry
 }
 
 func buildServices(settings config.APISettings, database *postgres.Database, cache *redis.Connection, provider *oidc.Provider, publisher *kafka.EventPublisher) services {
@@ -189,14 +198,15 @@ func buildConsumers(settings config.APISettings, clientTLS *tls.Config, wired se
 	tail := consumer.NewTailReader(consumer.TailSettings{Client: client, Topic: topics.Enriched}, wired.live, recorder)
 	failures := consumer.NewGroupReader(consumer.GroupSettings{Client: client, Group: topics.PrefixName(executable), Topic: topics.RuleFailures, Backoff: backoff.CalculateDelay},
 		consumer.NewRuleFailureHandler(wired.rules, recorder), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Logger: logger}, clock.NewClock())
-	return []lifecycle.Component{schedule.NewTask("live", tail.Run), schedule.NewTask("rule-failures", failures.Run)}
+	targets := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: topics.Targets}, consumer.FollowTargets(wired.targetCatalog, recorder))
+	return []lifecycle.Component{schedule.NewTask("live", tail.Run), schedule.NewTask("rule-failures", failures.Run), schedule.NewTask("targets", targets.Run)}
 }
 
 func buildHTTPServer(settings config.APISettings, wired services, cache *redis.Connection, recorder metrics.HTTPRecorder, logger *slog.Logger) lifecycle.Component {
 	systemClock, stamper, limits := clock.NewClock(), identifier.NewStamper(clock.NewClock(), crand.Reader), settings.HTTP.Limits
 	assets := web.NewStaticFiles()
 	pages := web.NewPages(web.PageDependencies{
-		Sessions: wired.authentication, Watches: wired.watches, Signals: wired.insight, Rules: wired.rules, Keys: wired.keys, Members: wired.members, IDs: stamper, Assets: assets,
+		Sessions: wired.authentication, Watches: wired.watches, Signals: wired.insight, Rules: wired.rules, Keys: wired.keys, Members: wired.members, Targets: wired.targets, IDs: stamper, Assets: assets,
 	})
 	liveHandler := web.NewLiveHandler(web.LiveDependencies{
 		Authenticator: wired.authentication, Subscriber: wired.live, Tickers: systemClock, IDs: stamper,
@@ -211,7 +221,7 @@ func buildHTTPServer(settings config.APISettings, wired services, cache *redis.C
 		Handlers: rest.HandlerSet{
 			Watches: rest.NewWatchHandler(wired.watches), Signals: rest.NewSignalHandler(wired.insight), Rules: rest.NewRuleHandler(wired.rules),
 			Keys: rest.NewKeyHandler(wired.keys), Members: rest.NewMemberHandler(wired.members), Audit: rest.NewAuditHandler(wired.keys),
-			Exports: rest.NewExportHandler(wired.insight),
+			Exports: rest.NewExportHandler(wired.insight), Targets: rest.NewTargetHandler(wired.targets),
 		},
 		Live: liveHandler, Site: web.NewSite(pages, web.NewLoginHandler(wired.signIn, wired.authentication, stamper, settings.HTTP.SessionLifetime), assets),
 		Logger: logger, Clock: systemClock, WrapRoute: recorder.WrapRoute,

@@ -13,6 +13,7 @@ type HandlerSet struct {
 	Members *MemberHandler
 	Audit   *AuditHandler
 	Exports *ExportHandler
+	Targets *TargetHandler
 }
 
 type resourceRoute struct {
@@ -24,7 +25,7 @@ func (r *router) registerResources() {
 	handlers := r.dependencies.Handlers
 	routes := slices.Concat(
 		listWatchRoutes(handlers.Watches), listSignalRoutes(handlers.Signals), listExportRoutes(handlers.Exports), listRuleRoutes(handlers.Rules),
-		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members),
+		listAccessRoutes(handlers.Keys, handlers.Audit), listMemberRoutes(handlers.Members), listTargetRoutes(handlers.Targets),
 	)
 	for _, route := range routes {
 		r.handleResource(route.pattern, route.handler)
@@ -80,5 +81,13 @@ func listMemberRoutes(members *MemberHandler) []resourceRoute {
 		{"GET /v1/members", members.ListMembers},
 		{"PATCH /v1/members/{email}", members.ChangeMemberRole},
 		{"DELETE /v1/members/{email}", members.RemoveMember},
+	}
+}
+
+func listTargetRoutes(targets *TargetHandler) []resourceRoute {
+	return []resourceRoute{
+		{"GET /v1/targets", targets.ListTargets},
+		{"POST /v1/targets", targets.CreateTarget},
+		{"PATCH /v1/targets/{format}/{reference}", targets.ChangeTargetState},
 	}
 }

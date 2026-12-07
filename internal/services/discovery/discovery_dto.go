@@ -23,3 +23,19 @@ type HealthReport struct {
 	Items     int
 	IsFailure bool
 }
+
+type TargetFilter struct {
+	State  string
+	Origin string
+}
+
+type TargetInput struct {
+	Format    string
+	Reference string
+}
+
+type StateInput struct {
+	Format    string
+	Reference string
+	State     string
+}

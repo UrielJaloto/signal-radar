@@ -142,6 +142,18 @@ func SlugFormats() []string {
 	return slices.Clone(slugFormats)
 }
 
+func States() []string {
+	return []string{StateCandidate, StateActive, StateRejected, StatePaused}
+}
+
+func Origins() []string {
+	return slices.Clone(origins)
+}
+
+func BuildKey(format, reference string) string {
+	return format + ":" + reference
+}
+
 func Formats() []string {
 	return slices.Concat(urlFormats, slugFormats)
 }
@@ -204,7 +216,7 @@ func (t Target) CanProbe(now time.Time) bool {
 }
 
 func (t Target) Key() string {
-	return t.format + ":" + t.reference
+	return BuildKey(t.format, t.reference)
 }
 
 func (t Target) Format() string {
