@@ -154,15 +154,17 @@ func buildDocumentConnectors(settings config.IngestSettings, polling source.Poll
 func buildDiscovery(settings config.IngestSettings, wiring discoveryWiring, logger *slog.Logger) []lifecycle.Component {
 	targets, systemClock := settings.Targets, clock.NewClock()
 	catalog := discovery.NewTargetCatalog()
+	lease := redis.NewLease(wiring.cache, probeLease, targets.ProbeInterval)
 	router := source.NewDocumentRouter(wiring.documents, targets.Documents, catalog)
 	prober := discovery.NewService(discovery.Settings{ProbeRate: targets.ProbeRate, MaximumActive: targets.MaximumActiveTargets}, discovery.Dependencies{
-		Catalog: catalog, Publisher: kafka.NewTargetPublisher(wiring.producer, wiring.topics), Lease: redis.NewLease(wiring.cache, probeLease, targets.ProbeInterval),
+		Catalog: catalog, Publisher: kafka.NewTargetPublisher(wiring.producer, wiring.topics), Lease: lease,
 		Prober: router, Clock: systemClock,
 	})
 	client := consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: wiring.clientTLS}
 	reader := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: wiring.topics.Targets}, consumer.FollowTargets(catalog, wiring.skips))
 	return []lifecycle.Component{
 		schedule.NewTask("targets", reader.Run),
+		schedule.NewTask("probe-lease", lease.ReleaseOnShutdown),
 		schedule.NewTickerJob(schedule.TickerSettings{Name: "route-targets", Interval: targets.DocumentPollInterval, Work: router.RouteTargets, Clock: systemClock, Logger: logger}),
 		schedule.NewTickerJob(schedule.TickerSettings{Name: "probe-targets", Interval: targets.ProbeInterval, Work: prober.ProbeCandidates, Clock: systemClock, Logger: logger}),
 	}

@@ -386,6 +386,14 @@ func TestDocumentHistoryStore_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestDocumentHistoryStore_ReadSnapshots_ReportsStoreFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := NewDocumentHistoryStore(connectAdmin(t)).ReadSnapshots(ctx, buildTestKey(t)); err == nil {
+		t.Fatal("a failed read was reported as an empty history")
+	}
+}
+
 func TestLease_TryAcquire_OneHolderUntilExpiry(t *testing.T) {
 	connection, name := connectAdmin(t), buildTestKey(t)
 	first, second := NewLease(connection, name, 300*time.Millisecond), NewLease(connection, name, 300*time.Millisecond)
@@ -400,5 +408,49 @@ func TestLease_TryAcquire_OneHolderUntilExpiry(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	if isLeader, err := second.TryAcquire(context.Background()); err != nil || !isLeader {
 		t.Fatalf("after expiry: leader = %v, error = %v", isLeader, err)
+	}
+}
+
+func TestLease_Release_FreesOnlyItsOwnHold(t *testing.T) {
+	connection, name := connectAdmin(t), buildTestKey(t)
+	first, second := NewLease(connection, name, time.Minute), NewLease(connection, name, time.Minute)
+	if isLeader, err := first.TryAcquire(context.Background()); err != nil || !isLeader {
+		t.Fatalf("first: leader = %v, error = %v", isLeader, err)
+	}
+	if err := second.Release(context.Background()); err != nil {
+		t.Fatalf("foreign release: %v", err)
+	}
+	if isLeader, err := second.TryAcquire(context.Background()); err != nil || isLeader {
+		t.Fatalf("after foreign release: leader = %v, error = %v", isLeader, err)
+	}
+	if err := first.Release(context.Background()); err != nil {
+		t.Fatalf("own release: %v", err)
+	}
+	if isLeader, err := second.TryAcquire(context.Background()); err != nil || !isLeader {
+		t.Fatalf("after own release: leader = %v, error = %v", isLeader, err)
+	}
+}
+
+func TestLease_ReleaseOnShutdown_FreesTheHoldWhenStopped(t *testing.T) {
+	connection, name := connectAdmin(t), buildTestKey(t)
+	holder, successor := NewLease(connection, name, time.Minute), NewLease(connection, name, time.Minute)
+	if _, err := holder.TryAcquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if err := holder.ReleaseOnShutdown(ctx); err != nil {
+		t.Fatalf("release on shutdown: %v", err)
+	}
+	if isLeader, err := successor.TryAcquire(context.Background()); err != nil || !isLeader {
+		t.Fatalf("successor: leader = %v, error = %v", isLeader, err)
+	}
+}
+
+func TestLease_Release_ReportsStoreFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := NewLease(connectAdmin(t), buildTestKey(t), time.Minute).Release(ctx); err == nil {
+		t.Fatal("a failed release was reported as done")
 	}
 }

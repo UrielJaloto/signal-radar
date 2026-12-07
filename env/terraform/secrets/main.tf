@@ -27,7 +27,7 @@ locals {
     }
     radar_ingest = {
       keys     = ["radar:cursor:*", "radar:feed-seen:*", "radar:document-history:*", "radar:lease:*"]
-      commands = ["get", "set", "exists", "evalsha", "eval"]
+      commands = ["get", "set", "del", "exists", "evalsha", "eval"]
     }
     radar_enrich = {
       keys     = ["radar:classification:*"]
