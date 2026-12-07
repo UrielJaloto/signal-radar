@@ -50,6 +50,7 @@ func readRawSignal(message *eventsv1.RawSignal) matching.RawSignal {
 		AuthorHandle: message.GetAuthorHandle(), Language: message.GetLanguage(), Text: message.GetText(),
 		PublishedAt: message.GetPublishedAt().AsTime(), ReceivedAt: message.GetReceivedAt().AsTime(),
 		Attributes: message.GetAttributes(),
+		Kind:       message.GetKind(),
 	}
 }
 

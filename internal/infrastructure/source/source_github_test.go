@@ -159,7 +159,7 @@ func TestGitHubConnector_Poll_Errors(t *testing.T) {
 	if err := connector.poll(context.Background(), func(context.Context, []ingestion.SourceItem) error { return errEmit }); !errors.Is(err, errEmit) {
 		t.Fatalf("emit error = %v", err)
 	}
-	connector.settings.BaseURL = "://bad"
+	connector.requester.baseURL = "://bad"
 	if err := connector.poll(context.Background(), collectEmit(new([]ingestion.SourceItem))); !errors.As(err, &failed) {
 		t.Fatalf("bad url error = %v", err)
 	}

@@ -26,12 +26,17 @@ type GitHubSettings struct {
 }
 
 type GitHubConnector struct {
-	settings GitHubSettings
-	client   *http.Client
-	clock    afterClock
-	poller   poller
-	emitter  itemEmitter
-	etag     string
+	requester gitHubRequester
+	poller    poller
+	emitter   itemEmitter
+	etag      string
+}
+
+type gitHubRequester struct {
+	baseURL string
+	token   string
+	client  *http.Client
+	clock   afterClock
 }
 
 type gitHubLinked struct {
@@ -73,9 +78,9 @@ var gitHubEventLinks = map[string]func(event gitHubEvent) (*gitHubLinked, bool){
 
 func NewGitHubConnector(settings GitHubSettings, dependencies PollingDependencies) *GitHubConnector {
 	return &GitHubConnector{
-		settings: settings, client: dependencies.Client, clock: dependencies.Clock,
-		poller:  newPoller(gitHubSource, settings.PollInterval, dependencies),
-		emitter: itemEmitter{source: gitHubSource, drops: dependencies.Drops},
+		requester: gitHubRequester{baseURL: settings.BaseURL, token: settings.Token, client: dependencies.Client, clock: dependencies.Clock},
+		poller:    newPoller(gitHubSource, settings.PollInterval, dependencies),
+		emitter:   itemEmitter{source: gitHubSource, drops: dependencies.Drops},
 	}
 }
 
@@ -109,32 +114,40 @@ func (c *GitHubConnector) poll(ctx context.Context, emit func(context.Context, [
 }
 
 func (c *GitHubConnector) fetchEvents(ctx context.Context) ([]gitHubEvent, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.settings.BaseURL+"/events?per_page=100", nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	setHeaderIfPresent(request.Header, "If-None-Match", c.etag)
-	if c.settings.Token != "" {
-		request.Header.Set("Authorization", "Bearer "+c.settings.Token)
-	}
-	response, body, err := fetchBody(ctx, c.client, request, gitHubBodyLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer c.awaitRateLimitReset(ctx, response.Header)
-	if response.StatusCode == http.StatusNotModified {
-		return nil, nil
-	}
 	var events []gitHubEvent
-	if err := json.Unmarshal(body, &events); err != nil {
-		return nil, fmt.Errorf("decoding events: %w", err)
+	etag, err := c.requester.fetchJSON(ctx, "/events?per_page=100", c.etag, &events)
+	if err != nil {
+		return nil, err
 	}
-	c.etag = response.Header.Get("ETag")
+	c.etag = etag
 	return events, nil
 }
 
-func (c *GitHubConnector) awaitRateLimitReset(ctx context.Context, header http.Header) {
+func (r gitHubRequester) fetchJSON(ctx context.Context, path, etag string, target any) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.baseURL+path, nil)
+	if err != nil {
+		return etag, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	setHeaderIfPresent(request.Header, "If-None-Match", etag)
+	if r.token != "" {
+		request.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	response, body, err := fetchBody(ctx, r.client, request, gitHubBodyLimit)
+	if err != nil {
+		return etag, err
+	}
+	defer r.awaitRateLimitReset(ctx, response.Header)
+	if response.StatusCode == http.StatusNotModified {
+		return etag, nil
+	}
+	if err := json.Unmarshal(body, target); err != nil {
+		return etag, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	return response.Header.Get("ETag"), nil
+}
+
+func (r gitHubRequester) awaitRateLimitReset(ctx context.Context, header http.Header) {
 	if header.Get("X-RateLimit-Remaining") != "0" {
 		return
 	}
@@ -144,7 +157,7 @@ func (c *GitHubConnector) awaitRateLimitReset(ctx context.Context, header http.H
 	}
 	select {
 	case <-ctx.Done():
-	case <-c.clock.After(time.Unix(reset, 0).Sub(c.clock.Now())):
+	case <-r.clock.After(time.Unix(reset, 0).Sub(r.clock.Now())):
 	}
 }
 

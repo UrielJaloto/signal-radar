@@ -19,6 +19,7 @@ type RawSignal struct {
 	PublishedAt  time.Time
 	ReceivedAt   time.Time
 	Attributes   map[string]string
+	Kind         string
 }
 
 type Classification struct {

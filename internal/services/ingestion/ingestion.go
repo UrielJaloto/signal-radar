@@ -17,6 +17,7 @@ var dropReasons = map[error]string{
 	signal.ErrInvalidURL:            "invalid_url",
 	signal.ErrInvalidExternalID:     "invalid_external_id",
 	signal.ErrMissingPublishedAt:    "missing_published_at",
+	signal.ErrMissingWithdrawnAt:    "missing_published_at",
 	signal.ErrTooManyAttributes:     "invalid_attributes",
 	signal.ErrInvalidAttributeKey:   "invalid_attributes",
 	signal.ErrAttributeValueTooLong: "invalid_attributes",

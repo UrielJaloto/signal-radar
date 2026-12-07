@@ -45,7 +45,7 @@ func splitIntoChunks(items []SourceItem, workers int) [][]SourceItem {
 func (s *Service) publishChunk(ctx context.Context, chunk []SourceItem, receivedAt time.Time) batchOutcome {
 	var outcome batchOutcome
 	for _, item := range chunk {
-		built, err := signal.NewSignal(s.buildInput(item, receivedAt))
+		raw, err := s.buildRawSignal(item, receivedAt)
 		reason, isDropped := findDropReason(err)
 		if isDropped {
 			outcome.dropReasons = append(outcome.dropReasons, reason)
@@ -54,12 +54,21 @@ func (s *Service) publishChunk(ctx context.Context, chunk []SourceItem, received
 		if err != nil {
 			return batchOutcome{err: err}
 		}
-		if err := s.publisher.PublishRaw(ctx, toRawSignal(built)); err != nil {
+		if err := s.publisher.PublishRaw(ctx, raw); err != nil {
 			return batchOutcome{err: fmt.Errorf("publishing raw signal: %w", err)}
 		}
 		outcome.published++
 	}
 	return outcome
+}
+
+func (s *Service) buildRawSignal(item SourceItem, receivedAt time.Time) (RawSignal, error) {
+	if item.IsWithdrawal {
+		withdrawal, err := signal.NewWithdrawal(s.connector.Source(), item.ExternalID, item.PublishedAt)
+		return toWithdrawnRawSignal(withdrawal, receivedAt), err
+	}
+	built, err := signal.NewSignal(s.buildInput(item, receivedAt))
+	return toRawSignal(built), err
 }
 
 func (s *Service) buildInput(item SourceItem, receivedAt time.Time) signal.SignalInput {

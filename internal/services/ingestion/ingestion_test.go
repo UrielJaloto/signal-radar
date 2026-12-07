@@ -3,6 +3,7 @@ package ingestion
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -168,6 +169,52 @@ func TestService_Run_DropsInvalid(t *testing.T) {
 		if !errors.As(err, &dropped) || !slices.Equal(dropped.Reasons, want[index:index+1]) || err.Error() != "dropped source items: "+want[index] {
 			t.Fatalf("error %d = %v, want reason %s", index, err, want[index])
 		}
+	}
+}
+
+func TestService_Run_DropsInvalidAttributesAndWithdrawals(t *testing.T) {
+	fakes := newIngestionFakes()
+	base := validItems(1)[0]
+	badAttribute, timelessWithdrawal := base, SourceItem{ExternalID: "id9", IsWithdrawal: true}
+	badAttribute.Attributes = map[string]string{"Bad": "x"}
+	connector := &fakeConnector{items: []SourceItem{badAttribute, timelessWithdrawal}}
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"invalid_attributes", "missing_published_at"}
+	for index, err := range connector.emitErrors {
+		var dropped *DroppedItemsError
+		if !errors.As(err, &dropped) || !slices.Equal(dropped.Reasons, want[index:index+1]) {
+			t.Fatalf("error %d = %v, want reason %s", index, err, want[index])
+		}
+	}
+	if len(connector.emitErrors) != 2 || len(fakes.published) != 0 {
+		t.Fatalf("errors = %v, published = %d", connector.emitErrors, len(fakes.published))
+	}
+}
+
+func TestService_Run_PublishesAttributesAndWithdrawals(t *testing.T) {
+	fakes := newIngestionFakes()
+	item := validItems(1)[0]
+	item.Attributes = map[string]string{signal.AttributeOrganization: "Acme"}
+	withdrawal := SourceItem{ExternalID: "id1", PublishedAt: now.Add(-time.Hour), IsWithdrawal: true, Cursor: "c2"}
+	connector := &fakeConnector{items: []SourceItem{item, withdrawal}}
+	if err := NewService(connector, fakes, fakes, fakes, cursorInterval).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fakes.published) != 2 {
+		t.Fatalf("published = %+v", fakes.published)
+	}
+	published, withdrawn := fakes.published[0], fakes.published[1]
+	if published.Kind != signal.KindPublished || published.Attributes[signal.AttributeOrganization] != "Acme" {
+		t.Fatalf("published = %+v", published)
+	}
+	wantWithdrawn := RawSignal{
+		Source: signal.SourceBluesky, ExternalID: "id1", Fingerprint: published.Fingerprint, PublishedAt: now.Add(-time.Hour),
+		ReceivedAt: now, Kind: signal.KindWithdrawn,
+	}
+	if !reflect.DeepEqual(withdrawn, wantWithdrawn) {
+		t.Fatalf("withdrawn = %+v, want %+v", withdrawn, wantWithdrawn)
 	}
 }
 

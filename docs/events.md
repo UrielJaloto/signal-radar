@@ -45,6 +45,8 @@ buf generate docs/proto --template docs/proto/buf.gen.yaml
 }
 ```
 
+`kind` is `published` for a new item and `withdrawn` when a source no longer carries an item it published before (a closed issue, a posting gone from its board twice in a row); a withdrawal carries only `source`, `external_id`, `fingerprint`, `published_at` (the withdrawal time) and `received_at`.
+
 `attributes` is an optional map of at most 16 entries (key `^[a-z][a-z_]{0,31}$`, value at most 512 characters) that structured sources fill with `organization`, `title` and `location`:
 
 ```json

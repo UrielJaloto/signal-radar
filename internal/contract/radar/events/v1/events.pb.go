@@ -35,6 +35,7 @@ type RawSignal struct {
 	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
 	Attributes    map[string]string      `protobuf:"bytes,11,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Kind          string                 `protobuf:"bytes,12,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -144,6 +145,13 @@ func (x *RawSignal) GetAttributes() map[string]string {
 		return x.Attributes
 	}
 	return nil
+}
+
+func (x *RawSignal) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
 }
 
 type TenantMatch struct {
@@ -890,7 +898,7 @@ var File_radar_events_v1_events_proto protoreflect.FileDescriptor
 
 const file_radar_events_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1cradar/events/v1/events.proto\x12\x0fradar.events.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xee\x03\n" +
+	"\x1cradar/events/v1/events.proto\x12\x0fradar.events.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x82\x04\n" +
 	"\tRawSignal\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1f\n" +
@@ -907,7 +915,8 @@ const file_radar_events_v1_events_proto_rawDesc = "" +
 	"receivedAt\x12J\n" +
 	"\n" +
 	"attributes\x18\v \x03(\v2*.radar.events.v1.RawSignal.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04kind\x18\f \x01(\tR\x04kind\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"G\n" +
