@@ -192,6 +192,9 @@ type SignalView struct {
 	Text      string   `json:"text"`
 	Sentiment string   `json:"sentiment"`
 	Topics    []string `json:"topics"`
+	Status    string   `json:"status"`
+	Sources   []string `json:"sources"`
+	URLs      []string `json:"urls"`
 }
 
 func (t *Tenant) SearchSignals(tb testing.TB, filters url.Values) []SignalView {

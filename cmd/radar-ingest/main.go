@@ -41,7 +41,6 @@ const (
 	exitInvalidUsage = 2
 	readinessTimeout = 2 * time.Second
 	sourceTimeout    = 30 * time.Second
-	routeInterval    = time.Minute
 	probeLease       = "target-probe"
 )
 
@@ -164,7 +163,7 @@ func buildDiscovery(settings config.IngestSettings, wiring discoveryWiring, logg
 	reader := consumer.NewStateReader(consumer.StateSettings{Client: client, Topic: wiring.topics.Targets}, consumer.FollowTargets(catalog, wiring.skips))
 	return []lifecycle.Component{
 		schedule.NewTask("targets", reader.Run),
-		schedule.NewTickerJob(schedule.TickerSettings{Name: "route-targets", Interval: routeInterval, Work: router.RouteTargets, Clock: systemClock, Logger: logger}),
+		schedule.NewTickerJob(schedule.TickerSettings{Name: "route-targets", Interval: targets.DocumentPollInterval, Work: router.RouteTargets, Clock: systemClock, Logger: logger}),
 		schedule.NewTickerJob(schedule.TickerSettings{Name: "probe-targets", Interval: targets.ProbeInterval, Work: prober.ProbeCandidates, Clock: systemClock, Logger: logger}),
 	}
 }

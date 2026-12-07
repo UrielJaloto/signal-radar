@@ -77,13 +77,13 @@ func readTargetSettings(reader *Reader, legacyFeedURLs []string) TargetSettings 
 	return TargetSettings{
 		Documents:            readDocumentTargets(reader, legacyFeedURLs),
 		DocumentURLTemplates: readDocumentURLTemplates(reader),
-		DocumentPollInterval: reader.ReadDuration("RADAR_DOCUMENT_POLL_INTERVAL", DurationRule{Fallback: 15 * time.Minute, Minimum: time.Minute, Maximum: 24 * time.Hour}),
+		DocumentPollInterval: reader.ReadDuration("RADAR_DOCUMENT_POLL_INTERVAL", DurationRule{Fallback: 15 * time.Minute, Minimum: 5 * time.Second, Maximum: 24 * time.Hour}),
 		DocumentConcurrency:  reader.ReadInteger("RADAR_DOCUMENT_CONCURRENCY", IntegerRule{Fallback: 4, Minimum: 1, Maximum: 32}),
 		IssueRepositories:    readIssueRepositories(reader),
 		ThreadSelectors:      readThreadSelectors(reader),
 		MastodonTags:         readMastodonTags(reader),
 		MastodonPollInterval: reader.ReadDuration("RADAR_MASTODON_POLL_INTERVAL", DurationRule{Fallback: 2 * time.Minute, Minimum: 30 * time.Second, Maximum: time.Hour}),
-		ProbeInterval:        reader.ReadDuration("RADAR_TARGET_PROBE_INTERVAL", DurationRule{Fallback: 10 * time.Minute, Minimum: time.Minute, Maximum: 24 * time.Hour}),
+		ProbeInterval:        reader.ReadDuration("RADAR_TARGET_PROBE_INTERVAL", DurationRule{Fallback: 10 * time.Minute, Minimum: 5 * time.Second, Maximum: 24 * time.Hour}),
 		ProbeRate:            reader.ReadInteger("RADAR_TARGET_PROBE_RATE", IntegerRule{Fallback: 20, Minimum: 1, Maximum: 500}),
 		MaximumActiveTargets: reader.ReadInteger("RADAR_MAXIMUM_ACTIVE_TARGETS", IntegerRule{Fallback: 500, Minimum: 1, Maximum: maximumDocumentTargets}),
 	}
