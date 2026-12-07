@@ -36,10 +36,11 @@ type SeenStore interface {
 }
 
 type DocumentSettings struct {
-	PollInterval time.Duration
-	Concurrency  int
-	URLTemplates map[string]string
-	Seeds        map[string][]string
+	PollInterval        time.Duration
+	Concurrency         int
+	URLTemplates        map[string]string
+	Seeds               map[string][]string
+	StructuredDataTypes []string
 }
 
 type documentFormat struct {
@@ -82,7 +83,7 @@ type documentResult struct {
 }
 
 func NewDocumentConnectors(settings DocumentSettings, dependencies PollingDependencies, seen SeenStore) []*DocumentConnector {
-	formats := buildDocumentFormats(settings.URLTemplates)
+	formats := buildDocumentFormats(settings, dependencies)
 	connectors := make([]*DocumentConnector, 0, len(formats))
 	for _, format := range formats {
 		connectors = append(connectors, NewDocumentConnector(format, settings, dependencies, seen))
@@ -103,7 +104,9 @@ func NewDocumentConnector(format documentFormat, settings DocumentSettings, depe
 	return connector
 }
 
-func buildDocumentFormats(templates map[string]string) []documentFormat {
+func buildDocumentFormats(settings DocumentSettings, dependencies PollingDependencies) []documentFormat {
+	templates := settings.URLTemplates
+	structuredData := structuredDataParser{types: settings.StructuredDataTypes, clock: dependencies.Clock, drops: dependencies.Drops}
 	return []documentFormat{
 		{name: target.FormatRSS, source: signal.SourceFeed, bodyLimit: feedBodyLimit, parse: parseFeedItems, identify: keepItemID},
 		{name: target.FormatAtom, source: signal.SourceFeed, bodyLimit: feedBodyLimit, parse: parseFeedItems, identify: keepItemID},
@@ -117,6 +120,10 @@ func buildDocumentFormats(templates map[string]string) []documentFormat {
 		buildSlugFormat(target.FormatPersonio, templates, parsePersonioItems),
 		buildSlugFormat(target.FormatGupy, templates, parseGupyItems),
 		buildSlugFormat(target.FormatRemotive, templates, parseRemotiveItems),
+		{
+			name: target.FormatStructuredData, source: signal.SourceDocument, bodyLimit: documentBodyLimit,
+			parse: structuredData.parse, identify: prefixTargetKey,
+		},
 	}
 }
 

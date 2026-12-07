@@ -302,7 +302,8 @@ func TestPoller_PollEvery_StopsWithContext(t *testing.T) {
 
 func parseWithFormat(t *testing.T, format, reference, body string) ([]ingestion.SourceItem, error) {
 	t.Helper()
-	for _, candidate := range buildDocumentFormats(map[string]string{}) {
+	dependencies, _, _ := newDependencies(newFakeClock())
+	for _, candidate := range buildDocumentFormats(DocumentSettings{}, dependencies) {
 		if candidate.name == format {
 			return candidate.parseItems([]byte(body), reference)
 		}
@@ -434,6 +435,7 @@ func TestNewDocumentConnectors_OnePerFormat(t *testing.T) {
 	want := []string{
 		target.FormatRSS, target.FormatAtom, target.FormatGreenhouse, target.FormatLever, target.FormatAshby, target.FormatWorkable,
 		target.FormatSmartRecruiters, target.FormatRecruitee, target.FormatTeamtailor, target.FormatPersonio, target.FormatGupy, target.FormatRemotive,
+		target.FormatStructuredData,
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("names = %v, want %v", names, want)
