@@ -5,10 +5,12 @@ package e2e
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -120,9 +122,16 @@ func TestE2E_StructuredSources_DiscoverFoldAlertExportWithdraw(t *testing.T) {
 	stack.HackerNews.PushStory("We are hiring, apply at https://boards.greenhouse.io/" + slug + "/jobs/4001")
 
 	t.Run("the linked board is discovered, probed and turned active", func(t *testing.T) {
+		var listed []byte
+		t.Cleanup(func() {
+			if t.Failed() {
+				t.Logf("greenhouse targets: %s", listed)
+			}
+		})
 		eventually(t, discoveryBound, "greenhouse board never became active", func() bool {
-			status, body := tenant.Call(t, http.MethodGet, "/v1/targets?state=active&origin=discovered", nil)
-			return status == http.StatusOK && strings.Contains(string(body), `"reference":"`+slug+`"`)
+			var status int
+			status, listed = tenant.Call(t, http.MethodGet, "/v1/targets?state=active&format=greenhouse", nil)
+			return status == http.StatusOK && isFoundTarget(listed, slug)
 		})
 	})
 	t.Run("the posting seen on both boards is folded into one signal", func(t *testing.T) {
@@ -158,5 +167,22 @@ func TestE2E_StructuredSources_DiscoverFoldAlertExportWithdraw(t *testing.T) {
 		if lines := exportLines(t, tenant, watchID); len(lines) != 0 {
 			t.Fatalf("export after withdrawal = %v", lines)
 		}
+	})
+}
+
+type listedTarget struct {
+	Reference string `json:"reference"`
+	Origin    string `json:"origin"`
+}
+
+func isFoundTarget(listed []byte, reference string) bool {
+	var page struct {
+		Items []listedTarget `json:"items"`
+	}
+	if json.Unmarshal(listed, &page) != nil {
+		return false
+	}
+	return slices.ContainsFunc(page.Items, func(item listedTarget) bool {
+		return item.Reference == reference && slices.Contains([]string{"discovered", "probed"}, item.Origin)
 	})
 }
