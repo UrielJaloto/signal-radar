@@ -515,6 +515,10 @@ services:
       - "4096"
       - --parallel
       - "4"
+      - --reasoning-budget
+      - "0"
+      - --cache-ram
+      - "0"
       - --port
       - "8081"
       - --ssl-cert-file
