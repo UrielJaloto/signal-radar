@@ -56,19 +56,21 @@ func (f forwardedTransport) RoundTrip(request *http.Request) (*http.Response, er
 	return f.base.RoundTrip(forwarded)
 }
 
-func newBrowser(endpoints Endpoints, sequence int) *http.Client {
-	jar, _ := cookiejar.New(nil)
+func newBrowser(endpoints Endpoints, sequence int) (*http.Client, error) {
+	jar, err := cookiejar.New(nil)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: endpoints.Authority, MinVersion: tls.VersionTLS12}, MaxIdleConnsPerHost: idleAPIConns}
 	address := fmt.Sprintf("10.200.%d.%d", sequence/250, 1+sequence%250)
-	return &http.Client{Jar: insecureCookieJar{inner: jar}, Transport: forwardedTransport{base: transport, address: address}, Timeout: 30 * time.Second}
+	return &http.Client{Jar: insecureCookieJar{inner: jar}, Transport: forwardedTransport{base: transport, address: address}, Timeout: 30 * time.Second}, err
 }
 
 func readJSON(response *http.Response, err error, want int, into any) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	body, _ := io.ReadAll(response.Body)
+	body, err := readBody(response)
+	if err != nil {
+		return err
+	}
 	if response.StatusCode != want {
 		return fmt.Errorf("%s %s: status %d: %s", response.Request.Method, response.Request.URL.Path, response.StatusCode, body)
 	}
@@ -92,11 +94,17 @@ func createUser(client *http.Client, endpoints Endpoints, email, password string
 	if err != nil {
 		return fmt.Errorf("keycloak admin token: %w", err)
 	}
-	body, _ := json.Marshal(map[string]any{
+	body, err := json.Marshal(map[string]any{
 		"username": email, "email": email, "enabled": true, "emailVerified": true, "firstName": "Load", "lastName": "Tenant",
 		"credentials": []map[string]any{{"type": "password", "value": password, "temporary": false}},
 	})
-	request, _ := http.NewRequest(http.MethodPost, endpoints.KeycloakURL+"/admin/realms/radar/users", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("encoding user: %w", err)
+	}
+	request, err := http.NewRequest(http.MethodPost, endpoints.KeycloakURL+"/admin/realms/radar/users", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("keycloak user request: %w", err)
+	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
@@ -108,8 +116,10 @@ func signIn(browser *http.Client, endpoints Endpoints, email, password string) (
 	if err != nil {
 		return "", err
 	}
-	content, _ := io.ReadAll(page.Body)
-	_ = page.Body.Close()
+	content, err := readBody(page)
+	if err != nil {
+		return "", err
+	}
 	form := loginForm.FindSubmatch(content)
 	if form == nil {
 		return "", errors.New("keycloak login form missing")
@@ -118,11 +128,22 @@ func signIn(browser *http.Client, endpoints Endpoints, email, password string) (
 	if err != nil {
 		return "", err
 	}
-	defer dashboard.Body.Close()
-	body, _ := io.ReadAll(dashboard.Body)
+	body, err := readBody(dashboard)
+	if err != nil {
+		return "", err
+	}
 	csrf := csrfPattern.FindSubmatch(body)
 	if csrf == nil {
 		return "", fmt.Errorf("dashboard without csrf token: status %d", dashboard.StatusCode)
 	}
 	return string(csrf[1]), nil
+}
+
+func readBody(response *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(response.Body)
+	closeErr := response.Body.Close()
+	if err := errors.Join(err, closeErr); err != nil {
+		return nil, fmt.Errorf("reading %s %s: %w", response.Request.Method, response.Request.URL.Path, err)
+	}
+	return body, nil
 }

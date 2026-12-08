@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -44,13 +45,14 @@ func (c *franzGroupClient) allowRebalance() {
 	c.client.AllowRebalance()
 }
 
-func (c *franzGroupClient) measureLag(ctx context.Context) map[int32]int64 {
-	described, _ := kadm.NewClient(c.client).Lag(ctx, c.group)
+func (c *franzGroupClient) measureLag(ctx context.Context) (map[int32]int64, error) {
+	described, err := kadm.NewClient(c.client).Lag(ctx, c.group)
+	group := described[c.group]
 	lags := map[int32]int64{}
-	for partition, lag := range described[c.group].Lag[c.topic] {
+	for partition, lag := range group.Lag[c.topic] {
 		lags[partition] = lag.Lag
 	}
-	return lags
+	return lags, errors.Join(err, group.Error())
 }
 
 func (c *franzGroupClient) buildOffsets(offsets map[int32]int64) map[string]map[int32]kgo.EpochOffset {

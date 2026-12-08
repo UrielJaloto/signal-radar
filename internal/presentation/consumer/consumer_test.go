@@ -112,6 +112,7 @@ type fakeGroupClient struct {
 	resumed   [][]int32
 	rebalance int
 	commitErr error
+	lagErr    error
 }
 
 func (c *fakeGroupClient) poll(context.Context) []Record {
@@ -137,8 +138,8 @@ func (c *fakeGroupClient) resumePartitions(partitions []int32) {
 	c.resumed = append(c.resumed, partitions)
 }
 func (c *fakeGroupClient) allowRebalance() { c.rebalance++ }
-func (c *fakeGroupClient) measureLag(context.Context) map[int32]int64 {
-	return map[int32]int64{0: 7}
+func (c *fakeGroupClient) measureLag(context.Context) (map[int32]int64, error) {
+	return map[int32]int64{0: 7}, c.lagErr
 }
 
 type scriptedHandler struct {
@@ -279,6 +280,23 @@ func TestGroupReader_Run_IdleLagGateAndCancel(t *testing.T) {
 	rig.reader.settings.Gate = fakeGate{err: context.Canceled}
 	if err := rig.reader.consumeFrom(context.Background(), rig.client); !errors.Is(err, context.Canceled) {
 		t.Fatalf("gate error = %v", err)
+	}
+}
+
+func TestGroupReader_Run_SkipsLagCheckWhenMeasuringFails(t *testing.T) {
+	handler := &scriptedHandler{respond: func(int, []Record) (BatchResult, error) { return BatchResult{}, nil }}
+	idle := make([][]Record, stalledLagTicks+1)
+	rig := newReaderRig(handler, idle...)
+	rig.client.lagErr = errPlain
+	rig.clock.ticks = make(chan time.Time, stalledLagTicks)
+	for range stalledLagTicks {
+		rig.clock.ticks <- time.Time{}
+	}
+	if err := rig.reader.consumeFrom(rig.ctx, rig.client); errors.Is(err, ErrConsumerStalled) {
+		t.Fatalf("error = %v", err)
+	}
+	if len(rig.lag.recorded) != 0 || !strings.Contains(rig.logs.String(), `msg="measuring lag failed"`) {
+		t.Fatalf("lag %v logs %s", rig.lag.recorded, rig.logs.String())
 	}
 }
 

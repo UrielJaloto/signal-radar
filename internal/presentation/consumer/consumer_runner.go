@@ -55,7 +55,7 @@ type groupClient interface {
 	rewindOffsets(offsets map[int32]int64)
 	resumePartitions(partitions []int32)
 	allowRebalance()
-	measureLag(ctx context.Context) map[int32]int64
+	measureLag(ctx context.Context) (map[int32]int64, error)
 }
 
 type groupRun struct {
@@ -142,8 +142,13 @@ func (g *groupRun) observe(ctx context.Context, lagTicks <-chan time.Time) error
 }
 
 func (g *groupRun) recordLag(ctx context.Context) error {
+	lags, err := g.client.measureLag(ctx)
+	if err != nil {
+		g.reader.observers.Logger.WarnContext(ctx, "measuring lag failed", "topic", g.reader.settings.Topic, "error", err)
+		return nil
+	}
 	var total int64
-	for partition, lag := range g.client.measureLag(ctx) {
+	for partition, lag := range lags {
 		g.reader.observers.Lag.RecordLag(g.reader.settings.Topic, partition, lag)
 		total += lag
 	}

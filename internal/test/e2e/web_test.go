@@ -46,7 +46,7 @@ func smallReceiveBuffer() *net.Dialer {
 	return &net.Dialer{Control: func(_, _ string, raw syscall.RawConn) error {
 		var setErr error
 		err := raw.Control(func(descriptor uintptr) {
-			setErr = syscall.SetsockoptInt(int(descriptor), syscall.SOL_SOCKET, syscall.SO_RCVBUF, slowReceiveSize)
+			setErr = setReceiveBuffer(descriptor, slowReceiveSize)
 		})
 		return errors.Join(err, setErr)
 	}}
