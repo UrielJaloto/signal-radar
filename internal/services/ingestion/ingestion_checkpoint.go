@@ -20,7 +20,7 @@ func (r *connectorRun) checkpoint() {
 
 func (r *connectorRun) writeAcknowledged(ctx context.Context, allowedPending int) error {
 	for len(r.pending) > 0 {
-		isAcknowledged, err := r.readHead(ctx, len(r.pending) > allowedPending)
+		isAcknowledged, err := r.readHead(ctx, allowedPending)
 		if !isAcknowledged {
 			return err
 		}
@@ -37,8 +37,8 @@ func (r *connectorRun) writeAcknowledged(ctx context.Context, allowedPending int
 	return nil
 }
 
-func (r *connectorRun) readHead(ctx context.Context, allowedPending bool) (bool, error) {
-	if allowedPending {
+func (r *connectorRun) readHead(ctx context.Context, allowedPending int) (bool, error) {
+	if len(r.pending) > allowedPending {
 		return r.waitHead(ctx)
 	}
 	return r.pollHead()

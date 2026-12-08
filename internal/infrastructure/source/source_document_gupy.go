@@ -1,7 +1,6 @@
 package source
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
@@ -66,21 +65,11 @@ func parseGupyItems(body []byte, reference string) ([]ingestion.SourceItem, erro
 }
 
 func extractGupyPageData(body []byte) []byte {
-	tokenizer := html.NewTokenizer(bytes.NewReader(body))
-	isInsidePageData := false
-	for kind := tokenizer.Next(); kind != html.ErrorToken; kind = tokenizer.Next() {
-		switch kind {
-		case html.StartTagToken:
-			isInsidePageData = isGupyPageDataScript(tokenizer.Token())
-		case html.TextToken:
-			if isInsidePageData {
-				return bytes.Clone(tokenizer.Text())
-			}
-		case html.EndTagToken:
-			isInsidePageData = false
-		}
+	texts := extractTagTexts(body, isGupyPageDataScript)
+	if len(texts) == 0 {
+		return nil
 	}
-	return nil
+	return texts[0]
 }
 
 func isGupyPageDataScript(token html.Token) bool {

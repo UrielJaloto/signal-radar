@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/UrielJaloto/signal-radar/internal/domain/signal"
 	"github.com/UrielJaloto/signal-radar/internal/domain/target"
@@ -42,6 +41,7 @@ type DocumentHistory interface {
 
 type DocumentSettings struct {
 	PollInterval        time.Duration
+	FeedPollInterval    time.Duration
 	Concurrency         int
 	URLTemplates        map[string]string
 	Seeds               map[string][]string
@@ -70,18 +70,6 @@ type DocumentConnector struct {
 	states      *targetStates
 }
 
-type targetStates struct {
-	mutex      sync.Mutex
-	clock      afterClock
-	breakers   map[string]*resilience.Breaker
-	validators map[string]documentValidators
-}
-
-type documentValidators struct {
-	etag         string
-	lastModified string
-}
-
 type documentResult struct {
 	reference string
 	items     []ingestion.SourceItem
@@ -101,7 +89,7 @@ func NewDocumentConnectors(settings DocumentSettings, dependencies PollingDepend
 func NewDocumentConnector(format documentFormat, settings DocumentSettings, dependencies PollingDependencies, seen SeenStore, history DocumentHistory) *DocumentConnector {
 	connector := &DocumentConnector{
 		format: format, concurrency: settings.Concurrency, client: dependencies.Client, clock: dependencies.Clock, seen: seen, history: history,
-		poller:  newPoller(format.name, settings.PollInterval, dependencies),
+		poller:  newPoller(format.name, settings.selectPollInterval(format), dependencies),
 		emitter: itemEmitter{source: format.name, drops: dependencies.Drops},
 		states: &targetStates{
 			clock: dependencies.Clock, breakers: map[string]*resilience.Breaker{}, validators: map[string]documentValidators{},
@@ -109,6 +97,13 @@ func NewDocumentConnector(format documentFormat, settings DocumentSettings, depe
 	}
 	connector.ReplaceTargets(settings.Seeds[format.name])
 	return connector
+}
+
+func (s DocumentSettings) selectPollInterval(format documentFormat) time.Duration {
+	if format.source == signal.SourceFeed {
+		return s.FeedPollInterval
+	}
+	return s.PollInterval
 }
 
 func buildDocumentFormats(settings DocumentSettings, dependencies PollingDependencies) []documentFormat {
@@ -238,29 +233,6 @@ func (c *DocumentConnector) fetchThroughBreaker(ctx context.Context, reference s
 	return result
 }
 
-func (s *targetStates) findBreaker(reference string) *resilience.Breaker {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	breaker, isKnown := s.breakers[reference]
-	if !isKnown {
-		breaker = resilience.NewBreaker(documentBreakerSettings, s.clock)
-		s.breakers[reference] = breaker
-	}
-	return breaker
-}
-
-func (s *targetStates) readValidators(reference string) documentValidators {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	return s.validators[reference]
-}
-
-func (s *targetStates) writeValidators(reference string, response *http.Response) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	s.validators[reference] = documentValidators{etag: response.Header.Get("ETag"), lastModified: response.Header.Get("Last-Modified")}
-}
-
 func (c *DocumentConnector) fetchDocument(ctx context.Context, reference string) ([]ingestion.SourceItem, bool, error) {
 	address, err := c.format.buildTargetURL(reference)
 	if err != nil {
@@ -316,71 +288,4 @@ func (c *DocumentConnector) emitUnseen(ctx context.Context, items []ingestion.So
 		}
 	}
 	return nil
-}
-
-type posting struct {
-	identifier   string
-	link         string
-	organization string
-	title        string
-	location     string
-	description  string
-	publishedAt  time.Time
-}
-
-func (p posting) toSourceItem() ingestion.SourceItem {
-	return ingestion.SourceItem{
-		ExternalID: p.identifier, URL: p.link, Text: p.buildText(), PublishedAt: p.publishedAt,
-		Attributes: p.buildAttributes(),
-	}
-}
-
-func (p posting) buildText() string {
-	heading := slices.DeleteFunc([]string{p.organization, p.title, p.location}, isBlank)
-	return strings.TrimSpace(strings.Join(heading, "\n") + "\n\n" + p.description)
-}
-
-func (p posting) buildAttributes() map[string]string {
-	attributes := map[string]string{}
-	for key, value := range map[string]string{
-		signal.AttributeOrganization: p.organization, signal.AttributeTitle: p.title, signal.AttributeLocation: p.location,
-	} {
-		if !isBlank(value) {
-			attributes[key] = truncateRunes(strings.TrimSpace(value), maximumAttributeRunes)
-		}
-	}
-	return attributes
-}
-
-func isBlank(text string) bool {
-	return strings.TrimSpace(text) == ""
-}
-
-func truncateRunes(text string, maximumRunes int) string {
-	if utf8.RuneCountInString(text) <= maximumRunes {
-		return text
-	}
-	return string([]rune(text)[:maximumRunes])
-}
-
-func parseDocumentTime(text string, layouts ...string) time.Time {
-	for _, layout := range layouts {
-		if parsed, err := time.Parse(layout, strings.TrimSpace(text)); err == nil {
-			return parsed.UTC()
-		}
-	}
-	return time.Time{}
-}
-
-func wrapDocumentError(reference string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("fetching %s: %w", reference, err)
-}
-
-func setHeaderIfPresent(header http.Header, name, value string) {
-	if value != "" {
-		header.Set(name, value)
-	}
 }

@@ -41,11 +41,18 @@ type TracingSettings struct {
 }
 
 type CommonSettings struct {
-	LogLevel        slog.Level
-	Tracing         TracingSettings
-	ShutdownTimeout time.Duration
-	ProbeAddress    string
-	ProbeProfiling  bool
+	LogLevel         slog.Level
+	Tracing          TracingSettings
+	ShutdownTimeout  time.Duration
+	ReadinessTimeout time.Duration
+	Retry            RetrySettings
+	ProbeAddress     string
+	ProbeProfiling   bool
+}
+
+type RetrySettings struct {
+	BaseDelay    time.Duration
+	MaximumDelay time.Duration
 }
 
 type TLSSettings struct {
@@ -88,12 +95,25 @@ func readCommonSettings(reader *Reader) CommonSettings {
 		level = slog.LevelInfo
 	}
 	return CommonSettings{
-		LogLevel:        level,
-		Tracing:         TracingSettings{Endpoint: reader.ReadURL("RADAR_OTLP_ENDPOINT", "", "https")},
-		ShutdownTimeout: reader.ReadDuration("RADAR_SHUTDOWN_TIMEOUT", DurationRule{Fallback: 20 * time.Second, Minimum: time.Second, Maximum: 120 * time.Second}),
-		ProbeAddress:    reader.ReadAddress("RADAR_PROBE_ADDR", ":9090"),
-		ProbeProfiling:  reader.ReadChoice("RADAR_PROBE_PROFILING", "disabled", "disabled", "enabled") == "enabled",
+		LogLevel:         level,
+		Tracing:          TracingSettings{Endpoint: reader.ReadURL("RADAR_OTLP_ENDPOINT", "", "https")},
+		ShutdownTimeout:  reader.ReadDuration("RADAR_SHUTDOWN_TIMEOUT", DurationRule{Fallback: 20 * time.Second, Minimum: time.Second, Maximum: 120 * time.Second}),
+		ReadinessTimeout: reader.ReadDuration("RADAR_READINESS_TIMEOUT", DurationRule{Fallback: 2 * time.Second, Minimum: 100 * time.Millisecond, Maximum: 30 * time.Second}),
+		Retry:            readRetrySettings(reader),
+		ProbeAddress:     reader.ReadAddress("RADAR_PROBE_ADDR", ":9090"),
+		ProbeProfiling:   reader.ReadChoice("RADAR_PROBE_PROFILING", "disabled", "disabled", "enabled") == "enabled",
 	}
+}
+
+func readRetrySettings(reader *Reader) RetrySettings {
+	retry := RetrySettings{
+		BaseDelay:    reader.ReadDuration("RADAR_RETRY_BASE_DELAY", DurationRule{Fallback: time.Second, Minimum: 10 * time.Millisecond, Maximum: time.Minute}),
+		MaximumDelay: reader.ReadDuration("RADAR_RETRY_MAXIMUM_DELAY", DurationRule{Fallback: 30 * time.Second, Minimum: time.Second, Maximum: 10 * time.Minute}),
+	}
+	if retry.BaseDelay > retry.MaximumDelay {
+		reader.addProblem("RADAR_RETRY_BASE_DELAY", "above RADAR_RETRY_MAXIMUM_DELAY")
+	}
+	return retry
 }
 
 func readTLSSettings(reader *Reader) TLSSettings {

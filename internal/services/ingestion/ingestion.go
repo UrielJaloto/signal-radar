@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,14 +78,18 @@ type ServiceDependencies struct {
 
 func NewServices(available []Connector, enabledSources []string, dependencies ServiceDependencies) []*Service {
 	services := make([]*Service, 0, len(available))
+	var enabled []Connector
 	for _, source := range enabledSources {
-		for _, connector := range available {
-			if connector.Source() == source {
-				services = append(services, NewService(connector, dependencies.Publisher, dependencies.Cursors, dependencies.Clock, dependencies.CursorInterval))
-			}
-		}
+		enabled = append(enabled, filterBySource(available, source)...)
+	}
+	for _, connector := range enabled {
+		services = append(services, NewService(connector, dependencies.Publisher, dependencies.Cursors, dependencies.Clock, dependencies.CursorInterval))
 	}
 	return services
+}
+
+func filterBySource(available []Connector, source string) []Connector {
+	return slices.DeleteFunc(slices.Clone(available), func(connector Connector) bool { return connector.Source() != source })
 }
 
 func NewService(connector Connector, publisher RawPublisher, cursors CursorStore, clock Clock, cursorInterval int) *Service {

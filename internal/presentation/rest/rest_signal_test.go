@@ -125,3 +125,21 @@ func TestSignalHandler_ChangeStatus_Cases(t *testing.T) {
 		}
 	}
 }
+
+func TestSignalResponse_EncodesGroupedFieldsAtTheTopLevel(t *testing.T) {
+	encoded, err := json.Marshal(signalResponse{
+		ID:                     "s-1",
+		classificationResponse: classificationResponse{Sentiment: "positive", Topics: []string{"go"}, IsJobPosting: true},
+		originsResponse:        originsResponse{URLs: []string{"https://example.com/1"}, Sources: []string{"bluesky"}},
+	})
+	var fields map[string]any
+	if err != nil || json.Unmarshal(encoded, &fields) != nil {
+		t.Fatalf("encoded = %s, error = %v", encoded, err)
+	}
+	want := map[string]any{"sentiment": "positive", "is_job_posting": true, "topics": []any{"go"}, "urls": []any{"https://example.com/1"}, "sources": []any{"bluesky"}}
+	for name, value := range want {
+		if !reflect.DeepEqual(fields[name], value) {
+			t.Fatalf("%s = %v, want %v in %s", name, fields[name], value, encoded)
+		}
+	}
+}

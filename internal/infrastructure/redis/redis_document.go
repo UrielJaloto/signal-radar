@@ -43,6 +43,6 @@ func (s DocumentHistoryStore) ReadSnapshots(ctx context.Context, targetKey strin
 }
 
 func (s DocumentHistoryStore) WriteSnapshots(ctx context.Context, targetKey string, older, newer []string) error {
-	encoded, _ := json.Marshal(documentSnapshots{Older: older, Newer: newer})
-	return wrapError("writing document history", s.client.Set(ctx, documentHistoryPrefix+targetKey, encoded, documentHistoryLifetime).Err())
+	encoded, err := json.Marshal(documentSnapshots{Older: older, Newer: newer})
+	return errors.Join(wrapError("encoding document history", err), wrapError("writing document history", s.client.Set(ctx, documentHistoryPrefix+targetKey, encoded, documentHistoryLifetime).Err()))
 }

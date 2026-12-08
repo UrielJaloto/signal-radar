@@ -80,7 +80,7 @@ type PageDependencies struct {
 type Pages struct {
 	dependencies PageDependencies
 	templates    map[string]*template.Template
-	serveMux          *http.ServeMux
+	serveMux     *http.ServeMux
 }
 
 type pageRoute struct {

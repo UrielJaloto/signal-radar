@@ -142,7 +142,7 @@ func TestService_Run_PublishesNormalized(t *testing.T) {
 	}
 	for index, raw := range fakes.published {
 		want := signal.CalculateFingerprint(signal.SourceBluesky, "id"+strconv.Itoa(index+1))
-		if raw.Fingerprint != want || !raw.ReceivedAt.Equal(now) || raw.Source != signal.SourceBluesky {
+		if raw.Fingerprint != want || !raw.Times.ReceivedAt.Equal(now) || raw.Source != signal.SourceBluesky {
 			t.Fatalf("raw = %+v", raw)
 		}
 	}
@@ -210,8 +210,8 @@ func TestService_Run_PublishesAttributesAndWithdrawals(t *testing.T) {
 		t.Fatalf("published = %+v", published)
 	}
 	wantWithdrawn := RawSignal{
-		Source: signal.SourceBluesky, ExternalID: "id1", Fingerprint: published.Fingerprint, PublishedAt: now.Add(-time.Hour),
-		ReceivedAt: now, Kind: signal.KindWithdrawn,
+		Source: signal.SourceBluesky, ExternalID: "id1", Fingerprint: published.Fingerprint, Times: SignalTimes{PublishedAt: now.Add(-time.Hour), ReceivedAt: now},
+		Kind: signal.KindWithdrawn,
 	}
 	if !reflect.DeepEqual(withdrawn, wantWithdrawn) {
 		t.Fatalf("withdrawn = %+v, want %+v", withdrawn, wantWithdrawn)

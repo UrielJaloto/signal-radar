@@ -106,7 +106,7 @@ func startFeeds(t *testing.T, servers ...*feedServer) (*DocumentConnector, *memo
 	dependencies, _, _ := newDependencies(clock)
 	dependencies.Client = httpclient.NewClient(httpclient.ClientSettings{TotalTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: pool}, FollowsRedirects: true})
 	seen := &memorySeen{seen: map[string]bool{}}
-	settings := DocumentSettings{PollInterval: time.Minute, Concurrency: 4, Seeds: map[string][]string{target.FormatRSS: urls}}
+	settings := DocumentSettings{PollInterval: time.Hour, FeedPollInterval: time.Minute, Concurrency: 4, Seeds: map[string][]string{target.FormatRSS: urls}}
 	return NewDocumentConnectors(settings, dependencies, seen, newMemoryHistory())[0], seen, clock
 }
 
@@ -446,5 +446,21 @@ func TestPosting_BuildAttributes_TruncatesLongValues(t *testing.T) {
 	attributes := posting{title: strings.Repeat("é", 600), organization: "  "}.buildAttributes()
 	if len([]rune(attributes[signal.AttributeTitle])) != 512 || len(attributes) != 1 {
 		t.Fatalf("attributes = %v", attributes)
+	}
+}
+
+func TestDocumentSettings_SelectPollInterval_UsesFeedIntervalOnlyForFeeds(t *testing.T) {
+	settings := DocumentSettings{PollInterval: time.Hour, FeedPollInterval: time.Minute}
+	cases := []struct {
+		format documentFormat
+		want   time.Duration
+	}{
+		{format: documentFormat{name: target.FormatRSS, source: signal.SourceFeed}, want: time.Minute},
+		{format: documentFormat{name: target.FormatAshby, source: signal.SourceDocument}, want: time.Hour},
+	}
+	for _, testCase := range cases {
+		if got := settings.selectPollInterval(testCase.format); got != testCase.want {
+			t.Fatalf("%s interval = %v, want %v", testCase.format.name, got, testCase.want)
+		}
 	}
 }

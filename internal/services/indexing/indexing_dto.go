@@ -16,10 +16,14 @@ type RawSignal struct {
 	AuthorHandle string
 	Language     string
 	Text         string
-	PublishedAt  time.Time
-	ReceivedAt   time.Time
+	Times        SignalTimes
 	Attributes   map[string]string
 	Kind         string
+}
+
+type SignalTimes = struct {
+	PublishedAt time.Time
+	ReceivedAt  time.Time
 }
 
 type Classification struct {
@@ -41,29 +45,45 @@ type EnrichedSignal struct {
 }
 
 type StoredSignal struct {
-	TenantID     string
-	WatchIDs     []string
-	Fingerprint  string
+	TenantID    string
+	WatchIDs    []string
+	Fingerprint string
+	Status      string
+	StoredOrigin
+	StoredContent
+	StoredClassification
+	StoredTimes
+}
+
+type StoredOrigin struct {
 	Source       string
 	ExternalID   string
+	SourceID     string
 	URL          string
+	URLs         []string
+	Sources      []string
 	AuthorHandle string
-	Language     string
-	Text         string
-	FoldedText   string
+}
+
+type StoredContent struct {
+	Language   string
+	Text       string
+	FoldedText string
+	ContentKey string
+	Attributes map[string]string
+}
+
+type StoredClassification struct {
 	Topics       []string
 	Sentiment    string
 	IsJobPosting bool
 	Summary      string
+}
+
+type StoredTimes struct {
 	PublishedAt  time.Time
 	ReceivedAt   time.Time
 	ClassifiedAt time.Time
-	ContentKey   string
-	Attributes   map[string]string
-	SourceID     string
-	URLs         []string
-	Sources      []string
-	Status       string
 }
 
 type StoreReport struct {
@@ -146,7 +166,7 @@ type Summary struct {
 func toSignalInput(raw RawSignal) signal.SignalInput {
 	return signal.SignalInput{
 		Source: raw.Source, ExternalID: raw.ExternalID, URL: raw.URL, AuthorHandle: raw.AuthorHandle,
-		Language: raw.Language, Text: raw.Text, PublishedAt: raw.PublishedAt, ReceivedAt: raw.ReceivedAt,
+		Language: raw.Language, Text: raw.Text, PublishedAt: raw.Times.PublishedAt, ReceivedAt: raw.Times.ReceivedAt,
 	}
 }
 
@@ -165,6 +185,6 @@ func (record EnrichedSignal) buildStoredSignal(classification signal.Classificat
 		ExternalID: raw.ExternalID, URL: raw.URL, AuthorHandle: raw.AuthorHandle, Language: raw.Language, Text: raw.Text,
 		FoldedText: foldedText, Topics: classification.Topics(), Sentiment: classification.Sentiment(),
 		IsJobPosting: classification.IsJobPosting(), Summary: classification.Summary(),
-		PublishedAt: raw.PublishedAt, ReceivedAt: raw.ReceivedAt, ClassifiedAt: record.Classification.ClassifiedAt,
+		PublishedAt: raw.Times.PublishedAt, ReceivedAt: raw.Times.ReceivedAt, ClassifiedAt: record.Classification.ClassifiedAt,
 	}
 }

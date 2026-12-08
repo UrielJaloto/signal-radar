@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ type dayBuckets struct {
 }
 
 func NewTrendStore(connection *Connection, clock nowReader) TrendStore {
-	return TrendStore{client: connection.client, script: loadScripts("trend.lua"), clock: clock}
+	return TrendStore{client: connection.client, script: connection.scripts["trend.lua"], clock: clock}
 }
 
 func (s TrendStore) IncrementBuckets(ctx context.Context, increments []trend.Increment) error {
@@ -60,17 +61,24 @@ func (s TrendStore) ReadBuckets(ctx context.Context, query trending.BucketQuery)
 		if err != nil {
 			return nil, wrapError("reading trend buckets", err)
 		}
-		day.collectCounts(values, counts)
+		if err := day.collectCounts(values, counts); err != nil {
+			return nil, wrapError("parsing trend buckets", err)
+		}
 	}
 	return counts, nil
 }
 
-func (d dayBuckets) collectCounts(values []any, counts map[time.Time]int64) {
+func (d dayBuckets) collectCounts(values []any, counts map[time.Time]int64) error {
+	var errs error
 	for index, value := range values {
-		if text, isSet := value.(string); isSet {
-			counts[d.minutes[index]], _ = strconv.ParseInt(text, 10, 64)
+		text, isSet := value.(string)
+		if !isSet {
+			continue
 		}
+		count, err := strconv.ParseInt(text, 10, 64)
+		counts[d.minutes[index]], errs = count, errors.Join(errs, err)
 	}
+	return errs
 }
 
 func (s TrendStore) ListActiveWatches(ctx context.Context, since time.Time) ([]trending.ActiveWatch, error) {

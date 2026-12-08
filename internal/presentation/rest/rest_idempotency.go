@@ -122,8 +122,9 @@ func encodeSnapshot(recorder *responseRecorder) ([]byte, error) {
 	if recorder.status >= http.StatusInternalServerError {
 		return nil, fmt.Errorf("%w: %d", errServerFailure, recorder.status)
 	}
-	snapshot := responseSnapshot{Status: recorder.status, Location: recorder.header.Get("Location"), Body: removeSecretFields(recorder.body.Bytes())}
-	return json.Marshal(snapshot)
+	body, bodyErr := removeSecretFields(recorder.body.Bytes())
+	encoded, err := json.Marshal(responseSnapshot{Status: recorder.status, Location: recorder.header.Get("Location"), Body: body})
+	return encoded, errors.Join(bodyErr, err)
 }
 
 func decodeSnapshot(encoded []byte) (responseSnapshot, error) {
@@ -134,14 +135,13 @@ func decodeSnapshot(encoded []byte) (responseSnapshot, error) {
 	return snapshot, nil
 }
 
-func removeSecretFields(body []byte) []byte {
+func removeSecretFields(body []byte) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
-		return body
+		return body, nil
 	}
 	for _, name := range secretFields {
 		delete(fields, name)
 	}
-	cleaned, _ := json.Marshal(fields)
-	return cleaned
+	return json.Marshal(fields)
 }

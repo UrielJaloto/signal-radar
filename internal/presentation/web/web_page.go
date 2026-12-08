@@ -127,17 +127,19 @@ func (p *Pages) loadTargets(request *http.Request, requester actor.Actor) (any, 
 	if err != nil {
 		return nil, err
 	}
+	return targetsData{Counts: countStates(listed), Targets: listed}, nil
+}
+
+func countStates(listed []target.Target) []stateCount {
+	perState := map[string]int{}
+	for _, known := range listed {
+		perState[known.State()]++
+	}
 	counts := make([]stateCount, 0, len(target.States()))
 	for _, state := range target.States() {
-		counted := 0
-		for _, known := range listed {
-			if known.State() == state {
-				counted++
-			}
-		}
-		counts = append(counts, stateCount{State: state, Count: counted})
+		counts = append(counts, stateCount{State: state, Count: perState[state]})
 	}
-	return targetsData{Counts: counts, Targets: listed}, nil
+	return counts
 }
 
 func (p *Pages) loadSearch(request *http.Request, requester actor.Actor) (any, error) {

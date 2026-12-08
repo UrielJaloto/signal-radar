@@ -41,7 +41,7 @@ var (
 	matchedAt   = publishedAt.Add(3 * time.Second)
 	exampleRaw  = ingestion.RawSignal{
 		Source: "hackernews", ExternalID: "41234567", Fingerprint: "9f2c1a", URL: "https://news.ycombinator.com/item?id=41234567",
-		AuthorHandle: "pg", Language: "en", Text: "Show HN: a Go radar", PublishedAt: publishedAt, ReceivedAt: receivedAt,
+		AuthorHandle: "pg", Language: "en", Text: "Show HN: a Go radar", Times: ingestion.SignalTimes{PublishedAt: publishedAt, ReceivedAt: receivedAt},
 	}
 	exampleRawMessage = &eventsv1.RawSignal{
 		Version: 1, Source: "hackernews", ExternalId: "41234567", Fingerprint: "9f2c1a", Url: "https://news.ycombinator.com/item?id=41234567",

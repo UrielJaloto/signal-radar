@@ -27,7 +27,11 @@ func (s ClassifierServer) ServeHTTP(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	s.pause(s.delay)
-	encoded, _ := json.Marshal(classifierAnswer)
+	encoded, err := json.Marshal(classifierAnswer)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	writer.Header().Set("Content-Type", "application/json")
 	fmt.Fprintf(writer, `{"choices":[{"message":{"content":%s}}]}`, encoded)
 }

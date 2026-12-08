@@ -95,7 +95,7 @@ func enrichedRecord(externalID, text string) EnrichedSignal {
 		TenantID: "t1", WatchIDs: []string{"w1"},
 		Signal: RawSignal{
 			Source: signal.SourceBluesky, ExternalID: externalID, Fingerprint: signal.CalculateFingerprint(signal.SourceBluesky, externalID),
-			URL: "https://bsky.app/p/" + externalID, Language: "en", Text: text, PublishedAt: now, ReceivedAt: now,
+			URL: "https://bsky.app/p/" + externalID, Language: "en", Text: text, Times: SignalTimes{PublishedAt: now, ReceivedAt: now},
 		},
 		Classification: Classification{Topics: []string{"go"}, Sentiment: signal.SentimentNeutral, Summary: "About Go.", Language: "en", ClassifiedAt: now},
 	}

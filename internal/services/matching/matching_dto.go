@@ -31,10 +31,14 @@ type RawSignal struct {
 	AuthorHandle string
 	Language     string
 	Text         string
-	PublishedAt  time.Time
-	ReceivedAt   time.Time
+	Times        SignalTimes
 	Attributes   map[string]string
 	Kind         string
+}
+
+type SignalTimes = struct {
+	PublishedAt time.Time
+	ReceivedAt  time.Time
 }
 
 type TenantMatch struct {
@@ -56,7 +60,7 @@ type MatchReport struct {
 func toSignal(raw RawSignal) (signal.Signal, error) {
 	return signal.NewSignal(signal.SignalInput{
 		Source: raw.Source, ExternalID: raw.ExternalID, URL: raw.URL, AuthorHandle: raw.AuthorHandle,
-		Language: raw.Language, Text: raw.Text, PublishedAt: raw.PublishedAt, ReceivedAt: raw.ReceivedAt,
+		Language: raw.Language, Text: raw.Text, PublishedAt: raw.Times.PublishedAt, ReceivedAt: raw.Times.ReceivedAt,
 	})
 }
 

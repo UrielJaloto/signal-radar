@@ -109,7 +109,7 @@ func createTestDatabase(t testing.TB) testDatabase {
 func migrateTestDatabase(t testing.TB) testDatabase {
 	t.Helper()
 	created := createTestDatabase(t)
-	if _, err := NewMigrator(connectRole(t, created.name, "radar_provision")).Migrate(context.Background()); err != nil {
+	if _, err := newMigrator(t, connectRole(t, created.name, "radar_provision")).Migrate(context.Background()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return created
@@ -163,7 +163,7 @@ func countMigrationFiles(t *testing.T) int {
 
 func TestMigrator_Migrate_Idempotent(t *testing.T) {
 	created := createTestDatabase(t)
-	migrator := NewMigrator(created.connect(t, "radar_provision"))
+	migrator := newMigrator(t, created.connect(t, "radar_provision"))
 	first, err := migrator.Migrate(context.Background())
 	if err != nil || len(first) != countMigrationFiles(t) {
 		t.Fatalf("first = %v, error = %v", first, err)
@@ -175,7 +175,7 @@ func TestMigrator_Migrate_Idempotent(t *testing.T) {
 
 func TestMigrator_Migrate_Concurrent(t *testing.T) {
 	created := createTestDatabase(t)
-	migrator := NewMigrator(created.connect(t, "radar_provision"))
+	migrator := newMigrator(t, created.connect(t, "radar_provision"))
 	var applied atomic.Int32
 	var appliers atomic.Int32
 	var group sync.WaitGroup
@@ -201,7 +201,7 @@ func TestMigrator_Migrate_Unavailable(t *testing.T) {
 	created := createTestDatabase(t)
 	database := created.connect(t, "radar_provision")
 	_ = database.Close(context.Background())
-	if _, err := NewMigrator(database).Migrate(context.Background()); err == nil {
+	if _, err := newMigrator(t, database).Migrate(context.Background()); err == nil {
 		t.Fatal("migrate on a closed pool succeeded")
 	}
 }
@@ -487,11 +487,11 @@ func TestMigrator_Migrate_FileFailures(t *testing.T) {
 
 func TestMigrator_Migrate_LedgerFailures(t *testing.T) {
 	created := createTestDatabase(t)
-	if _, err := NewMigrator(created.connect(t, "radar_api")).Migrate(context.Background()); err == nil {
+	if _, err := newMigrator(t, created.connect(t, "radar_api")).Migrate(context.Background()); err == nil {
 		t.Fatal("migrate without create privilege succeeded")
 	}
 	created.seed(t, "CREATE SCHEMA migration AUTHORIZATION postgres", "CREATE TABLE migration.applied (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())", "GRANT USAGE, CREATE ON SCHEMA migration TO radar_provision")
-	if _, err := NewMigrator(created.connect(t, "radar_provision")).Migrate(context.Background()); err == nil {
+	if _, err := newMigrator(t, created.connect(t, "radar_provision")).Migrate(context.Background()); err == nil {
 		t.Fatal("migrate with an unreadable ledger succeeded")
 	}
 }
@@ -555,4 +555,13 @@ func assertEqual[T any](t *testing.T, got, want T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
+}
+
+func newMigrator(t testing.TB, database *Database) Migrator {
+	t.Helper()
+	migrator, err := NewMigrator(database)
+	if err != nil {
+		t.Fatalf("migrator: %v", err)
+	}
+	return migrator
 }

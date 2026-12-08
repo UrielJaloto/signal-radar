@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	hackerNewsItemURL    = "https://news.ycombinator.com/item?id="
 	hackerNewsSource     = "hackernews"
 	hackerNewsBodyLimit  = 1 << 20
 	hackerNewsTickLimit  = 500
@@ -50,7 +51,7 @@ type hackerNewsItem struct {
 	Time      int64   `json:"time"`
 	Title     string  `json:"title"`
 	Text      string  `json:"text"`
-	ChildIDs      []int64 `json:"kids"`
+	ChildIDs  []int64 `json:"kids"`
 	IsDeleted bool    `json:"deleted"`
 	IsDead    bool    `json:"dead"`
 }
@@ -167,7 +168,7 @@ func (f hackerNewsFetcher) fetchJSON(ctx context.Context, path string, target an
 func (item *hackerNewsItem) toSourceItem() ingestion.SourceItem {
 	id := strconv.FormatInt(item.ID, 10)
 	return ingestion.SourceItem{
-		ExternalID: id, URL: "https://news.ycombinator.com/item?id=" + id, AuthorHandle: item.Author,
+		ExternalID: id, URL: hackerNewsItemURL + id, AuthorHandle: item.Author,
 		Text: strings.TrimSpace(item.Title + "\n\n" + stripHTML(item.Text)), PublishedAt: time.Unix(item.Time, 0).UTC(), Cursor: id,
 	}
 }

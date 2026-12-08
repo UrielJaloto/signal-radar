@@ -41,8 +41,8 @@ type classificationRecord struct {
 
 func NewClassificationCache(connection *Connection, random io.Reader) ClassificationCache {
 	return ClassificationCache{
-		client: connection.client, claimScript: loadScripts("classification_claim.lua"),
-		storeScript: loadScripts("classification_store.lua"), releaseScript: loadScripts("classification_release.lua"), random: random,
+		client: connection.client, claimScript: connection.scripts["classification_claim.lua"],
+		storeScript: connection.scripts["classification_store.lua"], releaseScript: connection.scripts["classification_release.lua"], random: random,
 	}
 }
 

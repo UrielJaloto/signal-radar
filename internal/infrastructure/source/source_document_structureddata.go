@@ -29,15 +29,19 @@ type structuredDataParser struct {
 	drops DropRecorder
 }
 
+type structuredDataDates struct {
+	DatePosted   string `json:"datePosted"`
+	ValidThrough string `json:"validThrough"`
+}
+
 type structuredDataNode struct {
-	Type               json.RawMessage      `json:"@type"`
-	Graph              []json.RawMessage    `json:"@graph"`
-	Identifier         json.RawMessage      `json:"identifier"`
-	URL                string               `json:"url"`
-	Title              string               `json:"title"`
-	Description        string               `json:"description"`
-	DatePosted         string               `json:"datePosted"`
-	ValidThrough       string               `json:"validThrough"`
+	Type        json.RawMessage   `json:"@type"`
+	Graph       []json.RawMessage `json:"@graph"`
+	Identifier  json.RawMessage   `json:"identifier"`
+	URL         string            `json:"url"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	structuredDataDates
 	HiringOrganization structuredDataEntity `json:"hiringOrganization"`
 	JobLocation        json.RawMessage      `json:"jobLocation"`
 	JobLocationType    string               `json:"jobLocationType"`
@@ -81,22 +85,7 @@ func (p structuredDataParser) appendWantedItems(items []ingestion.SourceItem, no
 }
 
 func extractStructuredDataScripts(body []byte) [][]byte {
-	tokenizer := html.NewTokenizer(bytes.NewReader(body))
-	scripts := [][]byte{}
-	isInsideScript := false
-	for kind := tokenizer.Next(); kind != html.ErrorToken; kind = tokenizer.Next() {
-		switch kind {
-		case html.StartTagToken:
-			isInsideScript = isStructuredDataScript(tokenizer.Token())
-		case html.TextToken:
-			if isInsideScript {
-				scripts = append(scripts, bytes.Clone(tokenizer.Text()))
-			}
-		case html.EndTagToken:
-			isInsideScript = false
-		}
-	}
-	return scripts
+	return extractTagTexts(body, isStructuredDataScript)
 }
 
 func isStructuredDataScript(token html.Token) bool {

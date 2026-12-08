@@ -1,6 +1,7 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -166,4 +167,21 @@ func countHiddenTag(tokenizer *html.Tokenizer) int {
 		return 1
 	}
 	return 0
+}
+
+func extractTagTexts(body []byte, isWanted func(html.Token) bool) [][]byte {
+	tokenizer := html.NewTokenizer(bytes.NewReader(body))
+	texts := [][]byte{}
+	isInsideWanted := false
+	for kind := tokenizer.Next(); kind != html.ErrorToken; kind = tokenizer.Next() {
+		switch {
+		case kind == html.StartTagToken:
+			isInsideWanted = isWanted(tokenizer.Token())
+		case kind == html.TextToken && isInsideWanted:
+			texts = append(texts, bytes.Clone(tokenizer.Text()))
+		case kind == html.EndTagToken:
+			isInsideWanted = false
+		}
+	}
+	return texts
 }

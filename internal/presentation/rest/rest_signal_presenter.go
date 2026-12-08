@@ -7,19 +7,27 @@ import (
 )
 
 type signalResponse struct {
-	ID           string            `json:"id"`
-	Source       string            `json:"source"`
-	URL          string            `json:"url"`
-	Text         string            `json:"text"`
-	Language     string            `json:"language"`
-	Sentiment    string            `json:"sentiment"`
-	Topics       []string          `json:"topics"`
-	IsJobPosting bool              `json:"is_job_posting"`
-	PublishedAt  time.Time         `json:"published_at"`
-	Status       string            `json:"status"`
-	URLs         []string          `json:"urls"`
-	Sources      []string          `json:"sources"`
-	Attributes   map[string]string `json:"attributes"`
+	ID       string `json:"id"`
+	Source   string `json:"source"`
+	URL      string `json:"url"`
+	Text     string `json:"text"`
+	Language string `json:"language"`
+	classificationResponse
+	PublishedAt time.Time `json:"published_at"`
+	Status      string    `json:"status"`
+	originsResponse
+	Attributes map[string]string `json:"attributes"`
+}
+
+type classificationResponse struct {
+	Sentiment    string   `json:"sentiment"`
+	Topics       []string `json:"topics"`
+	IsJobPosting bool     `json:"is_job_posting"`
+}
+
+type originsResponse struct {
+	URLs    []string `json:"urls"`
+	Sources []string `json:"sources"`
 }
 
 type topicCountResponse struct {

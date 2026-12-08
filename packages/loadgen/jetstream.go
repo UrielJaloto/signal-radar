@@ -62,35 +62,45 @@ func (s *JetstreamServer) receivePosts(writer http.ResponseWriter, request *http
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
-	s.broadcastPosts(posts)
+	if err := s.broadcastPosts(posts); err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writer.WriteHeader(http.StatusNoContent)
 }
 
-func appendFrame(buffer []byte, post Post, now time.Time) []byte {
+func appendFrame(buffer []byte, post Post, now time.Time) ([]byte, error) {
 	buffer = append(append(buffer, `{"did":"did:plc:`...), post.Author...)
 	buffer = strconv.AppendInt(append(buffer, `","time_us":`...), now.UnixMicro(), 10)
 	buffer = append(buffer, `,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"`...)
 	buffer = append(append(buffer, post.RecordKey...), `","record":{"text":`...)
-	buffer, _ = jsontext.AppendQuote(buffer, post.Text)
+	buffer, err := jsontext.AppendQuote(buffer, post.Text)
+	if err != nil {
+		return nil, fmt.Errorf("quoting post %s: %w", post.RecordKey, err)
+	}
 	buffer = now.UTC().AppendFormat(append(buffer, `,"langs":["en"],"createdAt":"`...), time.RFC3339Nano)
-	return append(buffer, `"}}}`...)
+	return append(buffer, `"}}}`...), nil
 }
 
-func (s *JetstreamServer) broadcastPosts(posts []Post) {
+func (s *JetstreamServer) broadcastPosts(posts []Post) error {
 	block := historyBlock{
 		wire:  make([]byte, 0, len(posts)*frameBytesEstimate),
 		times: make([]int64, len(posts)), starts: make([]int, len(posts)), ends: make([]int, len(posts)),
 	}
 	for position, post := range posts {
 		now := time.Now()
-		var start int
-		block.wire, start = appendFramedPost(block.wire, post, now)
+		wire, start, err := appendFramedPost(block.wire, post, now)
+		if err != nil {
+			return err
+		}
+		block.wire = wire
 		block.times[position], block.starts[position], block.ends[position] = now.UnixMicro(), start, len(block.wire)
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.rememberLocked(block)
 	s.deliverLocked(block.wire)
+	return nil
 }
 
 func (s *JetstreamServer) broadcast(frame sentFrame) {
@@ -218,19 +228,22 @@ func upgrade(writer http.ResponseWriter, request *http.Request) (net.Conn, error
 	return connection, buffered.Flush()
 }
 
-func appendFramedPost(buffer []byte, post Post, now time.Time) ([]byte, int) {
+func appendFramedPost(buffer []byte, post Post, now time.Time) ([]byte, int, error) {
 	headerAt := len(buffer)
 	buffer = append(buffer, 0x81, 126, 0, 0)
 	payloadAt := len(buffer)
-	buffer = appendFrame(buffer, post, now)
+	buffer, err := appendFrame(buffer, post, now)
+	if err != nil {
+		return nil, 0, err
+	}
 	length := len(buffer) - payloadAt
 	if length >= 126 && length <= 0xFFFF {
 		binary.BigEndian.PutUint16(buffer[headerAt+2:], uint16(length))
-		return buffer, payloadAt
+		return buffer, payloadAt, nil
 	}
 	payload := slices.Clone(buffer[payloadAt:])
 	buffer = appendTextFrame(buffer[:headerAt], payload)
-	return buffer, len(buffer) - length
+	return buffer, len(buffer) - length, nil
 }
 
 func appendTextFrame(buffer, payload []byte) []byte {

@@ -18,23 +18,7 @@ func (s *Service) ProbeCandidates(ctx context.Context) (int, error) {
 	if !isLeader {
 		return 0, nil
 	}
-	now := s.dependencies.Clock.Now()
-	known := s.dependencies.Catalog.ListTargets()
-	activeCount := countActive(known)
-	probed := []target.Target{}
-	for _, candidate := range listProbeable(known, now, s.settings.ProbeRate) {
-		outcome, err := s.dependencies.Prober.Probe(ctx, candidate)
-		if err != nil {
-			continue
-		}
-		if outcome == ProbeValid && activeCount >= s.settings.MaximumActive {
-			continue
-		}
-		if applyOutcome(&candidate, outcome, now) == nil {
-			activeCount += boolToCount(candidate.State() == target.StateActive)
-			probed = append(probed, candidate)
-		}
-	}
+	probed := s.probeTargets(ctx, s.dependencies.Catalog.ListTargets(), s.dependencies.Clock.Now())
 	if len(probed) == 0 {
 		return 0, nil
 	}
@@ -73,6 +57,25 @@ func countActive(known []target.Target) int {
 		count += boolToCount(candidate.State() == target.StateActive)
 	}
 	return count
+}
+
+func (s *Service) probeTargets(ctx context.Context, known []target.Target, now time.Time) []target.Target {
+	activeCount := countActive(known)
+	probed := []target.Target{}
+	for _, candidate := range listProbeable(known, now, s.settings.ProbeRate) {
+		outcome, err := s.dependencies.Prober.Probe(ctx, candidate)
+		if err != nil {
+			continue
+		}
+		if outcome == ProbeValid && activeCount >= s.settings.MaximumActive {
+			continue
+		}
+		if applyOutcome(&candidate, outcome, now) == nil {
+			activeCount += boolToCount(candidate.State() == target.StateActive)
+			probed = append(probed, candidate)
+		}
+	}
+	return probed
 }
 
 func boolToCount(condition bool) int {

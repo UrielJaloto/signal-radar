@@ -22,7 +22,7 @@ func buildRawMessage(raw ingestion.RawSignal) *eventsv1.RawSignal {
 	return &eventsv1.RawSignal{
 		Version: eventVersion, Source: raw.Source, ExternalId: raw.ExternalID, Fingerprint: raw.Fingerprint, Url: raw.URL,
 		AuthorHandle: raw.AuthorHandle, Language: raw.Language, Text: raw.Text,
-		PublishedAt: toTimestamp(raw.PublishedAt), ReceivedAt: toTimestamp(raw.ReceivedAt),
+		PublishedAt: toTimestamp(raw.Times.PublishedAt), ReceivedAt: toTimestamp(raw.Times.ReceivedAt),
 		Attributes: raw.Attributes,
 		Kind:       raw.Kind,
 	}
@@ -112,7 +112,7 @@ func readDeadLetter(message *eventsv1.MatchedSignal) deadletter.MatchedSignal {
 		Signal: deadletter.RawSignal{
 			Source: raw.GetSource(), ExternalID: raw.GetExternalId(), Fingerprint: raw.GetFingerprint(), URL: raw.GetUrl(),
 			AuthorHandle: raw.GetAuthorHandle(), Language: raw.GetLanguage(), Text: raw.GetText(),
-			PublishedAt: raw.GetPublishedAt().AsTime(), ReceivedAt: raw.GetReceivedAt().AsTime(),
+			Times:      deadletter.SignalTimes{PublishedAt: raw.GetPublishedAt().AsTime(), ReceivedAt: raw.GetReceivedAt().AsTime()},
 			Attributes: raw.GetAttributes(),
 			Kind:       raw.GetKind(),
 		},

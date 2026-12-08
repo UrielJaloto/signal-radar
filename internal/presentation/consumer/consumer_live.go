@@ -39,17 +39,21 @@ type recentKeys struct {
 }
 
 type publicSignal struct {
-	ID           string    `json:"id"`
-	WatchIDs     []string  `json:"watch_ids"`
-	Source       string    `json:"source"`
-	URL          string    `json:"url"`
-	Text         string    `json:"text"`
-	Language     string    `json:"language"`
-	Sentiment    string    `json:"sentiment"`
-	Topics       []string  `json:"topics"`
-	IsJobPosting bool      `json:"is_job_posting"`
-	Summary      string    `json:"summary"`
-	PublishedAt  time.Time `json:"published_at"`
+	ID       string   `json:"id"`
+	WatchIDs []string `json:"watch_ids"`
+	Source   string   `json:"source"`
+	URL      string   `json:"url"`
+	Text     string   `json:"text"`
+	Language string   `json:"language"`
+	publicClassification
+	PublishedAt time.Time `json:"published_at"`
+}
+
+type publicClassification struct {
+	Sentiment    string   `json:"sentiment"`
+	Topics       []string `json:"topics"`
+	IsJobPosting bool     `json:"is_job_posting"`
+	Summary      string   `json:"summary"`
 }
 
 func NewTailReader(settings TailSettings, broadcaster LiveBroadcaster, skips SkipRecorder) *TailReader {
@@ -104,7 +108,7 @@ func buildLiveEvent(record Record) (live.Event, error) {
 	payload, err := json.Marshal(publicSignal{
 		ID: enriched.Signal.Fingerprint, WatchIDs: enriched.WatchIDs, Source: enriched.Signal.Source, URL: enriched.Signal.URL,
 		Text: enriched.Signal.Text, Language: enriched.Signal.Language, Sentiment: classification.Sentiment, Topics: classification.Topics,
-		IsJobPosting: classification.IsJobPosting, Summary: classification.Summary, PublishedAt: enriched.Signal.PublishedAt,
+		IsJobPosting: classification.IsJobPosting, Summary: classification.Summary, PublishedAt: enriched.Signal.Times.PublishedAt,
 	})
 	return live.Event{TenantID: enriched.TenantID, WatchIDs: enriched.WatchIDs, Payload: payload}, err
 }

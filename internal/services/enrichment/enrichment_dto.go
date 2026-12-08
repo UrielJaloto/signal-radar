@@ -14,10 +14,14 @@ type RawSignal struct {
 	AuthorHandle string
 	Language     string
 	Text         string
-	PublishedAt  time.Time
-	ReceivedAt   time.Time
+	Times        SignalTimes
 	Attributes   map[string]string
 	Kind         string
+}
+
+type SignalTimes = struct {
+	PublishedAt time.Time
+	ReceivedAt  time.Time
 }
 
 type TenantMatch struct {

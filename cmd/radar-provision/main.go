@@ -42,7 +42,9 @@ func buildMigrator(settings config.ProvisionSettings, tlsConfig *tls.Config) pos
 		ConnectionLifetime: settings.AdminDatabase.ConnectionLifetime,
 	})
 	exitOnError(err, exitFailure)
-	return postgres.NewMigrator(database)
+	migrator, err := postgres.NewMigrator(database)
+	exitOnError(err, exitFailure)
+	return migrator
 }
 
 func buildTopicProvisioner(settings config.ProvisionSettings, tlsConfig *tls.Config) *kafka.Provisioner {

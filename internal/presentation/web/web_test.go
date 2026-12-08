@@ -175,7 +175,7 @@ func newWebRig() *webRig {
 	}
 	pages := NewPages(PageDependencies{
 		Sessions: sessions, Watches: services, Signals: services, Rules: services, Keys: services, Members: services, Targets: services,
-		IDs: fixedIDs{}, Assets: NewStaticFiles(),
+		IDs: fixedIDs{}, Assets: loadStaticFiles(),
 	})
 	logins := &fakeCompleter{}
 	return &webRig{sessions: sessions, services: services, pages: pages, login: NewLoginHandler(sessions, logins, fixedIDs{}, 8*time.Hour), logins: logins}
@@ -501,7 +501,10 @@ func TestBuildTrendChart_Cases(t *testing.T) {
 }
 
 func TestStaticFiles_ServeHTTP_HashedNames(t *testing.T) {
-	static := NewStaticFiles()
+	static, err := NewStaticFiles()
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
 	current := static.ResolvePath("app.css")
 	if !regexp.MustCompile(`^/static/app\.[0-9a-f]{12}\.css$`).MatchString(current) {
 		t.Fatalf("hashed path = %s", current)
@@ -524,5 +527,20 @@ func TestStaticFiles_ServeHTTP_HashedNames(t *testing.T) {
 	}
 	if missing := static.ResolvePath("nope.css"); missing != "/static/missing" {
 		t.Fatalf("unknown asset = %s", missing)
+	}
+}
+
+func loadStaticFiles() *StaticFiles {
+	static, err := NewStaticFiles()
+	if err != nil {
+		panic(err)
+	}
+	return static
+}
+
+func TestNewStaticFiles_LoadsEveryAsset(t *testing.T) {
+	static, err := NewStaticFiles()
+	if err != nil || len(static.files) != 4 {
+		t.Fatalf("files = %d, error = %v", len(static.files), err)
 	}
 }

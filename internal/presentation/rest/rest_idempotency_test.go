@@ -37,8 +37,8 @@ func TestEncodeSnapshot_RoundTrip(t *testing.T) {
 	if _, err := decodeSnapshot([]byte("not json")); err == nil {
 		t.Fatal("broken snapshot decoded")
 	}
-	if cleaned := removeSecretFields([]byte("[1,2]")); string(cleaned) != "[1,2]" {
-		t.Fatalf("non-object body = %s", cleaned)
+	if cleaned, err := removeSecretFields([]byte("[1,2]")); err != nil || string(cleaned) != "[1,2]" {
+		t.Fatalf("non-object body = %s, error = %v", cleaned, err)
 	}
 }
 

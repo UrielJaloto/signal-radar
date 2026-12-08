@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -119,8 +120,9 @@ func (c *IssueConnector) emitIssues(ctx context.Context, repository IssueReposit
 		}
 		cursors[key] = issue.UpdatedAt
 		item := issue.toSourceItem(repository)
-		item.Cursor = cursors.encode()
-		if err := c.emitter.EmitItem(ctx, emit, item); err != nil {
+		cursor, encodeErr := cursors.encode()
+		item.Cursor = cursor
+		if err := errors.Join(encodeErr, c.emitter.EmitItem(ctx, emit, item)); err != nil {
 			return err
 		}
 	}
@@ -131,9 +133,9 @@ func (r IssueRepository) key() string {
 	return r.Owner + "/" + r.Name + "#" + r.Label
 }
 
-func (cursors issueCursors) encode() string {
-	encoded, _ := json.Marshal(cursors)
-	return string(encoded)
+func (cursors issueCursors) encode() (string, error) {
+	encoded, err := json.Marshal(cursors)
+	return string(encoded), err
 }
 
 func (issue gitHubIssue) toSourceItem(repository IssueRepository) ingestion.SourceItem {

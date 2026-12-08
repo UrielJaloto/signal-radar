@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/http"
 	"path"
@@ -27,16 +28,15 @@ type StaticFiles struct {
 	files map[string][]byte
 }
 
-func NewStaticFiles() *StaticFiles {
+func NewStaticFiles() (*StaticFiles, error) {
 	static := &StaticFiles{paths: map[string]string{}, files: map[string][]byte{}}
-	entries, _ := fs.ReadDir(embedded, staticFolder)
+	entries, errs := fs.ReadDir(embedded, staticFolder)
 	for _, entry := range entries {
-		content, _ := fs.ReadFile(embedded, path.Join(staticFolder, entry.Name()))
+		content, err := fs.ReadFile(embedded, path.Join(staticFolder, entry.Name()))
 		hashed := buildHashedName(entry.Name(), content)
-		static.paths[entry.Name()] = hashed
-		static.files[hashed] = content
+		static.paths[entry.Name()], static.files[hashed], errs = hashed, content, errors.Join(errs, err)
 	}
-	return static
+	return static, errs
 }
 
 func (s *StaticFiles) ResolvePath(name string) string {

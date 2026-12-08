@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 const (
 	dependencyName = "redis"
 	secureScheme   = "rediss://"
+	scriptsFolder  = "scripts"
 )
 
 var ErrPlainTextConnection = errors.New("redis url must use rediss://")
@@ -38,7 +40,8 @@ type ConnectionSettings struct {
 }
 
 type Connection struct {
-	client *goredis.Client
+	client  *goredis.Client
+	scripts map[string]*goredis.Script
 }
 
 type nowReader interface {
@@ -55,7 +58,7 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing redis url: %w", err)
 	}
-	host, _, _ := net.SplitHostPort(options.Addr)
+	host, _, hostErr := net.SplitHostPort(options.Addr)
 	options.TLSConfig = settings.TLS.Clone()
 	options.TLSConfig.MinVersion, options.TLSConfig.ServerName = tls.VersionTLS13, host
 	options.Username, options.Password = settings.Username, settings.Password
@@ -63,7 +66,8 @@ func NewConnection(settings ConnectionSettings) (*Connection, error) {
 	options.PoolSize = settings.PoolSize
 	client := goredis.NewClient(options)
 	client.AddHook(tracingHook{})
-	return &Connection{client: client}, nil
+	scripts, scriptsErr := loadScripts()
+	return &Connection{client: client, scripts: scripts}, errors.Join(wrapError("reading redis host", hostErr), wrapError("loading redis scripts", scriptsErr))
 }
 
 func (c *Connection) Name() string {
@@ -100,9 +104,14 @@ func (tracingHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis
 	}
 }
 
-func loadScripts(name string) *goredis.Script {
-	source, _ := scriptFiles.ReadFile("scripts/" + name)
-	return goredis.NewScript(string(source))
+func loadScripts() (map[string]*goredis.Script, error) {
+	scripts := map[string]*goredis.Script{}
+	entries, errs := scriptFiles.ReadDir(scriptsFolder)
+	for _, entry := range entries {
+		source, err := scriptFiles.ReadFile(path.Join(scriptsFolder, entry.Name()))
+		scripts[entry.Name()], errs = goredis.NewScript(string(source)), errors.Join(errs, err)
+	}
+	return scripts, errs
 }
 
 func ignoreMissingKey(err error) error {

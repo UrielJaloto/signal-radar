@@ -26,10 +26,7 @@ const (
 )
 
 type RunSettings struct {
-	Signals      int
-	Rate         int
-	Tenants      int
-	Watches      int
+	Shape        LoadShape
 	Endpoints    Endpoints
 	Jetstream    string
 	HookURL      string
@@ -39,6 +36,13 @@ type RunSettings struct {
 	StallBound   time.Duration
 	Progress     io.Writer
 	JournalPath  string
+}
+
+type LoadShape struct {
+	Signals int
+	Rate    int
+	Tenants int
+	Watches int
 }
 
 type Expectation struct {
@@ -63,12 +67,12 @@ func buildTerms(count int) []string {
 }
 
 func openTenants(settings RunSettings, run string, pool []string, random *rand.Rand) ([]*Tenant, error) {
-	tenants := make([]*Tenant, settings.Tenants)
-	choices := make([][]string, settings.Tenants)
+	tenants := make([]*Tenant, settings.Shape.Tenants)
+	choices := make([][]string, settings.Shape.Tenants)
 	for index := range choices {
-		choices[index] = pickTerms(pool, settings.Watches, random)
+		choices[index] = pickTerms(pool, settings.Shape.Watches, random)
 	}
-	failures := make([]error, settings.Tenants)
+	failures := make([]error, settings.Shape.Tenants)
 	limit := make(chan struct{}, tenantParallel)
 	var group sync.WaitGroup
 	for index := range tenants {

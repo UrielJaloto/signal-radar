@@ -131,7 +131,10 @@ func applyUpdate(target *watch.Watch, input UpdateWatchInput, at time.Time) erro
 			return applyOptional(input.Languages, func(languages []string) error { return target.ChangeLanguages(languages, at) })
 		},
 		func() error {
-			return applyOptional(input.IsEnabled, func(isEnabled bool) error { return applyEnabled(target, isEnabled, at) })
+			return applyOptional(input.IsEnabled, func(isEnabled bool) error {
+				applyEnabled(target, isEnabled, at)
+				return nil
+			})
 		},
 	}
 	for _, change := range changes {
@@ -149,13 +152,12 @@ func applyOptional[T any](value *T, change func(T) error) error {
 	return change(*value)
 }
 
-func applyEnabled(target *watch.Watch, isEnabled bool, at time.Time) error {
+func applyEnabled(target *watch.Watch, isEnabled bool, at time.Time) {
 	if isEnabled {
 		target.Enable(at)
-		return nil
+		return
 	}
 	target.Disable(at)
-	return nil
 }
 
 func (s *Service) DeleteWatch(ctx context.Context, requester actor.Actor, watchID string) error {

@@ -42,7 +42,10 @@ type apiCall struct {
 }
 
 func (s tenantSession) sendCall(call apiCall, into any) error {
-	encoded, _ := json.Marshal(call.body)
+	encoded, err := json.Marshal(call.body)
+	if err != nil {
+		return err
+	}
 	request, err := http.NewRequest(call.method, s.endpoints.PublicURL+call.path, bytes.NewReader(encoded))
 	if err != nil {
 		return err
@@ -60,7 +63,10 @@ func (s tenantSession) sendCall(call apiCall, into any) error {
 func openTenant(endpoints Endpoints, sequence int, run string) (*Tenant, error) {
 	email := fmt.Sprintf("%s-%d@load.test", run, sequence)
 	password := run + "-Passw0rd!"
-	browser := newBrowser(endpoints, sequence)
+	browser, err := newBrowser(endpoints, sequence)
+	if err != nil {
+		return nil, fmt.Errorf("tenant %d: %w", sequence, err)
+	}
 	if err := createUser(browser, endpoints, email, password); err != nil {
 		return nil, fmt.Errorf("tenant %d: %w", sequence, err)
 	}
@@ -80,7 +86,10 @@ func openTenant(endpoints Endpoints, sequence int, run string) (*Tenant, error) 
 }
 
 func (t *Tenant) createWatches(endpoints Endpoints, terms []string, hookURL string) error {
-	session := tenantSession{browser: newBrowser(endpoints, 0), endpoints: endpoints}
+	session, err := openSession(endpoints)
+	if err != nil {
+		return err
+	}
 	for _, term := range terms {
 		var watch struct {
 			ID string `json:"id"`
@@ -107,7 +116,10 @@ func (t *Tenant) createWatches(endpoints Endpoints, terms []string, hookURL stri
 }
 
 func (t *Tenant) close(endpoints Endpoints) error {
-	session := tenantSession{browser: newBrowser(endpoints, 0), endpoints: endpoints}
+	session, err := openSession(endpoints)
+	if err != nil {
+		return err
+	}
 	paths := make([]string, 0, len(t.WatchIDs)+1)
 	if t.RuleID != "" {
 		paths = append(paths, "/v1/alert-rules/"+t.RuleID)
@@ -183,4 +195,9 @@ func keepHighestCounts(counts map[string]int, urls []string) {
 	for url, count := range found {
 		counts[url] = max(counts[url], count)
 	}
+}
+
+func openSession(endpoints Endpoints) (tenantSession, error) {
+	browser, err := newBrowser(endpoints, 0)
+	return tenantSession{browser: browser, endpoints: endpoints}, err
 }

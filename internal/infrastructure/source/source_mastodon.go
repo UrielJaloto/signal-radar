@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -121,7 +122,8 @@ func (c *MastodonConnector) emitStatuses(ctx context.Context, tag MastodonTag, s
 			continue
 		}
 		cursors[key] = id
-		if err := c.emitter.EmitItem(ctx, emit, status.toSourceItem(tag, cursors.encode())); err != nil {
+		cursor, encodeErr := cursors.encode()
+		if err := errors.Join(encodeErr, c.emitter.EmitItem(ctx, emit, status.toSourceItem(tag, cursor))); err != nil {
 			return err
 		}
 	}
@@ -135,9 +137,9 @@ func (status mastodonStatus) toSourceItem(tag MastodonTag, cursor string) ingest
 	}
 }
 
-func (cursors mastodonCursors) encode() string {
-	encoded, _ := json.Marshal(cursors)
-	return string(encoded)
+func (cursors mastodonCursors) encode() (string, error) {
+	encoded, err := json.Marshal(cursors)
+	return string(encoded), err
 }
 
 func (tag MastodonTag) key() string {

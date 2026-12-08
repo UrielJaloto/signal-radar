@@ -48,7 +48,7 @@ func readRawSignal(message *eventsv1.RawSignal) matching.RawSignal {
 	return matching.RawSignal{
 		Source: message.GetSource(), ExternalID: message.GetExternalId(), Fingerprint: message.GetFingerprint(), URL: message.GetUrl(),
 		AuthorHandle: message.GetAuthorHandle(), Language: message.GetLanguage(), Text: message.GetText(),
-		PublishedAt: message.GetPublishedAt().AsTime(), ReceivedAt: message.GetReceivedAt().AsTime(),
+		Times:      matching.SignalTimes{PublishedAt: message.GetPublishedAt().AsTime(), ReceivedAt: message.GetReceivedAt().AsTime()},
 		Attributes: message.GetAttributes(),
 		Kind:       message.GetKind(),
 	}

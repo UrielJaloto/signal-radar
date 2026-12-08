@@ -13,6 +13,7 @@ const unreachableReadings = 3
 var (
 	ErrStageStalled     = errors.New("pipeline stopped making progress")
 	ErrStageUnreachable = errors.New("stage metrics unreachable")
+	ErrPlanFailed       = errors.New("post plan failed")
 )
 
 type progressWatch struct {

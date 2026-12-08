@@ -28,12 +28,12 @@ type Cipher struct {
 }
 
 func NewCipher(key []byte, purpose string, random io.Reader) (Cipher, error) {
-	if len(key) != keyBytes {
-		return Cipher{}, ErrInvalidKeySize
+	block, err := aes.NewCipher(key)
+	if err != nil || len(key) != keyBytes {
+		return Cipher{}, errors.Join(ErrInvalidKeySize, err)
 	}
-	block, _ := aes.NewCipher(key)
-	aead, _ := cipher.NewGCM(block)
-	return Cipher{aead: aead, purpose: []byte(purpose), random: random}, nil
+	aead, err := cipher.NewGCM(block)
+	return Cipher{aead: aead, purpose: []byte(purpose), random: random}, err
 }
 
 func (c Cipher) Encrypt(plain []byte) ([]byte, error) {

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/clock"
 	"github.com/UrielJaloto/signal-radar/internal/infrastructure/config"
@@ -34,10 +33,7 @@ const (
 	executable       = "radar-archive"
 	exitFailure      = 1
 	exitInvalidUsage = 2
-	readinessTimeout = 2 * time.Second
 )
-
-var backoff = resilience.BackoffSettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -46,14 +42,9 @@ func main() {
 	exitOnError(err, exitInvalidUsage)
 	systemClock, registry, shutdown := clock.NewClock(), metrics.NewRegistry(), state.NewShutdownState()
 	logger := logging.NewLogger(logging.LoggerSettings{Writer: os.Stdout, Level: settings.Common.LogLevel, Executable: executable, ReadSpanIDs: tracing.ReadSpanIDs})
-	clientTLS, err := mtls.BuildClientConfig(mtls.TLSFiles(settings.TLS))
-	exitOnError(err, exitFailure)
-	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: settings.Common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
-	exitOnError(err, exitFailure)
-	connection, err := kafka.NewConnection(kafka.ConnectionSettings{
-		Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, MaximumBufferedRecords: settings.Kafka.MaximumBufferedRecords, ProducerLinger: settings.Kafka.ProducerLinger, Compression: settings.Kafka.Compression, ProducerConnections: settings.Kafka.ProducerConnections, TLS: clientTLS,
-	})
-	exitOnError(err, exitFailure)
+	clientTLS := buildClientTLS(settings.TLS)
+	tracingCloser := startTracing(ctx, settings.Common, clientTLS)
+	connection := buildKafkaConnection(settings.Kafka, clientTLS)
 	store, err := objectstore.NewStore(objectstore.StoreSettings{EndpointURL: settings.ObjectStore.URL, Bucket: settings.ObjectStore.Bucket, Region: settings.ObjectStore.Region, TLS: clientTLS})
 	exitOnError(err, exitFailure)
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
@@ -62,15 +53,14 @@ func main() {
 		Publisher: kafka.NewReplayPublisher(kafka.NewProducer(connection, tracing.NewPropagator()), topics), Clock: systemClock,
 	}, archiving.BatchSettings(settings.Batch))
 	resources := []lifecycle.Resource{connection, store}
-	runner := lifecycle.NewService(lifecycle.RunDependencies{
-		Resources: append([]lifecycle.Resource{schedule.NewCloser("tracing", stopTracing)}, resources...),
+	runner := buildRunner(settings.Common, lifecycle.RunDependencies{
+		Resources: append([]lifecycle.Resource{tracingCloser}, resources...),
 		Components: []lifecycle.Component{
 			buildConsumer(settings, clientTLS, service, metrics.NewConsumerRecorder(registry), logger),
 			buildProbe(settings.Common, settings.TLS, metrics.BuildHandler(registry), shutdown, resources),
 		},
 		ShutdownNotifiers: []lifecycle.ShutdownNotifier{shutdown},
-		ShutdownTimeout:   settings.Common.ShutdownTimeout, Backoff: backoff.CalculateDelay, Clock: systemClock,
-	})
+	}, systemClock)
 	controller := cli.NewController(os.Stderr, cli.NewRunCommand(runner), cli.WithResources(cli.NewReplayArchiveCommand(service, os.Stdout), connection, store))
 	os.Exit(controller.Run(ctx, os.Args[1:]))
 }
@@ -79,7 +69,7 @@ func buildConsumer(settings config.ArchiveSettings, clientTLS *tls.Config, servi
 	topics := kafka.NewTopicNames(settings.Kafka.TopicPrefix)
 	reader := consumer.NewGroupReader(consumer.GroupSettings{
 		Client: consumer.ClientSettings{Brokers: settings.Kafka.Brokers, ClientID: executable, Username: settings.Kafka.Username, Password: settings.Kafka.Password, TLS: clientTLS},
-		Group:  topics.PrefixName(executable), Topic: topics.Raw, Backoff: backoff.CalculateDelay,
+		Group:  topics.PrefixName(executable), Topic: topics.Raw, Backoff: buildBackoff(settings.Common.Retry).CalculateDelay,
 	}, consumer.NewArchiveHandler(service), consumer.ReaderObservers{Tracer: tracing.NewPropagator(), Lag: recorder, Skips: recorder, Batches: recorder, Logger: logger}, clock.NewClock())
 	return schedule.NewTask("consumer", reader.Run)
 }
@@ -88,7 +78,7 @@ func buildProbe(common config.CommonSettings, files config.TLSSettings, metricsH
 	probeTLS, err := mtls.BuildProbeServerConfig(mtls.TLSFiles(files), clock.NewClock())
 	exitOnError(err, exitFailure)
 	handler := probe.NewHandler(probe.ProbeDependencies{
-		Metrics: metricsHandler, CheckTimeout: readinessTimeout, Profiling: common.ProbeProfiling,
+		Metrics: metricsHandler, CheckTimeout: common.ReadinessTimeout, Profiling: common.ProbeProfiling,
 		Checks: probe.BuildReadinessChecks(shutdown.CheckNotDraining, resources),
 	})
 	server := httpserver.NewHTTPServer(common.ProbeAddress, handler, httpserver.BuildDefaultHTTPServerSettings())
@@ -99,5 +89,39 @@ func exitOnError(err error, code int) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(code)
+	}
+}
+
+func buildBackoff(retry config.RetrySettings) resilience.BackoffSettings {
+	return resilience.BackoffSettings{BaseDelay: retry.BaseDelay, MaximumDelay: retry.MaximumDelay}
+}
+
+func buildClientTLS(files config.TLSSettings) *tls.Config {
+	clientTLS, err := mtls.BuildClientConfig(mtls.TLSFiles(files))
+	exitOnError(err, exitFailure)
+	return clientTLS
+}
+
+func startTracing(ctx context.Context, common config.CommonSettings, clientTLS *tls.Config) lifecycle.Resource {
+	stopTracing, err := tracing.StartProvider(ctx, tracing.ProviderSettings{Endpoint: common.Tracing.FormatEndpoint(), Executable: executable, TLS: clientTLS})
+	exitOnError(err, exitFailure)
+	return schedule.NewCloser("tracing", stopTracing)
+}
+
+func buildKafkaConnection(settings config.KafkaSettings, clientTLS *tls.Config) *kafka.Connection {
+	connection, err := kafka.NewConnection(buildKafkaSettings(settings, clientTLS))
+	exitOnError(err, exitFailure)
+	return connection
+}
+
+func buildRunner(common config.CommonSettings, dependencies lifecycle.RunDependencies, systemClock clock.Clock) *lifecycle.Service {
+	dependencies.ShutdownTimeout, dependencies.Backoff, dependencies.Clock = common.ShutdownTimeout, buildBackoff(common.Retry).CalculateDelay, systemClock
+	return lifecycle.NewService(dependencies)
+}
+
+func buildKafkaSettings(settings config.KafkaSettings, clientTLS *tls.Config) kafka.ConnectionSettings {
+	return kafka.ConnectionSettings{
+		Brokers: settings.Brokers, ClientID: executable, Username: settings.Username, Password: settings.Password, TLS: clientTLS,
+		MaximumBufferedRecords: settings.MaximumBufferedRecords, ProducerLinger: settings.ProducerLinger, Compression: settings.Compression, ProducerConnections: settings.ProducerConnections,
 	}
 }

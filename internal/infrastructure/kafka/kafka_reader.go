@@ -130,16 +130,23 @@ func decodeDeadLetter(record *kgo.Record) (deadletter.DeadLetter, error) {
 	}
 	letter := deadletter.DeadLetter{Record: readDeadLetter(message), DeadLetteredAt: record.Timestamp}
 	for _, header := range record.Headers {
-		switch header.Key {
-		case errorHeader:
-			letter.Reason = string(header.Value)
-		case attemptsHeader:
-			attempts, err := strconv.Atoi(string(header.Value))
-			if err != nil {
-				return deadletter.DeadLetter{}, fmt.Errorf("reading attempts header: %w", err)
-			}
-			letter.Attempts = attempts
+		if err := readDeadLetterHeader(&letter, header); err != nil {
+			return deadletter.DeadLetter{}, err
 		}
 	}
 	return letter, nil
+}
+
+func readDeadLetterHeader(letter *deadletter.DeadLetter, header kgo.RecordHeader) error {
+	switch header.Key {
+	case errorHeader:
+		letter.Reason = string(header.Value)
+	case attemptsHeader:
+		attempts, err := strconv.Atoi(string(header.Value))
+		if err != nil {
+			return fmt.Errorf("reading attempts header: %w", err)
+		}
+		letter.Attempts = attempts
+	}
+	return nil
 }

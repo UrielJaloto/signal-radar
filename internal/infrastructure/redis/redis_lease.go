@@ -24,7 +24,7 @@ type Lease struct {
 
 func NewLease(connection *Connection, name string, lifetime time.Duration) Lease {
 	return Lease{
-		client: connection.client, script: loadScripts("lease.lua"), release: loadScripts("lease_release.lua"),
+		client: connection.client, script: connection.scripts["lease.lua"], release: connection.scripts["lease_release.lua"],
 		key: leasePrefix + name, holder: rand.Text(), lifetime: lifetime,
 	}
 }

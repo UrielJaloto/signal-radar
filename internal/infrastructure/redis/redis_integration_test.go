@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -405,9 +406,19 @@ func TestLease_TryAcquire_OneHolderUntilExpiry(t *testing.T) {
 			t.Fatalf("holder %s: leader = %v, error = %v", step.lease.holder, isLeader, err)
 		}
 	}
-	time.Sleep(400 * time.Millisecond)
-	if isLeader, err := second.TryAcquire(context.Background()); err != nil || !isLeader {
-		t.Fatalf("after expiry: leader = %v, error = %v", isLeader, err)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		isLeader, err := second.TryAcquire(context.Background())
+		if err != nil {
+			t.Fatalf("after expiry: %v", err)
+		}
+		if isLeader {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the lease never expired for the second holder")
+		}
+		<-time.After(50 * time.Millisecond)
 	}
 }
 
@@ -452,5 +463,21 @@ func TestLease_Release_ReportsStoreFailure(t *testing.T) {
 	cancel()
 	if err := NewLease(connectAdmin(t), buildTestKey(t), time.Minute).Release(ctx); err == nil {
 		t.Fatal("a failed release was reported as done")
+	}
+}
+
+func TestTrendStore_ReadBuckets_CorruptBucketReturnsParseError(t *testing.T) {
+	connection, tenantID := connectAdmin(t), buildTestKey(t)
+	store := NewTrendStore(connection, newFakeClock())
+	minute := time.Date(2026, 1, 3, 10, 0, 0, 0, time.UTC)
+	day := buildDayKey(tenantID+":w1", minute)
+	t.Cleanup(func() { connection.client.Del(context.Background(), day) })
+	if err := connection.client.HSet(context.Background(), day, "600", "seven").Err(); err != nil {
+		t.Fatalf("writing corrupt bucket: %v", err)
+	}
+	_, err := store.ReadBuckets(context.Background(), trending.BucketQuery{TenantID: tenantID, WatchID: "w1", From: minute, To: minute.Add(time.Minute)})
+	var syntax *strconv.NumError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("error = %v, want a parse error", err)
 	}
 }

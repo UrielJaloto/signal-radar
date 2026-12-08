@@ -47,10 +47,14 @@ type runner struct {
 	expectation  Expectation
 	measurements *Measurements
 	browser      *http.Client
+	receiver     *WebhookReceiver
 }
 
 func sendBatch(ctx context.Context, client *http.Client, jetstream string, posts []Post) error {
-	encoded, _ := json.Marshal(posts)
+	encoded, err := json.Marshal(posts)
+	if err != nil {
+		return fmt.Errorf("encoding posts: %w", err)
+	}
 	if err := postJSON(ctx, client, jetstream+"/posts", encoded); err != nil {
 		return fmt.Errorf("sending posts: %w", err)
 	}
@@ -72,7 +76,11 @@ func (r *runner) startSearchers(ctx context.Context) *sync.WaitGroup {
 
 func (r *runner) search(ctx context.Context, seed uint64, pace <-chan time.Time) {
 	random := rand.New(rand.NewPCG(seed, 7))
-	browser := newBrowser(r.settings.Endpoints, 0)
+	browser, err := newBrowser(r.settings.Endpoints, 0)
+	if err != nil {
+		r.measurements.recordSearch(signalPage{}, 0, err)
+		return
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -145,7 +153,7 @@ func (r *runner) awaitIndexCounter(ctx context.Context, before StageCounts) erro
 		if indexed >= want {
 			return nil
 		}
-		if err := watch.check(r.settings.StageMetrics, counts, indexed, time.Now()); err != nil {
+		if err := watch.checkProgress(r.settings.StageMetrics, counts, indexed, time.Now()); err != nil {
 			return fmt.Errorf("%w: %.0f of %.0f rows indexed, stage counts %v", err, indexed, want, counts.Since(before))
 		}
 		select {

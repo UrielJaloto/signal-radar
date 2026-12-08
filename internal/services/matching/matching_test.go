@@ -86,7 +86,7 @@ func goChange(tenantID, watchID string) WatchChange {
 func rawSignal(externalID, text string) RawSignal {
 	return RawSignal{
 		Source: signal.SourceBluesky, ExternalID: externalID, Fingerprint: signal.CalculateFingerprint(signal.SourceBluesky, externalID),
-		URL: "https://bsky.app/p/" + externalID, Text: text, PublishedAt: now.Add(time.Hour), ReceivedAt: receivedAt,
+		URL: "https://bsky.app/p/" + externalID, Text: text, Times: SignalTimes{PublishedAt: now.Add(time.Hour), ReceivedAt: receivedAt},
 	}
 }
 

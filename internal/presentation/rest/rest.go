@@ -46,7 +46,7 @@ type RouterDependencies struct {
 
 type router struct {
 	dependencies RouterDependencies
-	serveMux          *http.ServeMux
+	serveMux     *http.ServeMux
 	shedding     chan struct{}
 }
 

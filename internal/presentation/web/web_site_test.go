@@ -9,7 +9,7 @@ import (
 
 func TestNewSite_RoutesPagesLoginAndAssets(t *testing.T) {
 	rig := newWebRig()
-	assets := NewStaticFiles()
+	assets := loadStaticFiles()
 	site := NewSite(rig.pages, rig.login, assets)
 	cases := []struct {
 		method   string

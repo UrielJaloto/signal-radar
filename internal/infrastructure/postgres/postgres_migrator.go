@@ -26,9 +26,9 @@ type Migrator struct {
 	files    fs.FS
 }
 
-func NewMigrator(database *Database) Migrator {
-	files, _ := fs.Sub(migrationFiles, migrationsFolder)
-	return Migrator{database: database, files: files}
+func NewMigrator(database *Database) (Migrator, error) {
+	files, err := fs.Sub(migrationFiles, migrationsFolder)
+	return Migrator{database: database, files: files}, wrapError("opening migrations", err)
 }
 
 func (m Migrator) Migrate(ctx context.Context) ([]string, error) {
@@ -59,9 +59,9 @@ func (m Migrator) listPendingFiles(ctx context.Context, connection *pgx.Conn) ([
 	if err != nil {
 		return nil, wrapError("listing applied migrations", err)
 	}
-	names, _ := fs.Glob(m.files, "*.sql")
+	names, err := fs.Glob(m.files, "*.sql")
 	slices.Sort(names)
-	return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(applied, name) }), nil
+	return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(applied, name) }), wrapError("listing migration files", err)
 }
 
 func (m Migrator) applyFile(ctx context.Context, connection *pgx.Conn, name string) error {

@@ -297,7 +297,7 @@ func TestProgressWatch_FailsOnlyAfterTheBoundWithoutProgress(t *testing.T) {
 		isError  bool
 	}{{10, 0, false}, {10, 59 * time.Second, false}, {11, 70 * time.Second, false}, {11, 129 * time.Second, false}, {11, 130 * time.Second, true}}
 	for _, step := range steps {
-		err := watch.check(endpoints, StageCounts{"index": step.progress}, step.progress, start.Add(step.after))
+		err := watch.checkProgress(endpoints, StageCounts{"index": step.progress}, step.progress, start.Add(step.after))
 		if (err != nil) != step.isError || (err != nil && !errors.Is(err, ErrStageStalled)) {
 			t.Fatalf("after %s: error = %v", step.after, err)
 		}
@@ -309,7 +309,7 @@ func TestProgressWatch_FailsWhenAStageStaysUnreachable(t *testing.T) {
 	endpoints := map[string]string{"index": "x", "ingest": "y"}
 	watch := newProgressWatch(time.Hour, start)
 	for reading := 1; reading <= unreachableReadings; reading++ {
-		err := watch.check(endpoints, StageCounts{"index": float64(reading)}, float64(reading), start)
+		err := watch.checkProgress(endpoints, StageCounts{"index": float64(reading)}, float64(reading), start)
 		if isLast := reading == unreachableReadings; (err != nil) != isLast {
 			t.Fatalf("reading %d: error = %v", reading, err)
 		}
@@ -344,7 +344,7 @@ func TestTenantJournal_KeepsTenantsUntilCleared(t *testing.T) {
 		t.Fatalf("empty journal = %v, %v", leftovers, err)
 	}
 	written := []*Tenant{{Key: "key", RuleID: "r1", WatchIDs: []string{"w1"}}}
-	if err := journal.recordSearch(written); err != nil {
+	if err := journal.recordTenants(written); err != nil {
 		t.Fatal(err)
 	}
 	leftovers, err := journal.readLeftovers()
@@ -567,7 +567,10 @@ func TestAppendFrame_WritesAJetstreamCommitEvent(t *testing.T) {
 			} `json:"record"`
 		} `json:"commit"`
 	}
-	frame := appendFrame([]byte("prefix"), post, now)
+	frame, err := appendFrame([]byte("prefix"), post, now)
+	if err != nil {
+		t.Fatalf("frame: %v", err)
+	}
 	if err := json.Unmarshal(frame[len("prefix"):], &event); err != nil {
 		t.Fatalf("frame %s: %v", frame, err)
 	}
@@ -594,10 +597,33 @@ func TestAppendFramedPost_MatchesAFramedEncoding(t *testing.T) {
 	now := time.UnixMicro(1_700_000_000_000_000)
 	for _, text := range []string{"hi", strings.Repeat("long post ", 40)} {
 		post := Post{Author: "author", RecordKey: "key", Text: text}
-		framed, start := appendFramedPost([]byte("prefix"), post, now)
-		want := append([]byte("prefix"), appendTextFrame(nil, appendFrame(nil, post, now))...)
-		if !bytes.Equal(framed, want) || !bytes.Equal(framed[start:], appendFrame(nil, post, now)) {
+		framed, start, err := appendFramedPost([]byte("prefix"), post, now)
+		payload, payloadErr := appendFrame(nil, post, now)
+		if err != nil || payloadErr != nil {
+			t.Fatalf("text %q: errors = %v, %v", text, err, payloadErr)
+		}
+		want := append([]byte("prefix"), appendTextFrame(nil, payload)...)
+		if !bytes.Equal(framed, want) || !bytes.Equal(framed[start:], payload) {
 			t.Fatalf("text %q: framed = %q, want %q", text, framed, want)
 		}
 	}
 }
+
+func TestAppendFramedPost_RejectsInvalidText(t *testing.T) {
+	post := Post{Author: "author", RecordKey: "key", Text: invalidText}
+	if _, _, err := appendFramedPost(nil, post, time.UnixMicro(0)); err == nil {
+		t.Fatal("invalid UTF-8 framed")
+	}
+}
+
+func TestPlayPlan_ReportsAFailedBroadcast(t *testing.T) {
+	server := &JetstreamServer{}
+	played := &playedPlan{}
+	server.playPosts([]Post{{Author: "author", RecordKey: "key", Text: invalidText}}, 1_000_000, played)
+	progress := played.snapshot()
+	if !progress.IsDone || progress.Emitted != 0 || progress.Failure == "" {
+		t.Fatalf("progress = %+v", progress)
+	}
+}
+
+var invalidText = "bad " + string([]byte{0xff}) + " text"

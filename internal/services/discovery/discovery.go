@@ -58,11 +58,7 @@ func NewService(settings Settings, dependencies Dependencies) *Service {
 func (s *Service) ExtractCandidates(ctx context.Context, batch []Mention) error {
 	candidates := map[string]target.Target{}
 	for _, mention := range batch {
-		for _, found := range mention.listTargets() {
-			if !s.dependencies.Catalog.IsKnown(found.Key()) {
-				candidates[found.Key()] = found
-			}
-		}
+		s.addUnknownTargets(candidates, mention.listTargets())
 	}
 	if len(candidates) == 0 {
 		return nil
@@ -76,6 +72,14 @@ func (s *Service) ExtractCandidates(ctx context.Context, batch []Mention) error 
 		return fmt.Errorf("publishing target candidates: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) addUnknownTargets(candidates map[string]target.Target, found []target.Target) {
+	for _, candidate := range found {
+		if !s.dependencies.Catalog.IsKnown(candidate.Key()) {
+			candidates[candidate.Key()] = candidate
+		}
+	}
 }
 
 func (m Mention) listTargets() []target.Target {

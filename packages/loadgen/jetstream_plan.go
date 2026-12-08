@@ -29,13 +29,19 @@ func (s *JetstreamServer) startPlan(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *JetstreamServer) playPlan(plan PostPlan, played *playedPlan) {
-	posts := plan.Posts()
+	s.playPosts(plan.Posts(), plan.Rate, played)
+}
+
+func (s *JetstreamServer) playPosts(posts []Post, rate int, played *playedPlan) {
 	started := time.Now()
-	_ = paceBatches(context.Background(), plan.Rate, posts, func(batch []Post) {
-		s.broadcastPosts(batch)
-		played.recordSearch(len(batch))
+	err := paceBatches(context.Background(), rate, posts, func(batch []Post) error {
+		if err := s.broadcastPosts(batch); err != nil {
+			return err
+		}
+		played.recordEmitted(len(batch))
+		return nil
 	})
-	played.finish(time.Since(started))
+	played.markDone(time.Since(started), err)
 }
 
 func (p *playedPlan) recordEmitted(emitted int) {
@@ -44,10 +50,13 @@ func (p *playedPlan) recordEmitted(emitted int) {
 	p.progress.Emitted += emitted
 }
 
-func (p *playedPlan) finish(took time.Duration) {
+func (p *playedPlan) markDone(took time.Duration, err error) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 	p.progress.IsDone, p.progress.TookMicros = true, took.Microseconds()
+	if err != nil {
+		p.progress.Failure = err.Error()
+	}
 }
 
 func (p *playedPlan) snapshot() PlanProgress {
@@ -63,5 +72,7 @@ func (s *JetstreamServer) reportPlan(writer http.ResponseWriter, request *http.R
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json")
-	_ = json.MarshalWrite(writer, stored.(*playedPlan).snapshot())
+	if err := json.MarshalWrite(writer, stored.(*playedPlan).snapshot()); err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+	}
 }

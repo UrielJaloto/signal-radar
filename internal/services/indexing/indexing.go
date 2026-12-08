@@ -56,21 +56,8 @@ func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (Sto
 	if err := ctx.Err(); err != nil {
 		return StoreReport{}, err
 	}
-	stored := make([]StoredSignal, 0, len(records))
-	withdrawn := []string{}
-	report := StoreReport{}
-	for _, record := range records {
-		if record.Signal.Kind == signal.KindWithdrawn {
-			withdrawn = append(withdrawn, record.Signal.Fingerprint)
-			continue
-		}
-		converted, err := s.toStoredSignal(record)
-		if err != nil {
-			report.Skipped++
-			continue
-		}
-		stored = append(stored, converted)
-	}
+	stored, withdrawn, skipped := s.splitRecords(records)
+	report := StoreReport{Skipped: skipped}
 	inserted, err := s.signals.InsertSignals(ctx, stored)
 	if err != nil {
 		return StoreReport{}, fmt.Errorf("inserting signals: %w", err)
@@ -84,6 +71,25 @@ func (s *Service) StoreBatch(ctx context.Context, records []EnrichedSignal) (Sto
 		return StoreReport{}, fmt.Errorf("withdrawing signals: %w", err)
 	}
 	return report, nil
+}
+
+func (s *Service) splitRecords(records []EnrichedSignal) ([]StoredSignal, []string, int) {
+	stored := make([]StoredSignal, 0, len(records))
+	withdrawn := []string{}
+	skipped := 0
+	for _, record := range records {
+		if record.Signal.Kind == signal.KindWithdrawn {
+			withdrawn = append(withdrawn, record.Signal.Fingerprint)
+			continue
+		}
+		converted, err := s.toStoredSignal(record)
+		if err != nil {
+			skipped++
+			continue
+		}
+		stored = append(stored, converted)
+	}
+	return stored, withdrawn, skipped
 }
 
 func (s *Service) toStoredSignal(record EnrichedSignal) (StoredSignal, error) {

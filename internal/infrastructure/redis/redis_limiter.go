@@ -50,7 +50,7 @@ type localBucket struct {
 func NewLimiter(connection *Connection, policy LimitPolicy, clock nowReader) *Limiter {
 	fallback := &localBuckets{buckets: map[string]*localBucket{}, policy: policy, clock: clock}
 	return &Limiter{
-		client: connection.client, script: loadScripts("limiter.lua"), policy: policy, fallback: fallback,
+		client: connection.client, script: connection.scripts["limiter.lua"], policy: policy, fallback: fallback,
 		breaker: resilience.NewBreaker(limiterBreaker, clock), clock: clock,
 	}
 }

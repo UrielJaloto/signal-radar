@@ -56,13 +56,18 @@ func scanEntry(row pgx.CollectableRow) (audit.Entry, page.Cursor, error) {
 		&input.RequestID, &clientAddress, &input.OccurredAt); err != nil {
 		return audit.Entry{}, page.Cursor{}, err
 	}
-	if clientAddress != nil {
-		input.ClientAddress, _ = netip.ParseAddr(*clientAddress)
-	}
-	input.OccurredAt = input.OccurredAt.UTC()
+	address, addressErr := parseOptionalAddress(clientAddress)
+	input.ClientAddress, input.OccurredAt = address, input.OccurredAt.UTC()
 	entry, err := audit.NewEntry(input)
 	cursor, cursorErr := page.NewCursor(input.OccurredAt, input.ID)
-	return entry, cursor, errors.Join(err, cursorErr)
+	return entry, cursor, errors.Join(addressErr, err, cursorErr)
+}
+
+func parseOptionalAddress(text *string) (netip.Addr, error) {
+	if text == nil {
+		return netip.Addr{}, nil
+	}
+	return netip.ParseAddr(*text)
 }
 
 func buildAuditRecord(entry audit.Entry) auditRecord {

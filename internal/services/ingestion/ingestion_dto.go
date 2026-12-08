@@ -26,17 +26,21 @@ type RawSignal struct {
 	AuthorHandle string
 	Language     string
 	Text         string
-	PublishedAt  time.Time
-	ReceivedAt   time.Time
+	Times        SignalTimes
 	Attributes   map[string]string
 	Kind         string
+}
+
+type SignalTimes = struct {
+	PublishedAt time.Time
+	ReceivedAt  time.Time
 }
 
 func toRawSignal(item signal.Signal) RawSignal {
 	return RawSignal{
 		Source: item.Source(), ExternalID: item.ExternalID(), Fingerprint: item.Fingerprint(), URL: item.URL(),
 		AuthorHandle: item.AuthorHandle(), Language: item.Language(), Text: item.Text(),
-		PublishedAt: item.PublishedAt(), ReceivedAt: item.ReceivedAt(), Attributes: item.Attributes().Values(),
+		Times: SignalTimes{PublishedAt: item.PublishedAt(), ReceivedAt: item.ReceivedAt()}, Attributes: item.Attributes().Values(),
 		Kind: signal.KindPublished,
 	}
 }
@@ -44,6 +48,6 @@ func toRawSignal(item signal.Signal) RawSignal {
 func toWithdrawnRawSignal(withdrawal signal.Withdrawal, receivedAt time.Time) RawSignal {
 	return RawSignal{
 		Source: withdrawal.Source(), ExternalID: withdrawal.ExternalID(), Fingerprint: withdrawal.Fingerprint(),
-		PublishedAt: withdrawal.WithdrawnAt(), ReceivedAt: receivedAt, Kind: signal.KindWithdrawn,
+		Times: SignalTimes{PublishedAt: withdrawal.WithdrawnAt(), ReceivedAt: receivedAt}, Kind: signal.KindWithdrawn,
 	}
 }

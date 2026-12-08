@@ -21,10 +21,10 @@ type runFlags struct {
 func parseRunFlags(arguments []string) (runFlags, error) {
 	parsed := runFlags{}
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
-	flags.IntVar(&parsed.settings.Signals, "signals", 100_000, "posts to emit")
-	flags.IntVar(&parsed.settings.Rate, "rate", 2_000, "posts per second")
-	flags.IntVar(&parsed.settings.Tenants, "tenants", 50, "tenants to create")
-	flags.IntVar(&parsed.settings.Watches, "watches", 20, "watches per tenant")
+	flags.IntVar(&parsed.settings.Shape.Signals, "signals", 100_000, "posts to emit")
+	flags.IntVar(&parsed.settings.Shape.Rate, "rate", 2_000, "posts per second")
+	flags.IntVar(&parsed.settings.Shape.Tenants, "tenants", 50, "tenants to create")
+	flags.IntVar(&parsed.settings.Shape.Watches, "watches", 20, "watches per tenant")
 	flags.StringVar(&parsed.settings.Endpoints.PublicURL, "api", "http://localhost:8080", "public URL of radar-api")
 	flags.StringVar(&parsed.settings.Endpoints.KeycloakURL, "keycloak", "https://kubernetes.docker.internal:18443", "Keycloak URL")
 	flags.StringVar(&parsed.settings.Jetstream, "jetstream", "https://localhost:18445", "control URL of the fake Jetstream")

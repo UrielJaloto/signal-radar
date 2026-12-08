@@ -85,19 +85,27 @@ type DeliveryRequest struct {
 }
 
 type SignalView struct {
-	ID           string
-	Source       string
-	URL          string
-	Text         string
-	Language     string
+	ID       string
+	Source   string
+	URL      string
+	Text     string
+	Language string
+	SignalClassification
+	PublishedAt time.Time
+	Status      string
+	SignalOrigins
+	Attributes map[string]string
+}
+
+type SignalClassification struct {
 	Sentiment    string
 	Topics       []string
 	IsJobPosting bool
-	PublishedAt  time.Time
-	Status       string
-	URLs         []string
-	Sources      []string
-	Attributes   map[string]string
+}
+
+type SignalOrigins struct {
+	URLs    []string
+	Sources []string
 }
 
 type StatusInput struct {

@@ -154,3 +154,30 @@ func TestClassificationCache_StoreClassification_RefusesATimeJSONCannotWrite(t *
 		t.Fatalf("error = %v, want a marshaler error", err)
 	}
 }
+
+func TestDayBuckets_CollectCounts_ParsesCountsAndReportsCorruptValues(t *testing.T) {
+	first, second := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 10, 1, 0, 0, time.UTC)
+	day := dayBuckets{minutes: []time.Time{first, second, first.Add(2 * time.Minute)}}
+	counts := map[time.Time]int64{}
+	err := day.collectCounts([]any{"7", nil, "seven"}, counts)
+	var syntax *strconv.NumError
+	if !errors.As(err, &syntax) || counts[first] != 7 {
+		t.Fatalf("counts = %v, error = %v", counts, err)
+	}
+	if _, isSet := counts[second]; isSet {
+		t.Fatalf("missing bucket counted: %v", counts)
+	}
+}
+
+func TestLoadScripts_LoadsEveryEmbeddedScript(t *testing.T) {
+	scripts, err := loadScripts()
+	names := []string{"classification_claim.lua", "classification_release.lua", "classification_store.lua", "lease.lua", "lease_release.lua", "limiter.lua", "trend.lua"}
+	if err != nil || len(scripts) != len(names) {
+		t.Fatalf("scripts = %d, error = %v", len(scripts), err)
+	}
+	for _, name := range names {
+		if scripts[name] == nil {
+			t.Fatalf("script %s missing", name)
+		}
+	}
+}

@@ -24,7 +24,11 @@ type Report struct {
 }
 
 func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (Report, error) {
-	if err := preflight(newBrowser(settings.Endpoints, 0), settings); err != nil {
+	browser, err := newBrowser(settings.Endpoints, 0)
+	if err != nil {
+		return Report{}, fmt.Errorf("opening browser: %w", err)
+	}
+	if err := preflight(browser, settings); err != nil {
 		return Report{}, fmt.Errorf("preflight: %w", err)
 	}
 	journal := tenantJournal{path: settings.JournalPath}
@@ -32,23 +36,28 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 		return Report{}, err
 	}
 	started := time.Now()
-	random := rand.New(rand.NewPCG(uint64(started.UnixNano()), uint64(settings.Signals)))
-	pool := buildTerms(termPool)
+	random := rand.New(rand.NewPCG(uint64(started.UnixNano()), uint64(settings.Shape.Signals)))
 	runID := fmt.Sprintf("load%d", started.Unix())
-	tenants, err := openTenants(settings, runID, pool, random)
+	tenants, err := openTenants(settings, runID, buildTerms(termPool), random)
 	defer closeRun(settings.Endpoints, journal, tenants)
-	if err := errors.Join(err, journal.recordSearch(tenants)); err != nil {
+	if err := errors.Join(err, journal.recordTenants(tenants)); err != nil {
 		return Report{}, err
 	}
 	for _, tenant := range tenants {
 		receiver.ExpectRule(tenant.RuleID)
 	}
-	canary := BuildCanary(runID, collectTerms(tenants))
-	plan := PostPlan{Run: runID, Seed: [2]uint64{uint64(started.UnixNano()), ^uint64(settings.Signals)}, Signals: settings.Signals, Rate: settings.Rate}
+	plan := PostPlan{Run: runID, Seed: [2]uint64{uint64(started.UnixNano()), ^uint64(settings.Shape.Signals)}, Signals: settings.Shape.Signals, Rate: settings.Shape.Rate}
+	return measureRun(ctx, plan, BuildCanary(runID, collectTerms(tenants)), &runner{settings: settings, tenants: tenants, receiver: receiver})
+}
+
+func measureRun(ctx context.Context, plan PostPlan, canary Post, run *runner) (Report, error) {
 	posts := append(plan.Posts(), canary)
-	run := &runner{settings: settings, tenants: tenants, expectation: expectIndexed(tenants, posts), measurements: newMeasurements(),
-		browser: newBrowser(settings.Endpoints, 0)}
-	before := readStageCounts(run.browser, settings.StageMetrics)
+	browser, err := newBrowser(run.settings.Endpoints, 0)
+	if err != nil {
+		return Report{}, fmt.Errorf("opening browser: %w", err)
+	}
+	run.expectation, run.measurements, run.browser = expectIndexed(run.tenants, posts), newMeasurements(), browser
+	before := readStageCounts(run.browser, run.settings.StageMetrics)
 	if err := run.awaitWatchesActive(ctx, canary); err != nil {
 		return Report{}, err
 	}
@@ -58,7 +67,7 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	defer stopProgress()
 	go run.reportProgress(progressContext, before, time.Now())
 	emitStarted := time.Now()
-	took, err := emit(ctx, run.browser, settings.Jetstream, plan)
+	took, err := emit(ctx, run.browser, run.settings.Jetstream, plan)
 	if err != nil {
 		stopSearches()
 		return Report{}, err
@@ -66,10 +75,10 @@ func Run(ctx context.Context, settings RunSettings, receiver *WebhookReceiver) (
 	indexed := run.awaitIndexed(ctx, before)
 	stopSearches()
 	searchers.Wait()
-	delivered := receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(settings.DrainBound, run.expectation.Deliveries))
+	delivered := run.receiver.AwaitDeliveries(ctx, run.expectation.Deliveries, deliveryBound(run.settings.DrainBound, run.expectation.Deliveries))
 	report := run.report(len(posts), took, errors.Join(indexed, delivered))
 	report.VerifiedAfter = time.Since(emitStarted)
-	report.Stages = readStageCounts(run.browser, settings.StageMetrics).Since(before)
+	report.Stages = readStageCounts(run.browser, run.settings.StageMetrics).Since(before)
 	return report, nil
 }
 

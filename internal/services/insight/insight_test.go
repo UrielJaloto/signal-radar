@@ -397,9 +397,9 @@ func TestService_Export_Cases(t *testing.T) {
 		{name: "missing watch id", input: ExportInput{}, want: ErrMissingWatch},
 		{name: "bad cursor", input: ExportInput{WatchID: "w1", Since: "%%%"}, want: page.ErrInvalidCursor},
 		{name: "unknown watch", input: ExportInput{WatchID: "w9"}, want: ErrWatchNotFound},
-		{name: "search failure", input: ExportInput{WatchID: "w1"}, setup: func(r *insightReaders) { r.readerError = errReader }, want: errReader},
-		{name: "unusable cursor", input: ExportInput{WatchID: "w1"}, setup: func(r *insightReaders) {
-			r.pages = [][]SignalView{append(buildExportPage(page.MaximumLimit-1, since.PublishedAt()), SignalView{})}
+		{name: "search failure", input: ExportInput{WatchID: "w1"}, setup: func(readers *insightReaders) { readers.readerError = errReader }, want: errReader},
+		{name: "unusable cursor", input: ExportInput{WatchID: "w1"}, setup: func(readers *insightReaders) {
+			readers.pages = [][]SignalView{append(buildExportPage(page.MaximumLimit-1, since.PublishedAt()), SignalView{})}
 		}, want: page.ErrInvalidCursor},
 	}
 	for _, testCase := range cases {

@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	blueskyProfileURL    = "https://bsky.app/profile/"
+	blueskyPostPath      = "/post/"
 	blueskySource        = "bluesky"
 	jetstreamReadLimit   = 1 << 20
 	cursorRewind         = 5_000_000
@@ -214,7 +216,7 @@ func decodePost(message []byte) (ingestion.SourceItem, bool) {
 		return ingestion.SourceItem{}, false
 	}
 	item := ingestion.SourceItem{
-		ExternalID: event.DecentralizedID + "/" + commit.RecordKey, URL: "https://bsky.app/profile/" + event.DecentralizedID + "/post/" + commit.RecordKey,
+		ExternalID: event.DecentralizedID + "/" + commit.RecordKey, URL: blueskyProfileURL + event.DecentralizedID + blueskyPostPath + commit.RecordKey,
 		AuthorHandle: event.DecentralizedID, Text: commit.Record.Text, Cursor: strconv.FormatInt(event.TimeUS, 10),
 		PublishedAt: time.UnixMicro(event.TimeUS).UTC(),
 	}

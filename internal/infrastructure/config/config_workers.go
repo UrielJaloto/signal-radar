@@ -79,14 +79,16 @@ type IngestSettings struct {
 	Sources        SourceSettings
 	Targets        TargetSettings
 	CursorInterval int
+	SourceTimeout  time.Duration
 }
 
 type MatchSettings struct {
-	Common      CommonSettings
-	TLS         TLSSettings
-	Kafka       KafkaSettings
-	Redis       RedisSettings
-	GRPCAddress string
+	Common        CommonSettings
+	TLS           TLSSettings
+	Kafka         KafkaSettings
+	Redis         RedisSettings
+	GRPCAddress   string
+	SpikeInterval time.Duration
 }
 
 type EnrichSettings struct {
@@ -142,6 +144,7 @@ func LoadIngestSettings(reader *Reader) (IngestSettings, error) {
 		CursorInterval: reader.ReadInteger("RADAR_CURSOR_WRITE_INTERVAL", IntegerRule{
 			Fallback: defaultCursorWriteInterval, Minimum: 1, Maximum: maximumCursorWriteInterval,
 		}),
+		SourceTimeout: reader.ReadDuration("RADAR_SOURCE_TIMEOUT", DurationRule{Fallback: 30 * time.Second, Minimum: time.Second, Maximum: 5 * time.Minute}),
 	}
 	settings.Targets = readTargetSettings(reader, settings.Sources.FeedURLs)
 	return settings, reader.ValidateValues()
@@ -151,6 +154,7 @@ func LoadMatchSettings(reader *Reader) (MatchSettings, error) {
 	settings := MatchSettings{
 		Common: readCommonSettings(reader), TLS: readTLSSettings(reader), Kafka: readKafkaSettings(reader),
 		Redis: readRedisSettings(reader), GRPCAddress: readGRPCAddress(reader),
+		SpikeInterval: reader.ReadDuration("RADAR_SPIKE_INTERVAL", DurationRule{Fallback: time.Minute, Minimum: 10 * time.Second, Maximum: time.Hour}),
 	}
 	return settings, reader.ValidateValues()
 }

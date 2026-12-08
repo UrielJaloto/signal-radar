@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	gitHubSource    = "github"
-	gitHubBodyLimit = 5 << 20
+	gitHubRepositoryURL = "https://github.com/"
+	gitHubSource        = "github"
+	gitHubBodyLimit     = 5 << 20
 )
 
 type GitHubSettings struct {
@@ -170,7 +171,7 @@ func (event gitHubEvent) toSourceItem() (ingestion.SourceItem, bool) {
 	if !isWanted {
 		return ingestion.SourceItem{}, false
 	}
-	title, address := event.Payload.Description, "https://github.com/"+event.Repository.Name
+	title, address := event.Payload.Description, gitHubRepositoryURL+event.Repository.Name
 	if linked != nil {
 		title, address = cmp.Or(linked.Title, linked.Name), cmp.Or(linked.HTMLURL, address)
 	}

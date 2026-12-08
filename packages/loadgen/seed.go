@@ -14,20 +14,36 @@ import (
 const seedBatch = 5000
 
 type seedRow struct {
-	TenantID     string    `json:"tenant_id"`
-	WatchIDs     []string  `json:"watch_ids"`
-	Fingerprint  string    `json:"fingerprint"`
-	Source       string    `json:"source"`
-	ExternalID   string    `json:"external_id"`
-	URL          string    `json:"url"`
-	AuthorHandle string    `json:"author_handle"`
-	Language     string    `json:"language"`
-	Text         string    `json:"text"`
-	FoldedText   string    `json:"folded_text"`
-	Topics       []string  `json:"topics"`
-	Sentiment    string    `json:"sentiment"`
-	IsJobPosting bool      `json:"is_job_posting"`
-	Summary      string    `json:"summary"`
+	TenantID    string   `json:"tenant_id"`
+	WatchIDs    []string `json:"watch_ids"`
+	Fingerprint string   `json:"fingerprint"`
+	seedOrigin
+	seedContent
+	seedClassification
+	seedTimes
+}
+
+type seedOrigin struct {
+	Source       string `json:"source"`
+	ExternalID   string `json:"external_id"`
+	URL          string `json:"url"`
+	AuthorHandle string `json:"author_handle"`
+}
+
+type seedContent struct {
+	Language   string `json:"language"`
+	Text       string `json:"text"`
+	FoldedText string `json:"folded_text"`
+}
+
+type seedClassification struct {
+	Topics       []string `json:"topics"`
+	Sentiment    string   `json:"sentiment"`
+	IsJobPosting bool     `json:"is_job_posting"`
+	Summary      string   `json:"summary"`
+}
+
+type seedTimes struct {
 	PublishedAt  time.Time `json:"published_at"`
 	ReceivedAt   time.Time `json:"received_at"`
 	ClassifiedAt time.Time `json:"classified_at"`
@@ -77,9 +93,12 @@ func Seed(ctx context.Context, settings SeedSettings) (int, error) {
 }
 
 func insertBatch(ctx context.Context, connection *pgx.Conn, tenantID string, rows []seedRow) (int, error) {
-	encoded, _ := json.Marshal(rows)
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return 0, fmt.Errorf("encoding seed rows: %w", err)
+	}
 	var inserted int
-	err := pgx.BeginFunc(ctx, connection, func(transaction pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, connection, func(transaction pgx.Tx) error {
 		if _, err := transaction.Exec(ctx, "SELECT set_config('radar.tenant_id', $1, true)", tenantID); err != nil {
 			return err
 		}

@@ -533,8 +533,8 @@ func TestMatchHandler_HandleBatch_DecodesEventsExample(t *testing.T) {
 	want := matching.RawSignal{
 		Source: "bluesky", ExternalID: "did:plc:abc123/3k2xyz", Fingerprint: "5f2b8c0e9d1a4b7c6e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d",
 		URL: "https://bsky.app/profile/did:plc:abc123/post/3k2xyz", AuthorHandle: "gopher.bsky.social", Language: "en",
-		Text:        "We are hiring a Go backend engineer, remote in Brazil.",
-		PublishedAt: time.Date(2026, 11, 19, 14, 3, 21, 123456789, time.UTC), ReceivedAt: time.Date(2026, 11, 19, 14, 3, 22, 1, time.UTC),
+		Text:  "We are hiring a Go backend engineer, remote in Brazil.",
+		Times: matching.SignalTimes{PublishedAt: time.Date(2026, 11, 19, 14, 3, 21, 123456789, time.UTC), ReceivedAt: time.Date(2026, 11, 19, 14, 3, 22, 1, time.UTC)},
 	}
 	if err != nil || len(matcher.batch) != 1 || !reflect.DeepEqual(matcher.batch[0], want) {
 		t.Fatalf("err %v, batch %+v", err, matcher.batch)

@@ -641,7 +641,7 @@ func TestLoadIngestSettings_NewSources(t *testing.T) {
 		t.Fatalf("selectors = %+v", targets.ThreadSelectors)
 	}
 	if targets.MastodonTags[1] != (MastodonTagSetting{Instance: "fosstodon.org", Tag: "golang"}) || targets.DocumentPollInterval != 15*time.Minute || targets.MastodonPollInterval != 2*time.Minute ||
-		targets.ProbeInterval != 10*time.Minute || targets.ProbeRate != 20 || targets.MaximumActiveTargets != 500 ||
+		targets.Probe.Interval != 10*time.Minute || targets.Probe.Rate != 20 || targets.Probe.MaximumActiveTargets != 500 ||
 		targets.DocumentURLTemplates["lever"] != "https://api.lever.co/v0/postings/{slug}?mode=json" || len(targets.DocumentURLTemplates) != len(target.SlugFormats()) {
 		t.Fatalf("tags = %+v", targets)
 	}
@@ -666,5 +666,124 @@ func TestLoadIngestSettings_NewSources(t *testing.T) {
 		name, value, _ := strings.Cut(assignment, "=")
 		_, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{name: value})))
 		requireProblem(t, err, problem)
+	}
+}
+
+func TestLoadAPISettings_TimingDefaults(t *testing.T) {
+	settings, err := loadAPI(nil)
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	want := RetrySettings{BaseDelay: time.Second, MaximumDelay: 30 * time.Second}
+	if settings.Common.ReadinessTimeout != 2*time.Second || settings.Common.Retry != want {
+		t.Fatalf("common = %+v", settings.Common)
+	}
+	if settings.HTTP.Live.PingInterval != 30*time.Second || settings.HTTP.Live.WriteTimeout != 10*time.Second {
+		t.Fatalf("live = %+v", settings.HTTP.Live)
+	}
+}
+
+func TestLoadAPISettings_TimingOverrides(t *testing.T) {
+	settings, err := loadAPI(map[string]string{
+		"RADAR_READINESS_TIMEOUT": "5s", "RADAR_RETRY_BASE_DELAY": "200ms", "RADAR_RETRY_MAXIMUM_DELAY": "2m",
+		"RADAR_LIVE_PING_INTERVAL": "15s", "RADAR_LIVE_WRITE_TIMEOUT": "3s",
+	})
+	want := RetrySettings{BaseDelay: 200 * time.Millisecond, MaximumDelay: 2 * time.Minute}
+	if err != nil || settings.Common.ReadinessTimeout != 5*time.Second || settings.Common.Retry != want {
+		t.Fatalf("common = %+v, error = %v", settings.Common, err)
+	}
+	if settings.HTTP.Live.PingInterval != 15*time.Second || settings.HTTP.Live.WriteTimeout != 3*time.Second {
+		t.Fatalf("live = %+v", settings.HTTP.Live)
+	}
+	_, err = loadAPI(map[string]string{"RADAR_READINESS_TIMEOUT": "1m", "RADAR_RETRY_BASE_DELAY": "2m", "RADAR_RETRY_MAXIMUM_DELAY": "11m", "RADAR_LIVE_PING_INTERVAL": "500ms", "RADAR_LIVE_WRITE_TIMEOUT": "2m"})
+	requireProblem(t, err, "RADAR_READINESS_TIMEOUT: out of range 100ms..30s")
+	requireProblem(t, err, "RADAR_RETRY_BASE_DELAY: out of range 10ms..60s")
+	requireProblem(t, err, "RADAR_RETRY_MAXIMUM_DELAY: out of range 1s..600s")
+	requireProblem(t, err, "RADAR_LIVE_PING_INTERVAL: out of range 1s..600s")
+	requireProblem(t, err, "RADAR_LIVE_WRITE_TIMEOUT: out of range 1s..60s")
+}
+
+func TestLoadIngestSettings_SourceTimeout(t *testing.T) {
+	settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables)))
+	if err != nil || settings.SourceTimeout != 30*time.Second {
+		t.Fatalf("source timeout = %v, error = %v", settings.SourceTimeout, err)
+	}
+	settings, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SOURCE_TIMEOUT": "45s"})))
+	if err != nil || settings.SourceTimeout != 45*time.Second {
+		t.Fatalf("source timeout = %v, error = %v", settings.SourceTimeout, err)
+	}
+	_, err = LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SOURCE_TIMEOUT": "10m"})))
+	requireProblem(t, err, "RADAR_SOURCE_TIMEOUT: out of range 1s..300s")
+}
+
+func TestLoadMatchSettings_SpikeInterval(t *testing.T) {
+	settings, err := LoadMatchSettings(NewReader(buildLookup(commonVariables, redisVariables)))
+	if err != nil || settings.SpikeInterval != time.Minute {
+		t.Fatalf("spike interval = %v, error = %v", settings.SpikeInterval, err)
+	}
+	settings, err = LoadMatchSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SPIKE_INTERVAL": "30s"})))
+	if err != nil || settings.SpikeInterval != 30*time.Second {
+		t.Fatalf("spike interval = %v, error = %v", settings.SpikeInterval, err)
+	}
+	_, err = LoadMatchSettings(NewReader(buildLookup(commonVariables, redisVariables, map[string]string{"RADAR_SPIKE_INTERVAL": "2h"})))
+	requireProblem(t, err, "RADAR_SPIKE_INTERVAL: out of range 10s..3600s")
+}
+
+func TestLoadAPISettings_RetryBaseDelayAboveMaximum(t *testing.T) {
+	_, err := loadAPI(map[string]string{"RADAR_RETRY_BASE_DELAY": "1m", "RADAR_RETRY_MAXIMUM_DELAY": "1s"})
+	requireProblem(t, err, "RADAR_RETRY_BASE_DELAY: above RADAR_RETRY_MAXIMUM_DELAY")
+	settings, err := loadAPI(map[string]string{"RADAR_RETRY_BASE_DELAY": "5s", "RADAR_RETRY_MAXIMUM_DELAY": "5s"})
+	if err != nil || settings.Common.Retry.BaseDelay != settings.Common.Retry.MaximumDelay {
+		t.Fatalf("retry = %+v, error = %v", settings.Common.Retry, err)
+	}
+}
+
+func TestLoadSettings_TimingBoundaries(t *testing.T) {
+	readAPI := func(overrides map[string]string, pick func(APISettings) time.Duration) (time.Duration, error) {
+		settings, err := loadAPI(overrides)
+		return pick(settings), err
+	}
+	scenarios := []struct {
+		name     string
+		variable string
+		fallback time.Duration
+		minimum  string
+		maximum  string
+		below    string
+		problem  string
+		read     func(map[string]string) (time.Duration, error)
+	}{
+		{"readiness timeout", "RADAR_READINESS_TIMEOUT", 2 * time.Second, "100ms", "30s", "99ms", "out of range 100ms..30s", func(overrides map[string]string) (time.Duration, error) {
+			return readAPI(overrides, func(settings APISettings) time.Duration { return settings.Common.ReadinessTimeout })
+		}},
+		{"live ping interval", "RADAR_LIVE_PING_INTERVAL", 30 * time.Second, "1s", "10m", "999ms", "out of range 1s..600s", func(overrides map[string]string) (time.Duration, error) {
+			return readAPI(overrides, func(settings APISettings) time.Duration { return settings.HTTP.Live.PingInterval })
+		}},
+		{"live write timeout", "RADAR_LIVE_WRITE_TIMEOUT", 10 * time.Second, "1s", "1m", "999ms", "out of range 1s..60s", func(overrides map[string]string) (time.Duration, error) {
+			return readAPI(overrides, func(settings APISettings) time.Duration { return settings.HTTP.Live.WriteTimeout })
+		}},
+		{"source timeout", "RADAR_SOURCE_TIMEOUT", 30 * time.Second, "1s", "5m", "999ms", "out of range 1s..300s", func(overrides map[string]string) (time.Duration, error) {
+			settings, err := LoadIngestSettings(NewReader(buildLookup(commonVariables, redisVariables, overrides)))
+			return settings.SourceTimeout, err
+		}},
+		{"spike interval", "RADAR_SPIKE_INTERVAL", time.Minute, "10s", "1h", "9s", "out of range 10s..3600s", func(overrides map[string]string) (time.Duration, error) {
+			settings, err := LoadMatchSettings(NewReader(buildLookup(commonVariables, redisVariables, overrides)))
+			return settings.SpikeInterval, err
+		}},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			if value, err := scenario.read(nil); err != nil || value != scenario.fallback {
+				t.Fatalf("fallback = %v, error = %v", value, err)
+			}
+			for _, edge := range []string{scenario.minimum, scenario.maximum} {
+				want, _ := time.ParseDuration(edge)
+				if value, err := scenario.read(map[string]string{scenario.variable: edge}); err != nil || value != want {
+					t.Fatalf("%s = %v, error = %v", edge, value, err)
+				}
+			}
+			_, err := scenario.read(map[string]string{scenario.variable: scenario.below})
+			requireProblem(t, err, scenario.variable+": "+scenario.problem)
+		})
 	}
 }
